@@ -192,6 +192,7 @@ onBeforeUnmount(() => {
     </template>
     <section v-else class="workspace-table">
       <h2>{{ current.name }}成分股</h2>
+      <p class="market-message"><a :href="'/community/?scope=region&key=' + encodeURIComponent(current.code)">地区讨论</a></p>
       <p class="market-message" role="status">{{ stockStatus }}</p>
       <div v-if="stockRows.length" class="rank-scroll" tabindex="0">
         <table>

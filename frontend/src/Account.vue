@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ElButton, ElInput } from 'element-plus';
 import 'element-plus/es/components/button/style/css';
 import 'element-plus/es/components/input/style/css';
 import { hashPassword } from '../password-hash.mjs';
 import WorkspaceHeader from './WorkspaceHeader.vue';
+import AccountProfile from './AccountProfile.vue';
 import { errorMessage, postJson } from './api';
 
 type Result = { code: number; msg?: string; user?: string; token?: string };
@@ -17,6 +18,7 @@ const remember = ref(true);
 const password = ref('');
 const newPassword = ref('');
 const changeOpen = ref(false);
+const profileOpen = ref(false);
 const pending = ref(false);
 const error = ref('');
 const message = ref('');
@@ -48,6 +50,7 @@ async function loadAccount() {
   const token = localStorage.getItem(tokenKey);
   if (!token) return;
   const session = await postJson<Result>('/api/user/session', { token });
+  if (token !== localStorage.getItem(tokenKey)) return;
   if (session.code !== 0) {
     localStorage.removeItem(tokenKey);
     user.value = '';
@@ -56,6 +59,7 @@ async function loadAccount() {
   }
   user.value = session.user ?? '';
   const saved = check(await postJson<Result & { state?: State; notice?: string }>('/api/trade/getstate', { token, versioned: true }));
+  if (token !== localStorage.getItem(tokenKey)) return;
   state.value = saved.state ?? null;
   if (saved.notice) message.value = saved.notice;
 }
@@ -83,6 +87,7 @@ function signOut() {
     user.value = '';
     state.value = null;
     changeOpen.value = false;
+    profileOpen.value = false;
     password.value = '';
     newPassword.value = '';
   });
@@ -100,7 +105,19 @@ function changePassword() {
   });
 }
 
-onMounted(() => run(loadAccount));
+function sessionChanged(event: StorageEvent) {
+  if (event.key !== null && event.key !== tokenKey) return;
+  user.value = '';
+  state.value = null;
+  profileOpen.value = changeOpen.value = false;
+  error.value = message.value = '';
+  void loadAccount().catch(cause => { error.value = errorMessage(cause); });
+}
+onMounted(() => {
+  void run(loadAccount);
+  window.addEventListener('storage', sessionChanged);
+});
+onBeforeUnmount(() => window.removeEventListener('storage', sessionChanged));
 </script>
 
 <template>
@@ -127,8 +144,11 @@ onMounted(() => run(loadAccount));
         <a href="/?view=user&panel=trade">打开模拟交易</a>
         <ElButton :disabled="pending" @click="run(loadAccount)">刷新</ElButton>
         <ElButton :disabled="pending" @click="changeOpen = !changeOpen">修改密码</ElButton>
+        <ElButton :disabled="pending" @click="profileOpen = !profileOpen">个人资料</ElButton>
+        <a href="/community/">社区</a>
         <ElButton :disabled="pending" @click="signOut">退出</ElButton>
       </div>
+      <AccountProfile v-if="profileOpen" :key="user" />
       <form v-if="changeOpen" class="form-panel" @submit.prevent="changePassword">
         <label>原密码 <ElInput v-model="password" aria-label="原密码" type="password" autocomplete="current-password" /></label>
         <label>新密码 <ElInput v-model="newPassword" aria-label="新密码" type="password" autocomplete="new-password" /></label>

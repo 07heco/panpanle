@@ -18,7 +18,7 @@ async function copyDirectory(source, destination) {
 await copyDirectory(legacy, dist);
 await copyFile(new URL('./password-hash.mjs', import.meta.url), join(dist, 'js', 'password-hash.mjs'));
 const vueEntry = join(dist, 'data-center', 'index.html');
-for (const route of ['terminal', 'history', 'account', 'market']) {
+for (const route of ['terminal', 'history', 'account', 'market', 'community']) {
   const directory = join(dist, route);
   await mkdir(directory, { recursive: true });
   await copyFile(vueEntry, join(directory, 'index.html'));

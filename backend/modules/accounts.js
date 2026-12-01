@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
 const path = require('node:path');
 const { mountAccountState, readJson, writeJson } = require('./account-state');
+const { mountCommunity } = require('./community');
 
 module.exports = function mountAccounts(app, root) {
   // ===== 服务端账户体系：注册 / 登录 / 会话 / 改密 =====
@@ -80,6 +81,7 @@ module.exports = function mountAccounts(app, root) {
   });
 
   mountAccountState(app, ACC_DIR, checkToken, () => Object.keys(accounts));
+  mountCommunity(app, ACC_DIR, checkToken, accounts, saveAccounts);
 
   app.post('/api/user/password', async (req, res) => {
     const u = checkToken(req);

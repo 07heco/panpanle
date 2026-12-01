@@ -8,6 +8,7 @@ const screens = {
   account: () => import('./Account.vue'),
   history: () => import('./History.vue'),
   market: () => import('./Market.vue'),
+  community: () => import('./Community.vue'),
   offline: () => import('./DataCenter.vue'),
 };
 const page = (new URLSearchParams(location.search).get('page') || location.pathname.split('/')[1]) as keyof typeof screens;

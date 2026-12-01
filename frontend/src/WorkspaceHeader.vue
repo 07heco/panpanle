@@ -8,6 +8,7 @@
         <a href="/history/">历史</a>
         <a href="/data-center/">数据中心</a>
         <a href="/account/">账户</a>
+        <a href="/community/">社区</a>
       </nav>
     </div>
   </header>

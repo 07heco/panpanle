@@ -10,7 +10,9 @@ const PORT = process.env.PORT || 3000;
 const PROJECT_ROOT = path.resolve(process.env.PANPANLE_PROJECT_DIR || path.join(__dirname, '..'));
 const CACHE_DIR = path.resolve(process.env.PANPANLE_CACHE_DIR || PROJECT_ROOT);
 
-app.use(express.json());
+const parseJson = express.json();
+app.use((req, res, next) => req.path === '/api/user/community/upload' && req.method === 'POST'
+  ? next() : parseJson(req, res, next));
 const cleanSessions = require('./modules/accounts')(app, PROJECT_ROOT);
 const closeHistory = require('./modules/history')(app, fetchOnce);
 require('./modules/offline')(app, PROJECT_ROOT);

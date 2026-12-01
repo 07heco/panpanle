@@ -14,7 +14,7 @@ const staticOptions = {
 };
 
 backend.app.use(express.static(dist, staticOptions));
-backend.app.get(['/data-center/', '/terminal/', '/account/', '/history/', '/market/'], (_req, res) => {
+backend.app.get(['/data-center/', '/terminal/', '/account/', '/history/', '/market/', '/community/'], (_req, res) => {
   res.status(503).type('text').send('请执行 npm run build:web 生成新版页面。经典终端仍可从 / 打开。');
 });
 backend.app.get('/js/password-hash.mjs', (_req, res) => {
