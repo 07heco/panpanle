@@ -8,11 +8,17 @@ const readline = require('node:readline');
 const project = path.resolve(__dirname, '..');
 
 const test = base.extend({
-  appUrl: [async ({}, use) => {
+  quoteSnapshot: [null, { scope: 'worker', option: true }],
+  appUrl: [async ({ quoteSnapshot }, use) => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'panpanle-test-'));
     let child;
     let closed;
     try {
+      if (quoteSnapshot) {
+        const cache = path.join(root, 'cache');
+        await fs.mkdir(cache);
+        await fs.writeFile(path.join(cache, '.qb-snapshot.json'), JSON.stringify(quoteSnapshot));
+      }
       const server = path.join(project, 'server.js');
       child = spawn(process.execPath, [path.join(__dirname, 'start-test-app.js'), server], {
         cwd: root,

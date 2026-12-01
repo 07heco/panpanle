@@ -9,7 +9,7 @@ body.vue-terminal main#layout { width: 100%; padding: 0; margin: 0; }
 @media (max-width: 720px), (hover: none) and (max-width: 900px) {
   body.vue-terminal #topbar { height: auto; padding: 8px; gap: 7px; flex-wrap: wrap; }
   body.vue-terminal #topbar .logo, body.vue-terminal #index-ticker { display: none; }
-  body.vue-terminal #main-nav { width: 100%; display: flex; gap: 0; justify-content: space-between; }
+  body.vue-terminal #main-nav { width: 100%; display: flex; gap: 0; margin-right: 0; flex-wrap: wrap; justify-content: space-between; }
   body.vue-terminal #main-nav > * { padding: 6px 4px; min-height: 37px; white-space: nowrap; }
   body.vue-terminal .search-wrap, body.vue-terminal #search-input { width: 100%; }
   body.vue-terminal #layout { flex-direction: column; overflow: auto; }

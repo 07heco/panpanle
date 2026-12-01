@@ -1459,17 +1459,20 @@ async function buildQbSnapshot(reason) {
     console.log('[qb-snapshot] 预热失败:', e.message, reason ? '(' + reason + ')' : '');
   } finally { qbSnapBuilding = false; }
 }
+function readQuoteSnapshot() {
+  const st = fs.statSync(QB_SNAP_FILE);
+  if (!qbSnapParsed || qbSnapParsed.mtime !== st.mtimeMs) {
+    qbSnapParsed = { mtime: st.mtimeMs, data: JSON.parse(fs.readFileSync(QB_SNAP_FILE, 'utf8')) };
+  }
+  return qbSnapParsed.data;
+}
 app.get('/api/qb-snapshot', (req, res) => {
   if (req.query.build != null) {                        // 手动触发后台重建
     buildQbSnapshot('手动触发').catch(() => {});
     return res.json({ code: 0, building: qbSnapBuilding });
   }
   try {
-    const st = fs.statSync(QB_SNAP_FILE);
-    if (!qbSnapParsed || qbSnapParsed.mtime !== st.mtimeMs) {
-      qbSnapParsed = { mtime: st.mtimeMs, data: JSON.parse(fs.readFileSync(QB_SNAP_FILE, 'utf8')) };
-    }
-    const d = qbSnapParsed.data;
+    const d = readQuoteSnapshot();
     return res.json({ code: 0, ts: d.ts, fresh: qbSnapFresh(d.ts), total: d.total, secids: d.secids, rows: d.rows });
   } catch (e) {
     buildQbSnapshot('前端请求触发（尚无快照）').catch(() => {});
@@ -3827,6 +3830,26 @@ app.get('/api/details', async (req, res) => {
 
 // 搜索股票
 require('./modules/market')(app, { fetchOnce, fetchPush2, fetchTencent, toTxSymbol, regionCache, UT });
+require('./modules/market-overview').mountMarketOverview(app, () => {
+  try {
+    const snap = readQuoteSnapshot();
+    return { name: 'snapshot', rows: Object.values(snap.rows), ts: snap.ts, dataTs: null,
+      stale: !qbSnapFresh(snap.ts), listed: snap.total };
+  } catch {
+    return null;
+  }
+}, () => {
+  const entry = LIST_SKELETON.get(QB_FS_ALL);
+  if (!entry) return null;
+  const dataTs = skeletonDataTime(entry) * 1000;
+  return { name: 'skeleton', rows: entry.rows.values(), dataTs: dataTs || null, ts: entry.ts,
+    stale: skeletonStale(entry), listed: entry.total || null };
+}, async () => {
+  const result = await qbSelfGet('/api/list?fs=' + encodeURIComponent(QB_FS_ALL) + '&fid=f12&pn=1&pz=100&po=0');
+  if (result.code !== 0 || !result.list?.length) return null;
+  const ts = Date.now();
+  return { name: 'sample', rows: result.list, ts, dataTs: null, stale: true, listed: result.total || null };
+});
 
 const server = http.createServer(app);
 server.on('close', () => {

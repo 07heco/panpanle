@@ -1366,11 +1366,12 @@ body.view-user #layout, body.view-user #quote-board { display: none; }
 
 /* 顶栏主界面导航 */
 #main-nav { display: flex; gap: 2px; margin-right: 12px; }
-#main-nav button {
+#main-nav :is(button, a) {
   height: 26px; padding: 0 12px; cursor: pointer; font-size: 13px; color: var(--dim);
   background: transparent; border: 1px solid transparent; border-bottom: 2px solid transparent; border-radius: 3px 3px 0 0;
 }
-#main-nav button:hover { color: var(--text); background: var(--panel); }
+#main-nav a { display: inline-flex; align-items: center; text-decoration: none; }
+#main-nav :is(button, a):hover { color: var(--text); background: var(--panel); }
 #main-nav button.active { color: #ffb84d; border-bottom-color: #ffb84d; font-weight: 600; }
 
 /* 行情报价顶部板块切换条（通达信式） */
