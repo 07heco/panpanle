@@ -209,26 +209,91 @@ const HistPage = {
   // ===== 涨停天数排名（SQL 预设 + 自定义）=====
   BK_CASE: "CASE WHEN b.code LIKE '00%' OR b.code LIKE '60%' THEN '主板' WHEN b.code LIKE '30%' OR b.code LIKE '68%' THEN '创业板&科创板' WHEN b.code LIKE '92%' THEN '北交所' END",
   BK_COND: "((b.code LIKE '00%' OR b.code LIKE '60%') AND b.qc/b.pc-1>=0.095 OR (b.code LIKE '30%' OR b.code LIKE '68%') AND b.qc/b.pc-1>=0.196 OR b.code LIKE '92%' AND b.qc/b.pc-1>=0.297)",
+  rankingQuery: null,
+  sqlRequest: 0,
+
   genAndRun() {
     const $ = this.$;
     const d1 = $('hh-d1').value, d2 = $('hh-d2').value;
     let n = parseInt($('hh-n').value, 10); if (!(n > 0)) n = 10;
-    let inner = 'SELECT code, date, qc, LAG(qc) OVER (PARTITION BY code ORDER BY date) pc FROM bars WHERE qc IS NOT NULL';
-    if (d1) inner += " AND date>='" + d1 + "'";
-    if (d2) inner += " AND date<='" + d2 + "'";
-    $('hh-sql-text').value =
-      'SELECT * FROM (SELECT ROW_NUMBER() OVER (PARTITION BY bk ORDER BY cnt DESC) AS 排名, bk AS 板块, t.code AS 代码, s.name AS 名称, s.ind AS 行业, t.cnt AS 涨停天数 ' +
-      'FROM (SELECT ' + this.BK_CASE + ' AS bk, b.code AS code, COUNT(*) AS cnt FROM (' + inner +
-      ') b JOIN static s ON s.code=b.code WHERE b.pc IS NOT NULL AND ' + this.BK_COND + ' GROUP BY bk, b.code) t ' +
-      'JOIN static s ON s.code=t.code) WHERE 排名<=' + n +
-      " ORDER BY CASE 板块 WHEN '主板' THEN 1 WHEN '创业板&科创板' THEN 2 ELSE 3 END, 排名";
+    const where = [
+      d1 && `date >= '${d1}'`,
+      d2 && `date <= '${d2}'`
+    ].filter(Boolean).join(' AND ') || '1=1';
+    // 保留前复权价缺失的行，避免 LAG 跨记录比较。
+    const sql = `WITH period AS (
+      SELECT code, date, qc, LAG(date) OVER price_order AS previous_date,
+             LAG(qc) OVER price_order AS previous_qc
+      FROM bars WHERE ${where}
+      WINDOW price_order AS (PARTITION BY code ORDER BY date)
+    ), price_pairs AS (
+      SELECT code, qc, CASE WHEN previous_date IS NULL THEN (
+        SELECT earlier.qc FROM bars earlier
+        WHERE earlier.code = period.code AND earlier.date < period.date
+        ORDER BY earlier.date DESC LIMIT 1
+      ) ELSE previous_qc END AS pc
+      FROM period
+    ), hits AS (
+      SELECT ${this.BK_CASE} AS bk, b.code, COUNT(*) AS cnt
+      FROM price_pairs b JOIN static s ON s.code = b.code
+      WHERE b.qc > 0 AND b.pc > 0 AND ${this.BK_COND}
+      GROUP BY bk, b.code
+    )
+    SELECT * FROM (
+      SELECT ROW_NUMBER() OVER (PARTITION BY bk ORDER BY cnt DESC) AS 排名,
+             bk AS 板块, t.code AS 代码, s.name AS 名称, s.ind AS 行业, t.cnt AS 涨停天数
+      FROM hits t JOIN static s ON s.code = t.code
+    ) WHERE 排名 <= ${n}
+    ORDER BY CASE 板块 WHEN '主板' THEN 1 WHEN '创业板&科创板' THEN 2 ELSE 3 END, 排名`;
+    this.rankingQuery = { sql, where, d1, d2 };
+    $('hh-sql-text').value = sql;
     $('hh-sql-title').textContent = (d1 || this.first) + ' → ' + (d2 || this.last) + '，前 ' + n + ' 名';
     this.runSql();
   },
 
-  _sqlCache: {},   // SQL 文本 → { info, html }：同参数查询不重复跑（服务端也有 10 分钟缓存）
+  async updateRankingCoverage(ranking, request) {
+    const status = this.$('hh-sql-coverage');
+    const source = '统计来源为旧 SQLite 历史库。';
+    status.textContent = ranking ? source + ' 正在核对前复权数据覆盖范围…' : '自定义 SQL 查询旧 SQLite 历史库。';
+    if (!ranking) return;
+    const sql = `SELECT COUNT(*), COUNT(CASE WHEN priced > 0 THEN 1 END),
+        COUNT(CASE WHEN priced < total THEN 1 END),
+        MAX(CASE WHEN priced > 0 THEN date END),
+        (SELECT date FROM bars ORDER BY date LIMIT 1),
+        (SELECT date FROM bars ORDER BY date DESC LIMIT 1)
+      FROM (
+        SELECT date, COUNT(*) AS total, COUNT(CASE WHEN qc > 0 THEN 1 END) AS priced
+        FROM bars WHERE ${ranking.where} GROUP BY date
+      )`;
+    try {
+      const result = await this.querySql(sql);
+      if (request !== this.sqlRequest) return;
+      if (result.error) throw new Error(result.error);
+      const [days, covered, incomplete, last, firstStored, lastStored] = result.rows[0];
+      let note = covered
+        ? `所选区间内，旧库 ${days} 个交易日中有 ${covered} 天包含可用前复权价，最后一天为 ${last}。`
+        : '所选区间内，旧库没有可用于统计的前复权价。';
+      if (incomplete) note += ` 其中 ${incomplete} 个交易日的前复权价存在缺失，排名仅统计可比记录。`;
+      if ((ranking.d1 && firstStored && ranking.d1 < firstStored) ||
+          (ranking.d2 && lastStored && ranking.d2 > lastStored)) {
+        note += ` 所选区间超出旧库日线日期范围（${firstStored} 至 ${lastStored}）。`;
+      }
+      status.textContent = source + ' ' + note;
+    } catch {
+      if (request === this.sqlRequest) status.textContent = source + ' 暂时无法核对前复权数据覆盖范围。';
+    }
+  },
+
+  querySql(sql) {
+    return fetch('/api/hist/sql?q=' + encodeURIComponent(sql)).then(response => response.json());
+  },
+
+  _sqlCache: Object.create(null),   // SQL 文本 → { info, html }
   runSql() {
     const key = this.$('hh-sql-text').value;
+    if (!key.trim()) return this.genAndRun();
+    const request = ++this.sqlRequest;
+    this.updateRankingCoverage(key === this.rankingQuery?.sql ? this.rankingQuery : null, request);
     const cached = this._sqlCache[key];
     if (cached) {
       this.$('hh-sql-info').textContent = cached.info + '（缓存）';
@@ -236,15 +301,21 @@ const HistPage = {
       return;
     }
     this.$('hh-sql-info').textContent = '执行中…（全库统计较慢，约 10–30 秒）';
-    fetch('/api/hist/sql?q=' + encodeURIComponent(key)).then(r => r.json()).then(res => {
+    this.querySql(key).then(res => {
+      if (request !== this.sqlRequest) return;
       if (res.error) { this.$('hh-sql-info').textContent = res.error; this.$('hh-sql-out').innerHTML = ''; return; }
       const info = res.rows.length + ' 行 · ' + ((res.ms || 0) / 1000).toFixed(1) + ' 秒';
       this.$('hh-sql-info').textContent = info;
       this.withNames(() => {
+        if (request !== this.sqlRequest) return;
         this.renderSql(res);
         this._sqlCache[key] = { info, html: this.$('hh-sql-out').innerHTML };
       });
-    }).catch(e => { this.$('hh-sql-info').textContent = '请求失败：' + e.message; });
+    }).catch(e => {
+      if (request !== this.sqlRequest) return;
+      this.$('hh-sql-info').textContent = '请求失败：' + e.message;
+      this.$('hh-sql-out').innerHTML = '';
+    });
   },
 
   withNames(fn) {

@@ -71,3 +71,67 @@ test('the existing data center loads the published summary and opens a stock', a
   expect(code).toMatch(/^92/);
   await expect.poll(() => page.evaluate(() => [App.view, App.secid])).toEqual(['analysis', '0.' + code]);
 });
+
+test('classic history runs its ranking on first click and preserves custom SQL', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  const dates = ['2026-11-05', '2026-11-06'];
+  const presetQueries = [];
+  const customQueries = [];
+  let coverage = [2, 1, 1, dates[0], '2006-01-04', dates[1]];
+  let oldServiceAvailable = true;
+  await page.route('**/api/hist/**', async route => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    const responses = {
+      '/api/hist/meta': { dates, first: dates[0], last: dates[1], n_dates: 2, source: 'mysql' },
+      '/api/hist/inds': { inds: [] },
+      '/api/hist/day': { date: searchParams.get('date'), total: 0, rows: [] },
+      '/api/hist/names': {},
+    };
+    if (pathname !== '/api/hist/sql') return route.fulfill({ json: responses[pathname] });
+    const sql = searchParams.get('q');
+    if (sql.startsWith('SELECT COUNT(*)')) return route.fulfill({
+      json: oldServiceAvailable ? { rows: [coverage] } : { error: '历史服务未响应' },
+    });
+    if (sql.startsWith('WITH period AS')) {
+      presetQueries.push(sql);
+      const rows = coverage[1] ? [[1, '主板', '000017', '示例股', '制造业', 1]] : [];
+      return route.fulfill({
+        json: oldServiceAvailable
+          ? { cols: ['排名', '板块', '代码', '名称', '行业', '涨停天数'], rows, ms: 20 }
+          : { error: '历史服务未响应' },
+      });
+    }
+    customQueries.push(sql);
+    return route.fulfill({ json: { cols: ['value'], rows: [[42]], ms: 1 } });
+  });
+  await page.goto(appUrl + '/?view=hist');
+  await expect(page.locator('#hh-status-body')).toContainText('MySQL 日线');
+  expect(presetQueries).toHaveLength(0);
+
+  const coverageStatus = page.locator('#hh-sql-coverage');
+  const result = page.locator('#hh-sql-out');
+  await page.locator('#hh-sql-run').click();
+  await expect(result.getByRole('cell', { name: '000017' })).toBeVisible();
+  await expect(coverageStatus).toContainText('最后一天为 2026-11-05');
+  await expect(coverageStatus).toContainText('1 个交易日的前复权价存在缺失');
+  expect(presetQueries[0]).toContain("date >= '2026-11-05' AND date <= '2026-11-06'");
+
+  coverage = [1, 0, 1, null, '2006-01-04', dates[1]];
+  await page.locator('#hh-d1').fill(dates[1]);
+  await expect(result).toContainText('无匹配记录');
+  await expect(coverageStatus).toContainText('没有可用于统计的前复权价');
+
+  oldServiceAvailable = false;
+  await page.locator('#hh-n').fill('20');
+  await page.locator('#hh-n').press('Tab');
+  await expect(page.locator('#hh-sql-info')).toContainText('历史服务未响应');
+  await expect(coverageStatus).toContainText('暂时无法核对前复权数据覆盖范围');
+
+  await page.locator('#hh-sql-toggle').click();
+  const custom = '  SELECT 42 AS value\n';
+  await page.locator('#hh-sql-text').fill(custom);
+  await page.locator('#hh-sql-run').click();
+  await expect(result.getByRole('cell', { name: '42' })).toBeVisible();
+  await expect(coverageStatus).toHaveText('自定义 SQL 查询旧 SQLite 历史库。');
+  expect(customQueries).toEqual([custom]);
+});
