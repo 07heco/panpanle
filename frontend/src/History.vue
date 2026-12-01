@@ -40,7 +40,9 @@ async function load() {
     const result = await apiJson<Meta>('/api/hist/meta');
     if (result.error || !result.dates?.length) throw new Error(result.error || '历史服务没有返回交易日');
     meta.value = result;
-    date.value = to.value = result.last;
+    const preferred = new URLSearchParams(location.search).get('date') || '';
+    date.value = result.dates.includes(preferred) ? preferred : result.last;
+    to.value = result.last;
     from.value = result.dates[Math.max(0, result.dates.length - 250)];
     status.value = result.dates.length + ' 个交易日 · ' + result.first + ' 至 ' + result.last + (result.source === 'mysql' ? ' · MySQL 日线' : '');
     void apiJson<{ inds?: string[] }>('/api/hist/inds')
@@ -158,7 +160,7 @@ onMounted(load);
   <main>
     <header class="page-header">
       <h1>历史查询</h1>
-      <a href="/?view=hist">经典查询与涨停天数统计</a>
+      <a :href="'/?view=hist' + (date ? '&date=' + encodeURIComponent(date) : '')">经典查询与涨停天数统计</a>
     </header>
     <p v-if="status" class="metadata" role="status">{{ status }}</p>
     <p v-if="meta?.source === 'mysql'" class="metadata">成交额和市值以亿元显示，缺少的字段显示为“—”。</p>

@@ -20,6 +20,7 @@ const years = new Map<string, Promise<YearRanks>>();
 const datePositions = computed(() => new Map(summary.value?.dates.map((day, index) => [day[0], index])));
 const position = computed(() => datePositions.value.get(date.value) ?? -1);
 const day = computed(() => summary.value?.dates[position.value]);
+const classicLink = computed(() => '/?view=offline' + (date.value ? '&date=' + encodeURIComponent(date.value) : ''));
 const limit = computed(() => summary.value?.top ?? 10);
 const stats = computed(() => {
   if (!day.value) return [];
@@ -53,7 +54,7 @@ async function refresh() {
   summaryError.value = '';
   try {
     const result = await readSummary();
-    const preferred = date.value || new URLSearchParams(location.search).get('date');
+    const preferred = date.value || new URLSearchParams(location.search).get('date')?.replace(/-/g, '');
     years.clear();
     summary.value = result;
     date.value = result.dates.find(row => row[0] === preferred)?.[0] ?? result.dates[0]?.[0] ?? '';
@@ -109,7 +110,7 @@ onMounted(refresh);
         <a class="brand" href="/terminal/">盘盘乐</a>
         <nav aria-label="页面导航">
           <a href="/terminal/">行情报价</a>
-          <a href="/?view=offline">旧版数据中心</a>
+          <a :href="classicLink">旧版数据中心</a>
         </nav>
       </div>
     </header>

@@ -2,7 +2,7 @@ const { test, expect, useFixedMarket } = require('./fixtures');
 
 test('the Vue page and legacy page display the same summary and ordered ranks', async ({ page, appUrl }) => {
   await useFixedMarket(page);
-  await page.goto(appUrl + '/?view=offline');
+  await page.goto(appUrl + '/?view=offline&date=20251112');
   const legacyTop = page.locator('#dc-top tbody tr[data-code]');
   await expect(legacyTop.first()).toBeVisible();
   const extractRanks = rows => rows.evaluateAll(elements => elements.map(row => {
@@ -16,7 +16,7 @@ test('the Vue page and legacy page display the same summary and ordered ranks', 
   ]);
 
   await page.getByRole('link', { name: '新版数据中心' }).click();
-  await expect(page).toHaveURL(/\/data-center\/\?date=\d{8}$/);
+  await expect(page).toHaveURL(/\/data-center\/\?date=20251112$/);
   const tops = page.getByRole('region', { name: '涨幅榜', exact: true }).locator('tbody tr');
   const bottoms = page.getByRole('region', { name: '跌幅榜', exact: true }).locator('tbody tr');
   await expect(tops).toHaveCount(legacyRanks[0].length);
@@ -27,6 +27,11 @@ test('the Vue page and legacy page display the same summary and ordered ranks', 
   expect(await values(bottoms)).toEqual(legacyRanks[1]);
   await page.getByRole('link', { name: '旧版数据中心' }).click();
   await expect(page.locator('#offline-view')).toBeVisible();
+  await expect(page.locator('#dc-date-label')).toHaveText('2025-11-12');
+  await page.reload();
+  await expect(page.locator('#dc-date-label')).toHaveText('2025-11-12');
+  await page.goBack();
+  await expect(page.getByRole('combobox', { name: '选择交易日' })).toHaveValue('2025-11-12');
 });
 
 test('the mobile data center supports date picking, tabular browsing and stock navigation', async ({ page, appUrl }) => {

@@ -3,7 +3,8 @@
 //          + topn/<YYYY>.json（当年每日涨跌榜明细，约 200KB，选中该年时按需拉取）
 const OfflinePage = {
   data: null,        // daily_stats.json
-  curDate: null,
+  curDate: new URLSearchParams(location.search).get('view') === 'offline'
+    ? new URLSearchParams(location.search).get('date')?.replace(/-/g, '') : null,
   years: {},         // '2026' -> { '20261112': {top:[], bottom:[]} }
   pending: {},
   loaded: false,
@@ -309,6 +310,12 @@ const OfflinePage = {
     const idx = Math.max(0, dates.findIndex(x => x[0] === this.curDate));
     const cur = dates[idx];
     this.curDate = cur[0];
+    const url = new URL(location.href);
+    if (url.searchParams.get('view') === 'offline') {
+      url.searchParams.set('date', String(this.curDate));
+      history.replaceState(history.state, '', url);
+    }
+    document.getElementById('dc-new-link').href = '/data-center/?date=' + encodeURIComponent(this.curDate);
 
     meta.innerHTML = `计算任务 <b>${d.job || 'DailyTopN'}</b>` +
       ` · 引擎 <b>${d.engine || '-'}</b>` +

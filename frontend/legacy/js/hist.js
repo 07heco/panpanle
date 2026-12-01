@@ -89,7 +89,9 @@ const HistPage = {
       const d = this.$('hh-date'), to = this.$('hh-to'), from = this.$('hh-from'),
         d1 = this.$('hh-d1'), d2 = this.$('hh-d2');
       d.min = from.min = d1.min = m.first; d.max = to.max = d2.max = m.last;
-      d.value = to.value = d2.value = m.last;
+      const requested = new URLSearchParams(location.search).get('date');
+      d.value = m.dates.includes(requested) ? requested : m.last;
+      to.value = d2.value = m.last;
       from.value = m.dates[Math.max(0, m.dates.length - 250)];
       // 涨停统计默认近一年（全库窗口函数约 30 秒，近一年也要 10 秒+，首次先给小区间）
       d1.value = m.dates[Math.max(0, m.dates.length - 250)];
