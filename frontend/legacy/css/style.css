@@ -24,6 +24,7 @@ body {
 .down { color: var(--down) !important; }
 .flat { color: var(--dim) !important; }
 .num { font-family: Consolas, "Courier New", monospace; }
+#stock-community, #qb-board-community { color: #93c5fd; white-space: nowrap; padding: 4px; }
 
 #asset-analysis {
   inset: 0; margin: auto; width: min(760px, calc(100% - 24px)); max-height: calc(100% - 24px);

@@ -31,6 +31,7 @@ test('an existing stock deep link opens the chart and a double click opens its h
     view: 'analysis',
     symbol: '1.600519',
   });
+  await expect(page.getByRole('link', { name: '个股讨论' })).toHaveAttribute('href', '/community/?secid=1.600519');
 
   const point = await page.evaluate(() => {
     const candle = ChartMod.lastKline[5];

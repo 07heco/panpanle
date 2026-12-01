@@ -455,6 +455,7 @@ const App = {
     // 主界面（表格铺满）里单击浏览不压栈，避免 ESC 回退到图表态
     if (this.view && this.view !== 'quote' && !this.wlExpanded && this.secid && this.secid !== secid) NavHistory.push();
     this.secid = secid;
+    document.getElementById('stock-community').href = '/community/?secid=' + encodeURIComponent(secid);
     // 换股时清空板块缓存与各组展开状态，避免短暂显示上一只股票的板块
     this.sbData = [];
     this.sbExpanded.groups = {};
@@ -466,6 +467,7 @@ const App = {
     if (kj && kj.migrated && kj.symbol) {
       const newSecid = secid.split('.')[0] + '.' + kj.symbol;
       this.secid = newSecid;
+      document.getElementById('stock-community').href = '/community/?secid=' + encodeURIComponent(newSecid);
       ChartMod.secid = newSecid;
       const wl = this.getWatchlist();
       if (wl.includes(secid)) {
@@ -797,8 +799,8 @@ const NavHistory = {
       } else if (s.view === 'user') {
         setView('user');
         if (s.userPage) setUserPage(s.userPage);
-      } else if (s.view === 'offline') {
-        setView('offline');
+      } else if (s.view === 'offline' || s.view === 'hist') {
+        setView(s.view);
       } else {
         setView('quote');
         if (s.kind === 'sectorStocks' && s.sectorBk) {
@@ -1419,7 +1421,8 @@ onTerminalReady(() => {
       if (q.get('view') === 'hist') setView('hist');
       if (q.get('view') === 'user') {
         setView('user');
-        if (q.get('panel') === 'trade') setUserPage('trade');
+        const panel = q.get('panel');
+        if (Object.hasOwn(USER_PANELS, panel)) setUserPage(panel);
       }
     }
   });

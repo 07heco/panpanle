@@ -157,6 +157,7 @@ const QuoteBoard = {
     document.querySelectorAll('#qb-tabs button[data-kind]').forEach(b =>
       b.classList.toggle('active', b.dataset.kind === kind));
     document.getElementById('qb-back').classList.add('hidden');
+    document.getElementById('qb-board-community').classList.add('hidden');
     document.getElementById('qb-hint').textContent =
       '点击 / 双击 / 回车打开 · 右键菜单 · ESC 回退上一步';
     // 整页视图：选股 / 模拟交易（原底部面板，已上移为顶部标签）
@@ -745,6 +746,10 @@ const QuoteBoard = {
   async openSector(bk, name) {
     if (typeof NavHistory !== 'undefined') NavHistory.push();
     this.sectorBk = bk;          // 记住板块代码，供 ESC 回退恢复
+    const discussion = document.getElementById('qb-board-community');
+    const hasDiscussion = this._sectorType === 'industry' || this._sectorType === 'region';
+    discussion.classList.toggle('hidden', !hasDiscussion);
+    if (hasDiscussion) discussion.href = '/community/?scope=' + this._sectorType + '&key=' + encodeURIComponent(bk);
     this.kind = 'sectorStocks';
     this.sectorName = name;
     this.stopLive();
