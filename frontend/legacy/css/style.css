@@ -206,6 +206,7 @@ th.sorted { color: var(--yellow); }
 #chart-stage { flex: 0 0 auto; height: 55vh; min-height: 150px; position: relative; overflow: hidden; }
 #chart-container { position: absolute; inset: 0; }
 #trends-wrap { position: absolute; inset: 0; }
+#trends-auction { position: absolute; top: 28px; left: 56px; color: #d8e5f7; pointer-events: none; }
 #trends-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* 历史某日分时的「返回K线」按钮：浮在分时图右上角 */
 #minline-back {

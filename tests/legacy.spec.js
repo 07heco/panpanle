@@ -1,6 +1,28 @@
 const { createHash } = require('node:crypto');
 const { test, expect, useFixedMarket, candles } = require('./fixtures');
 
+test('the intraday chart shows dated auction points and clears them when switching symbols', async ({ page, appUrl }) => {
+  await page.clock.install({ time: new Date('2026-12-01T01:45:00Z') });
+  await useFixedMarket(page);
+  await page.route('**/api/trends?*', route => {
+    const query = new URL(route.request().url()).searchParams;
+    const makePoint = (time, price) => ({ time, price, avg: price, volume: 10 });
+    const live = makePoint('2026-12-01 09:30:00', 10);
+    const auction = makePoint('2026-12-01 09:25:00', 9.9);
+    const stale = makePoint('2026-11-30 09:25:00', 14);
+    const list = query.get('secid') === '1.600000' ? [stale, auction, live] : [stale, live];
+    return route.fulfill({ json: { code: 0, preClose: 10, list } });
+  });
+  await page.goto(appUrl + '/?secid=1.600000');
+  await page.locator('#period-tabs button[data-mode="trends"]').click();
+  await expect(page.locator('#trends-auction')).toHaveText('开盘集合竞价');
+  expect(await page.evaluate(() => ChartMod.trendsData.list.map(point => point.rel))).toEqual([-5, 0]);
+  await page.evaluate(() => App.selectSymbol('0.000001', '深圳样本'));
+  await expect(page.locator('#trends-auction')).toHaveText('暂无当日竞价数据');
+  await page.evaluate(() => App.selectSymbol('0.920001', '北交所样本'));
+  await expect.poll(() => page.evaluate(() => [ChartMod.secid, ChartMod.trendsData?.list?.length])).toEqual(['0.920001', 1]);
+});
+
 test('an existing stock deep link opens the chart and a double click opens its historical intraday chart', async ({ page, appUrl }) => {
   await useFixedMarket(page);
   await page.goto(appUrl + '/?secid=1.600519&name=%E6%B5%8B%E8%AF%95%E8%82%A1');

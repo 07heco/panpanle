@@ -788,6 +788,9 @@ async function txTrends(secid) {
   const d = j.data && j.data[c];
   const rows = d && d.data && d.data.data;
   if (!rows || !rows.length) throw new Error('tx trends empty');
+  const rawDate = String(d.data.date || '');
+  const date = /^\d{8}$/.test(rawDate) ? rawDate.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')
+    : /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : '';
   const preClose = +(d.qt && d.qt[c] && d.qt[c][4]) || 0;
   let prevVol = 0, list = [];
   for (const s of rows) {
@@ -798,7 +801,7 @@ async function txTrends(secid) {
     const hh = hhmm.slice(0, 2), mm = hhmm.slice(2, 4);
     const cumAmt = +p[3] || 0;
     list.push({
-      time: `2026-01-01 ${hh}:${mm}:00`,
+      time: date ? `${date} ${hh}:${mm}:00` : `${hh}:${mm}:00`,
       open: price, high: price, low: price, price,
       volume: vol, amount: vol * price * 100,
       avg: cumVol > 0 && cumAmt > 0 ? cumAmt / (cumVol * 100) : price
