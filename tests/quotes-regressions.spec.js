@@ -1,5 +1,29 @@
 const { test, expect, useFixedMarket } = require('./fixtures');
 
+test('a desktop cold start renders basic quotes while expanded fields are still loading', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  await page.route('**/api/qb-snapshot', route => route.fulfill({ json: { code: 1 } }));
+  await page.route('**/api/list?*', route => route.fulfill({ json: {
+    code: 0, total: 1, list: [{ f12: '600000', f13: 1, f14: '冷启动样本', f2: 12, f3: 1 }],
+  } }));
+  await page.route('**/api/sectors?*', route => route.fulfill({ json: {
+    code: 0, list: [{ code: 'BK1000', name: '回退板块', pct: 2, count: 1 }],
+  } }));
+  let release;
+  await page.route('**/api/watchlist-ex?*', route => {
+    if (new URL(route.request().url()).searchParams.get('secids') !== '1.600000') return route.fallback();
+    release = () => route.fulfill({ json: { code: 0, map: { '1.600000': { name: '迟到行情', price: 13 } } } });
+  });
+  await page.goto(appUrl + '/terminal/');
+  await expect.poll(() => Boolean(release)).toBe(true);
+  await expect(page.locator('#qb-table').getByText('冷启动样本')).toBeVisible();
+  await page.getByRole('button', { name: '板块', exact: true }).click();
+  await expect(page.locator('#qb-table').getByText('回退板块')).toBeVisible();
+  await release();
+  await expect(page.locator('#qb-table').getByText('迟到行情')).toHaveCount(0);
+  await expect(page.locator('#qb-table').getByText('回退板块')).toBeVisible();
+});
+
 test('quote rankings share the quote table and keep scope on phone', async ({ page, appUrl }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await useFixedMarket(page);

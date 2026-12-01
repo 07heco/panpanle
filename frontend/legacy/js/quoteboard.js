@@ -289,7 +289,7 @@ const QuoteBoard = {
       AStockCache.clear().catch(() => {});
       this.qbSecids = []; this.qbTotal = 0; this.qbPn = 0; this.qbExhausted = false;
     } else {
-      tb.innerHTML = '<tbody><tr><td style="color:var(--dim);padding:14px">全A股加载中…（按代码升序，先载 300 只，其余后台自动续载）</td></tr></tbody>';
+      tb.innerHTML = '<tbody><tr><td style="color:var(--dim);padding:14px">全A股加载中…（先显示基础行情，其余后台续载）</td></tr></tbody>';
     }
 
     // ② 服务端整页快照：盘中(10:05)/盘后(15:35)定时预热，一次请求拉全表。
@@ -314,21 +314,21 @@ const QuoteBoard = {
 
     // ③ 网络拉取（无快照 / 快照请求失败时的兜底）
     try {
-      const r = await this.fetchQuotePages(1, 3);
+      const r = await this.fetchQuotePage(1);
       if (gen !== this.qbGen) return;
-      this.qbSecids = r.secids; this.qbTotal = r.total; this.qbPn = 3;
+      this.qbSecids = r.secids; this.qbTotal = r.total; this.qbPn = 1;
+      this.qbExhausted = r.exhausted;
       this.renderWideBoard(r.secids, r.map);
       AStockCache.writeChunk(0, r.secids.map(s => ({ s, d: r.map[s] || {} }))).catch(() => {});
+      void this.enrichQuotePage(r.secids, gen, 0);
       this.updateMoreBtn();
       this.autoLoadMore(gen);              // 后台自动分批加载剩余，无需手动点击
     } catch (e) {
       if (gen !== this.qbGen) return;
       if (!this.qbSecids.length) {
         tb.innerHTML = '<tbody><tr><td style="color:var(--dim);padding:14px">全A股加载失败，稍后重试（也可点右上角刷新）</td></tr></tbody>';
-      } else {
-        this.updateMoreBtn('数据源限流，自动重试中…');
-        this.autoLoadMore(gen);
       }
+      this.updateMoreBtn('基础行情暂不可用 · 点击重试', false);
     }
   },
 
@@ -387,22 +387,14 @@ const QuoteBoard = {
     return !isFinite(p) || p <= 0;
   },
 
-  // 拉取 pnFrom..pnTo 页（每页 100，po=0 → 代码升序），过滤后分批取全字段行情
+  // 分页基础行情直接渲染。扩展字段由 enrichQuotePage 合并。
   // 过滤：只留沪深京 A 股（代码白名单），剔除指数/债券/退市（无行情/现价 0/名称含「退」或 PT）
-  async fetchQuotePages(from, to, compact = false) {
-    const pns = [];
-    for (let p = from; p <= to; p++) pns.push(p);
-    const pages = await Promise.all(pns.map(pn => API.list(Panels.fsAll, 'f12', pn, 100, 0)));
-    let total = 0; const list = [];
-    pages.filter(p => p.code === 0).forEach(p => {
-      total = Math.max(total, p.total || 0);
-      list.push(...(p.list || []));
-    });
-    if (!list.length) {
-      // 所有页服务端都明确返回「无数据」→ 数据尾部（区别于网络失败）
-      const noData = pages.length > 0 && pages.every(p => p && p.code !== 0);
-      throw new Error(noData ? 'qb-end' : 'list empty');
-    }
+  async fetchQuotePage(page) {
+    const result = await API.list(Panels.fsAll, 'f12', page, 100, 0);
+    if (result.code !== 0) throw new Error(result.msg || '基础行情暂不可用');
+    const list = result.list || [];
+    const total = result.total || 0;
+    if (!list.length) throw new Error(total && (page - 1) * 100 >= total ? 'qb-end' : 'list empty');
     const isA = s => s.f13 === 1 ? /^(60|68)/.test(s.f12) : /^(00|30|43|83|87|92)/.test(s.f12);
     const keep = list.filter(s =>
       isA(s)
@@ -416,8 +408,26 @@ const QuoteBoard = {
       const id = (s.f13 === 1 ? '1.' : '0.') + s.f12;
       if (!seen.has(id)) { seen.add(id); secids.push(id); }
     });
-    const map = compact ? this.basicQuotes(keep) : await this.fetchQuotes(secids);
-    return { secids, total, map };
+    return { secids, total, map: this.basicQuotes(keep), exhausted: !!total && page * 100 >= total };
+  },
+
+  async enrichQuotePage(secids, generation, cacheIndex) {
+    const board = this._vbData;
+    const run = async () => {
+      if (generation !== this.qbGen || board !== this._vbData || this.kind !== 'quote') return;
+      const quotes = await this.fetchQuotes(secids);
+      if (generation !== this.qbGen || board !== this._vbData || this.kind !== 'quote') return;
+      for (const id of secids) {
+        if (!quotes[id]) continue;
+        const present = Object.fromEntries(Object.entries(quotes[id]).filter(([, value]) => value != null && value !== '-'));
+        board.map[id] = { ...board.map[id], ...present };
+      }
+      if (this._qbSort) { this.applyQbSort(); this.vbRender(true); }
+      else this.patchVisibleRows(secids, board.map);
+      await AStockCache.writeChunk(cacheIndex, secids.map(id => ({ s: id, d: board.map[id] }))).catch(() => {});
+    };
+    board.enrichment = (board.enrichment || Promise.resolve()).then(run);
+    await board.enrichment;
   },
 
   basicQuotes(list) {
@@ -444,11 +454,11 @@ const QuoteBoard = {
     this.updateMoreBtn('正在加载行情…');
     try {
       const nextPage = this.qbPn + 1;
-      const result = await this.fetchQuotePages(nextPage, nextPage, true);
+      const result = await this.fetchQuotePage(nextPage);
       if (generation !== this.qbGen) return;
       this.qbPn = nextPage;
       this.qbTotal = result.total;
-      this.qbExhausted = Boolean(result.total && nextPage * 100 >= result.total);
+      this.qbExhausted = result.exhausted;
       const seen = new Set(this.qbSecids);
       const additional = result.secids.filter(secid => !seen.has(secid));
       this.qbSecids = this.qbSecids.concat(additional);
@@ -477,22 +487,20 @@ const QuoteBoard = {
     this.updateMoreBtn('加载中…');
     let ok = false;
     try {
-      // 限流退避：连续失败时每轮只拉 1 页，减轻数据源压力
-      const step = this.qbFails >= 2 ? 1 : 3;
-      const r = await this.fetchQuotePages(this.qbPn + 1, this.qbPn + step);
+      const r = await this.fetchQuotePage(this.qbPn + 1);
       if (generation !== this.qbGen) return false;
       const have = new Set(this.qbSecids);
       const add = r.secids.filter(s => !have.has(s));
       this.qbTotal = r.total || this.qbTotal;
-      this.qbPn += step;
+      this.qbPn++;
+      this.qbExhausted = r.exhausted;
       this.qbFails = 0; this.qbEndStrikes = 0;
       if (add.length) {
         this.qbSecids = this.qbSecids.concat(add);
         this.appendWideBoard(add, r.map);
         this.qbCacheSeq += 1;
         AStockCache.writeChunk(this.qbCacheSeq, add.map(s => ({ s, d: r.map[s] || {} }))).catch(() => {});
-      } else {
-        this.qbExhausted = true;         // 无新增 → 整段已拉完
+        void this.enrichQuotePage(add, generation, this.qbCacheSeq);
       }
       this.updateMoreBtn();
       ok = true;
@@ -610,6 +618,7 @@ const QuoteBoard = {
           else this.loadCompactPage();
           return;
         }
+        if (!this.qbPn && !this.qbExhausted) { this.loadQuote(); return; }
         if (!this.qbExhausted) { this.loadMore(); return; }   // 加载中：立即加速一批
         AStockCache.clear().catch(() => {});                  // 已完成：清缓存强制重新拉取
         this.loadQuote();
