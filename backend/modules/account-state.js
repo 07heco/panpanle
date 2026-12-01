@@ -2,6 +2,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
+const { tradePerformance } = require('./trade-performance');
 
 function readJson(file, fallback) {
   try {
@@ -158,6 +159,7 @@ function mountAccountState(app, directory, checkToken, accountNames) {
         const current = load(kind, user);
         const data = { code: 0, [field]: current.value };
         if (req.body.versioned || kind === 'watchlist') data.revision = current.revision;
+        if (kind === 'trade' && req.body.performance) data.performance = tradePerformance(current.value);
         if (current.legacyConflict) data.notice = '旧文件可能属于多个账户，已保留原文件。当前账户使用独立存档。';
         res.json(data);
       } catch {
@@ -243,6 +245,7 @@ function mountAccountState(app, directory, checkToken, accountNames) {
       res.json({ code: 1, msg: '存档恢复失败，请重试' });
     }
   });
+  return user => load('trade', user).value;
 }
 
 module.exports = { mountAccountState, readJson, writeJson };

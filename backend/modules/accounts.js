@@ -2,6 +2,7 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const { mountAccountState, readJson, writeJson } = require('./account-state');
 const { mountCommunity } = require('./community');
+const { tradePerformance } = require('./trade-performance');
 
 module.exports = function mountAccounts(app, root) {
   // ===== 服务端账户体系：注册 / 登录 / 会话 / 改密 =====
@@ -80,8 +81,24 @@ module.exports = function mountAccounts(app, root) {
     res.json({ code: 0 });
   });
 
-  mountAccountState(app, ACC_DIR, checkToken, () => Object.keys(accounts));
+  const loadTrade = mountAccountState(app, ACC_DIR, checkToken, () => Object.keys(accounts));
   mountCommunity(app, ACC_DIR, checkToken, accounts, saveAccounts);
+  app.post('/api/user/rank/list', (req, res) => {
+    const me = checkToken(req);
+    if (!me) return res.json({ code: 1, msg: '请先登录查看收益榜' });
+    const now = Date.now();
+    const list = [];
+    for (const [name, account] of Object.entries(accounts)) {
+      let state;
+      try { state = loadTrade(name); } catch { continue; }
+      if (!state) continue;
+      const { total, day, week, all } = tradePerformance(state, now);
+      list.push({ nickname: account.profile?.nickname || name.slice(0, 1) + '***',
+        avatar: account.profile?.avatar || '', me: name === me, total, day, week, all,
+        ...(name === me ? { positions: state.positions || {} } : {}) });
+    }
+    res.json({ code: 0, list });
+  });
 
   app.post('/api/user/password', async (req, res) => {
     const u = checkToken(req);
