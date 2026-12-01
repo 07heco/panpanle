@@ -1,0 +1,18 @@
+{
+  "name": "panpanle-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --project tsconfig.json && vite build && node build-static.mjs"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.11",
+    "element-plus": "^2.14.9",
+    "typescript": "~5.9",
+    "vite": "^7.3.8",
+    "vue": "^3.5.46",
+    "vue-tsc": "^3.3.14",
+    "@types/node": "^24.0.0"
+  }
+}

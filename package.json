@@ -1,0 +1,20 @@
+{
+  "name": "panpanle",
+  "version": "1.0.0",
+  "description": "类通达信行情终端（Web + Electron）",
+  "main": "main.js",
+  "scripts": {
+    "start": "node server.js",
+    "app": "electron .",
+    "dev:web": "npm --prefix frontend run dev",
+    "build:web": "npm --prefix frontend run build",
+    "test": "npm run build:web && playwright test"
+  },
+  "dependencies": {
+    "express": "^4.22.3"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.59",
+    "electron": "^31.0.0"
+  }
+}
