@@ -90,6 +90,15 @@ const QuoteBoard = {
   init() {
     if (window.__qbInited) return;
     window.__qbInited = true;
+    for (const [control, source, field] of [
+      ['qb-rank-market', 'rank-scope', 'fs'], ['qb-rank-metric', 'rank-sort', 'fid'],
+    ]) {
+      const select = document.getElementById(control);
+      for (const button of document.querySelectorAll('#' + source + ' button')) {
+        select.add(new Option(button.firstChild.textContent.trim(), button.dataset[field]));
+      }
+      select.addEventListener('change', () => { if (this.kind === 'rank') void this.loadQuoteRank(); });
+    }
 
     // 顶部板块切换：行情报价 / 板块（板块内部再分 行业/概念/地区 三个子标签）
     const tabs = document.getElementById('qb-tabs');
@@ -159,8 +168,10 @@ const QuoteBoard = {
     }
     this.showTable();
     // 板块子标签（行业/概念/地区）只在板块视图（列表/成分股）显示
-    document.getElementById('qb-subtabs').classList.toggle('hidden', kind === 'quote');
+    document.getElementById('qb-subtabs').classList.toggle('hidden', kind !== 'sector');
+    document.getElementById('qb-rank-controls').classList.toggle('hidden', kind !== 'rank');
     if (kind === 'quote') this.loadQuote();
+    else if (kind === 'rank') this.loadQuoteRank();
     else this.loadSector(this._sectorType || 'industry');
   },
 
@@ -169,6 +180,7 @@ const QuoteBoard = {
     const id = kind === 'screener' ? 'panel-screener' : 'panel-trade';
     document.getElementById('qb-wrap').classList.add('hidden');
     document.getElementById('qb-subtabs').classList.add('hidden');
+    document.getElementById('qb-rank-controls').classList.add('hidden');
     document.getElementById('qb-groups').classList.add('hidden');
     document.querySelectorAll('#quote-board .panel-page').forEach(p => p.classList.add('hidden'));
     const el = document.getElementById(id);
@@ -186,6 +198,44 @@ const QuoteBoard = {
   showTable() {
     document.querySelectorAll('#quote-board .panel-page').forEach(p => p.classList.add('hidden'));
     document.getElementById('qb-wrap').classList.remove('hidden');
+  },
+
+  async loadQuoteRank() {
+    const generation = ++this.qbGen;
+    const fs = document.getElementById('qb-rank-market').value;
+    const fid = document.getElementById('qb-rank-metric').value;
+    const table = document.getElementById('qb-table');
+    const hint = document.getElementById('qb-hint');
+    this.stopLive();
+    this._vbData = null;
+    this._qbSort = null;
+    document.getElementById('qb-groups').classList.add('hidden');
+    document.getElementById('qb-back').classList.remove('hidden');
+    table.textContent = '';
+    hint.textContent = '正在读取排行榜…';
+    const ids = new Set();
+    const size = 100;
+    try {
+      for (let page = 1; page <= (this.isCompact() ? 1 : 10); page++) {
+        const response = await API.list(fs, fid, page, size, 1);
+        if (generation !== this.qbGen || this.kind !== 'rank') return;
+        if (response.code !== 0 || !response.list?.length) {
+          if (page === 1) hint.textContent = response.msg || '暂无排行榜数据';
+          break;
+        }
+        const rows = response.list.filter(row => row.f12 && !ids.has(Panels.toSecid(row)));
+        const newIds = rows.map(row => Panels.toSecid(row));
+        newIds.forEach(id => ids.add(id));
+        const map = this.basicQuotes(rows);
+        rows.forEach(row => Object.assign(map[Panels.toSecid(row)], { amount: row.f6, turnover: row.f8, volRatio: row.f10 }));
+        if (page === 1) this.renderWideBoard(newIds, map);
+        else this.appendWideBoard(newIds, map);
+        hint.textContent = `排行榜 · 已显示 ${ids.size} 只`;
+        if (response.list.length < size || ids.size >= response.total) break;
+      }
+    } catch {
+      if (generation === this.qbGen) hint.textContent = ids.size ? `排行榜 · 已显示 ${ids.size} 只，后续数据暂不可用` : '排行榜读取失败，请重新选择榜单';
+    }
   },
 
   // ===== 全A股行情：全市场（剔除退市/指数/债券），代码升序；虚拟滚动渲染 + IndexedDB 缓存 =====

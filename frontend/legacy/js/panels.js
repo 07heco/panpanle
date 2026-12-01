@@ -34,10 +34,12 @@ const Panels = {
   rankData: [],
 
   async loadRank() {
-    const j = await API.list(this.rankFs || this.fsAll, this.sortKey, 1, 60, this.sortDir === 1 ? 0 : 1);
+    const generation = this.rankRequest = (this.rankRequest || 0) + 1;
+    const j = await API.list(this.rankFs || this.fsAll, this.sortKey, 1, 60, this.sortDir === 1 ? 0 : 1).catch(() => null);
+    if (generation !== this.rankRequest) return;
     const tb = document.getElementById('rank-table');
-    if (j.code !== 0 || !j.list.length) {
-      tb.innerHTML = `<tr><td style="color:var(--dim)">${j.msg || '加载失败，稍后自动重试'}</td></tr>`;
+    if (j?.code !== 0 || !j.list?.length) {
+      tb.innerHTML = '<tr><td>排行榜暂不可用，请稍后重试</td></tr>';
       return;
     }
     this.rankData = j.list;
