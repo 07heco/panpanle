@@ -1,12 +1,14 @@
 // Electron 桌面壳：启动数据代理服务并打开窗口
 const { app, BrowserWindow, dialog } = require('electron');
+const path = require('node:path');
 const { startServer, stopServer, hasBuiltFrontend } = require('./server');
 
 function createWindow(port) {
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
-    title: '行情终端',
+    title: '盘盘乐',
+    icon: path.join(__dirname, 'frontend', 'legacy', 'assets', 'panpanle.ico'),
     webPreferences: { contextIsolation: true }
   });
   win.setMenuBarVisibility(false);
