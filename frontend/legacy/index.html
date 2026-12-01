@@ -665,11 +665,55 @@
   </div>
 </section>
 
+<dialog id="asset-analysis" aria-labelledby="asset-analysis-title">
+  <header><h2 id="asset-analysis-title">资产分析</h2><form method="dialog"><button type="submit">关闭</button></form></header>
+  <div class="asset-controls">
+    <div id="asset-period" role="group" aria-label="区间">
+      <button type="button" data-period="day">当日</button>
+      <button type="button" data-period="week">本周</button>
+      <button type="button" data-period="month">本月</button>
+      <button type="button" data-period="previousMonth">上月</button>
+      <button type="button" data-period="year">今年</button>
+      <button type="button" data-period="all" aria-pressed="true">全部</button>
+      <button type="button" data-period="custom">自定义</button>
+    </div>
+    <div id="asset-custom" class="hidden">
+      <label>开始 <input id="asset-from" type="date"></label>
+      <label>结束 <input id="asset-to" type="date"></label>
+    </div>
+    <label>对标指数
+      <select id="asset-benchmark">
+        <option value="1.000001">上证指数</option>
+        <option value="0.399001">深证成指</option>
+        <option value="0.399006">创业板指</option>
+        <option value="1.000016">上证50</option>
+        <option value="1.000300">沪深300</option>
+        <option value="1.000905">中证500</option>
+      </select>
+    </label>
+    <div id="asset-metrics" role="group" aria-label="指标">
+      <button type="button" data-metric="pct" aria-pressed="true">收益率</button>
+      <button type="button" data-metric="pnl">盈亏金额</button>
+      <button type="button" data-metric="total">总资产</button>
+    </div>
+  </div>
+  <dl class="asset-summary">
+    <div><dt>区间盈亏</dt><dd id="asset-pnl"></dd></div>
+    <div><dt>账户收益率</dt><dd id="asset-return"></dd></div>
+    <div><dt>指数收益率</dt><dd id="asset-index-return"></dd></div>
+    <div><dt id="asset-value-label">期末收益率</dt><dd id="asset-value"></dd></div>
+    <div><dt>期末仓位</dt><dd id="asset-exposure"></dd></div>
+    <div><dt>区间最大回撤</dt><dd id="asset-drawdown"></dd></div>
+  </dl>
+  <canvas id="asset-chart" aria-label="区间净值曲线"></canvas>
+  <p id="asset-status" role="status"></p>
+</dialog>
 <script src="js/api.js?v=20261202a"></script>
 <script src="js/chart.js?v=20261128a"></script>
 <script src="js/panels.js?v=20261110i"></script>
 <script src="js/account-sync.js"></script>
 <script src="js/trade.js?v=20261202a"></script>
+<script src="js/asset-analysis.js"></script>
 <script src="js/user.js?v=20261202a"></script>
 <script src="js/offline.js?v=20261201b"></script>
 <script src="js/hist.js?v=20261202b"></script>

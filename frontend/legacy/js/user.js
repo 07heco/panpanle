@@ -191,6 +191,7 @@ const UserMod = {
 
   // 登录/注册/登出后统一刷新
   afterAuthChange() {
+    AssetAnalysis.close();
     this.syncSession();
     this.syncGates();
     if (typeof App !== 'undefined') App.syncWatchlist(this.isLogin() ? this.token() : '');
@@ -282,23 +283,23 @@ const UserMod = {
     // 买 / 卖：复用模拟交易下单弹窗
     $('ah-buy').addEventListener('click', () => $('btn-buy').click());
     $('ah-sell').addEventListener('click', () => $('btn-sell').click());
-    // 撤：市价单即时成交无待撤单 → 跳当日委托查看
+    // 撤单入口：跳转到包含待成交委托的列表。
     $('ah-cancel').addEventListener('click', () => {
       this.jumpOrders('todayOrders');
-      this.toast('模拟盘市价单即时成交，无待撤委托（可查看当日委托）');
     });
     // 持：持仓 → 模拟交易页
     $('ah-hold').addEventListener('click', () => { if (typeof setUserPage === 'function') setUserPage('trade'); });
     // 委托快捷行
     document.querySelectorAll('.ah-quick-item[data-jump]').forEach(b => b.addEventListener('click', () => {
       const j = b.dataset.jump;
-      if (j === 'analysis') { if (typeof setUserPage === 'function') setUserPage('trade'); return; }
+      if (j === 'analysis') { void AssetAnalysis.open(); return; }
       this.jumpOrders(j);
     }));
     // 功能宫格 / 菜单列表
     document.querySelectorAll('.ah-grid-item[data-act], .ah-row[data-act]').forEach(b => b.addEventListener('click', () => {
       const act = b.dataset.act;
       if (act === 'todo') { this.toast('该功能暂未开放，敬请期待'); return; }
+      if (act === 'analysis') { void AssetAnalysis.open(); return; }
       if (act === 'reset') { this.toggleResetBox(); return; }   // 初始资产重置：页内确认面板
       if (typeof setUserPage === 'function') setUserPage(act);
     }));
@@ -443,10 +444,10 @@ const UserMod = {
     const ds = this.dayStart();
     const page = this.orderPage;
     const isToday = t => t >= ds;
-    const timeStr = t => {
-      const d = new Date(t);
-      return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    };
+    const time = new Intl.DateTimeFormat('zh-CN', {
+      timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    });
+    const timeStr = t => Number.isFinite(t) ? time.format(t) : '—';
     const empty = n => `<tr><td colspan="${n}" style="text-align:center;color:var(--dim)">暂无记录</td></tr>`;
     let head, rows;
     if (page === 'todayOrders' || page === 'histOrders') {
@@ -461,7 +462,7 @@ const UserMod = {
         <td class="num">${(+o.price).toFixed(2)}</td><td class="num">${o.shares}</td>
         <td class="num">${fmtAmount(o.price * o.shares)}</td>
         <td class="num">--</td>
-        <td><span style="color:#eab308">排队中</span>（最新价触及委托价即成交）</td>
+        <td><span style="color:#eab308">排队中</span>（${o.side === 'B' ? `冻结资金 ${fmtAmount(Number(o.frozen) || 0)}` : `冻结 ${o.shares} 股`}）</td>
         <td style="white-space:nowrap"><button type="button" class="od-redo" data-oid="${o.id}" style="cursor:pointer;padding:2px 10px;margin-right:6px;background:#374151;color:#93c5fd;border:1px solid #1e40af;border-radius:4px">重新委托</button><button type="button" class="od-cancel" data-oid="${o.id}" style="cursor:pointer;padding:2px 10px;background:#374151;color:#fca5a5;border:1px solid #7f1d1d;border-radius:4px">撤单</button></td></tr>`);
       const doneRows = list.map(o => `<tr data-secid="${o.secid}" data-name="${o.name}">
         <td class="num">${timeStr(o.t)}</td>

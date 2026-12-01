@@ -11,7 +11,7 @@ const Trade = {
 
   freshState(value) {
     return { cash: this.DEFAULT_CAPITAL, capital: this.DEFAULT_CAPITAL, positions: {},
-      trades: [], orders: [], pending: [], equity: [], ...value };
+      trades: [], orders: [], pending: [], equity: [], ...value, intraday: value?.intraday ?? [] };
   },
 
   load() {
@@ -58,8 +58,8 @@ const Trade = {
     return this.sync.refresh();
   },
 
-  marketClock() {
-    return new Date(Date.now() + 8 * 3600000);
+  marketClock(time = Date.now()) {
+    return new Date(time + 8 * 3600000);
   },
 
   todayStr() {
@@ -210,7 +210,7 @@ const Trade = {
 
   totalMarketValue() {
     let mv = 0;
-    for (const code in this.state.positions) mv += this.state.positions[code].mktValue || 0;
+    for (const p of Object.values(this.state.positions)) mv += p.mktValue ?? (p.price || 0) * p.shares;
     return mv;
   },
 
@@ -292,9 +292,17 @@ const Trade = {
     const total = this.totalAssets();
     const arr = this.state.equity;
     const last = arr[arr.length - 1];
-    if (last && last.d === today) last.v = total;
-    else arr.push({ d: today, v: total });
+    const point = { d: today, v: total, r: total ? this.totalMarketValue() / total : 0 };
+    if (last && last.d === today) arr[arr.length - 1] = point;
+    else arr.push(point);
     if (arr.length > 365) arr.shift();
+    const now = Date.now();
+    const intraday = this.state.intraday;
+    const previous = intraday.at(-1);
+    if (previous && this.marketClock(previous.t).toISOString().slice(0, 10) !== today) intraday.length = 0;
+    if (intraday.length && now - previous.t < 60000) intraday[intraday.length - 1] = { ...point, t: previous.t };
+    else intraday.push({ ...point, t: now });
+    if (intraday.length > 300) intraday.shift();
   },
 
   // 刷新持仓/挂单现价，并按最新价撮合排队中的委托
@@ -323,7 +331,14 @@ const Trade = {
           }
         }
       });
-      this.matchAll(ticks);   // 成交时同步，行情估值只刷新本地视图
+      const filled = this.matchAll(ticks);
+      const lastPoint = this.state.intraday.at(-1);
+      if (!filled && this.isTradeTime() && Object.keys(this.state.positions).some(secid => ticks[secid])
+        && (!lastPoint || Date.now() - lastPoint.t >= 60000)
+        && (lastPoint?.d !== this.todayStr() || lastPoint.v !== this.totalAssets())) {
+        this.snapshot();
+        this.save();
+      }
     }
     this.render();
   },
@@ -350,7 +365,7 @@ const Trade = {
       return `<tr data-secid="${secid}" data-code="${secid.split('.')[1]}" data-name="${p.name}">
         <td>${secid.split('.')[1]}</td><td class="wl-name">${p.name}</td>
         <td class="num">${p.shares}</td>
-        <td class="num">${this.sellable(secid)}</td>
+        <td class="num">${this.sellable(secid)}${p.frozen ? `（冻结 ${p.frozen} 股）` : ''}</td>
         <td class="num">${fmtNum(p.cost)}</td>
         <td class="num ${cls(p.price - p.cost)}">${fmtNum(p.price)}</td>
         <td class="num">${fmtAmount(p.mktValue)}</td>
@@ -363,9 +378,11 @@ const Trade = {
     bindRowSelect(document.getElementById('position-table'));
 
     // 成交记录
+    const formatter = new Intl.DateTimeFormat('zh-CN', {
+      timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    });
     const logRows = this.state.trades.slice(0, 30).map(t => {
-      const dt = new Date(t.t);
-      const time = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+      const time = Number.isFinite(t.t) ? formatter.format(t.t) : '—';
       return `<tr data-secid="${t.secid}" data-name="${t.name}"><td class="num">${time}</td>
         <td class="${t.side === 'B' ? 'up' : 'down'}">${t.side === 'B' ? '买入' : '卖出'}</td>
         <td class="num">${t.secid.split('.')[1]}</td><td class="wl-name">${t.name}</td>

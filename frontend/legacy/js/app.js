@@ -1326,6 +1326,7 @@ function initKeypad() {
   if (window.__keypadInited) return;   // 防止重复绑定导致按键被记两次
   window.__keypadInited = true;
   document.addEventListener('keydown', e => {
+    if (document.getElementById('asset-analysis').open) return;
     const tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable) return;
     if (e.ctrlKey || e.altKey || e.metaKey) return;
@@ -1889,6 +1890,8 @@ onTerminalReady(() => {
   let modalSide = 'B';
   let modalBook = null;   // 盘口快照 {asks, bids, preClose}
   let activeReorder = null; // 重新委托：原委托 {id, price, shares}，提交新单时先撤旧单
+  let modalCloseTimer;
+  let modalRequest = 0;
   const modal = document.getElementById('trade-modal');
   function showMsg(text, ok) {
     const el = document.getElementById('modal-msg');
@@ -1914,14 +1917,21 @@ onTerminalReady(() => {
       : '<div class="mb-empty">盘口暂无数据（按最新价撮合）</div>';
   }
   async function openModal(side, reorder) {
+    clearTimeout(modalCloseTimer);
+    const request = ++modalRequest;
+    const secid = reorder?.secid || App.secid;
+    const name = reorder?.name || ChartMod.symbolName || secid.split('.')[1];
     modalSide = side;
     modalBook = null;
     activeReorder = reorder || null;
     document.getElementById('modal-title').textContent = side === 'B' ? '买入' : '卖出';
     const confirmBtn = document.getElementById('modal-confirm');
+    confirmBtn.disabled = false;
     confirmBtn.textContent = '确认' + (side === 'B' ? '买入' : '卖出');
     confirmBtn.className = 'trade-btn ' + (side === 'B' ? 'buy' : 'sell');
-    document.getElementById('modal-symbol').textContent = `${ChartMod.symbolName || ''} (${App.secid.split('.')[1]})`;
+    document.getElementById('modal-symbol').textContent = `${name} (${secid.split('.')[1]})`;
+    modal.dataset.secid = secid;
+    modal.dataset.name = name;
     showMsg('', true);
     document.getElementById('modal-msg').classList.add('hidden');
     // 交易时段 / 涨跌停 / 盘口五档 / 默认价（买入=卖一价、卖出=买一价，与实盘下单界面一致）
@@ -1937,10 +1947,11 @@ onTerminalReady(() => {
     updateModalAmount();
     modal.classList.remove('hidden');
     try {
-      const j = await API.orderbook(App.secid);
+      const j = await API.orderbook(secid);
+      if (request !== modalRequest || modal.classList.contains('hidden') || confirmBtn.disabled) return;
       if (j.code === 0 && j.data) {
         modalBook = j.data;
-        const lim = Trade.limitRange(App.secid, ChartMod.symbolName, j.data.f60);
+        const lim = Trade.limitRange(secid, name, j.data.f60);
         document.getElementById('modal-limits').textContent = lim
           ? `上限 ${lim.up.toFixed(2)} / 下限 ${lim.down.toFixed(2)}（±${Math.round(lim.pct * 100)}%）` : '--';
         renderModalBook();
@@ -1952,10 +1963,11 @@ onTerminalReady(() => {
       }
     } catch (e) { /* 盘口拉取失败：按最新价撮合 */ }
     try {
-      const q = await API.quote(App.secid);
+      const q = await API.quote(secid);
+      if (request !== modalRequest || modal.classList.contains('hidden') || confirmBtn.disabled) return;
       if (!modalBook && q.code === 0 && q.data && q.data.f43) {
         if (!activeReorder) document.getElementById('modal-price').value = q.data.f43;
-        const lim = Trade.limitRange(App.secid, ChartMod.symbolName, q.data.f60);
+        const lim = Trade.limitRange(secid, name, q.data.f60);
         document.getElementById('modal-limits').textContent = lim
           ? `上限 ${lim.up.toFixed(2)} / 下限 ${lim.down.toFixed(2)}（±${Math.round(lim.pct * 100)}%）` : '--';
       }
@@ -1974,11 +1986,11 @@ onTerminalReady(() => {
       document.getElementById('modal-fee').textContent = amount > 0
         ? `佣金+过户费 ${fee.toFixed(2)} 元，合计需 ${fmtAmount(amount + fee)}` : '--';
     } else {
-      const pos = Trade.state.positions[App.secid];
-      const canSell = Trade.sellable(App.secid);
+      const pos = Trade.state.positions[modal.dataset.secid];
+      const canSell = Trade.sellable(modal.dataset.secid);
       document.getElementById('modal-avail-label').textContent = '可卖持仓（T+1）';
       document.getElementById('modal-avail').textContent = pos
-        ? `${canSell} 股${(pos.todayBuy || 0) ? `（含今日买入 ${(pos.todayBuy || 0)} 股锁定）` : ''}` : '0 股（无持仓）';
+        ? `${canSell} 股${pos.todayBuy ? `（当日买入锁定 ${pos.todayBuy} 股）` : ''}${pos.frozen ? `（委托冻结 ${pos.frozen} 股）` : ''}` : '0 股（无持仓）';
       const fee = amount > 0 ? Trade.calcFees(amount, 'S').total : 0;
       document.getElementById('modal-fee').textContent = amount > 0
         ? `费用 ${fee.toFixed(2)} 元，预计到手 ${fmtAmount(amount - fee)}` : '--';
@@ -1992,10 +2004,12 @@ onTerminalReady(() => {
     activeReorder = null;
     modal.classList.add('hidden');
   });
-  document.getElementById('modal-confirm').addEventListener('click', () => {
+  document.getElementById('modal-confirm').addEventListener('click', event => {
+    const button = event.currentTarget;
+    if (button.disabled || modal.classList.contains('hidden')) return;
     const price = +document.getElementById('modal-price').value;
     const shares = +document.getElementById('modal-shares').value;
-    const name = ChartMod.symbolName || App.secid.split('.')[1];
+    const { secid, name } = modal.dataset;
     // 重新委托：先撤销原委托（资金/持仓解冻），再按用户新确认的价格与数量提交新委托
     if (activeReorder) {
       const c = Trade.cancelOrder(activeReorder.id);
@@ -2003,19 +2017,20 @@ onTerminalReady(() => {
       activeReorder = null;
     }
     const r = modalSide === 'B'
-      ? Trade.buy(App.secid, name, price, shares, modalBook)
-      : Trade.sell(App.secid, name, price, shares, modalBook);
+      ? Trade.buy(secid, name, price, shares, modalBook)
+      : Trade.sell(secid, name, price, shares, modalBook);
     if (r.err) { showMsg(r.err, false); return; }
+    button.disabled = true;
     if (r.queued) {
       // 委托排队模式：不立即成交，进入队列等待撮合
       showMsg(`委托已提交：${modalSide === 'B' ? '买入' : '卖出'} ${shares} 股 @ ${price.toFixed(2)} 元，已进入盘口排队等待成交（最新价触及委托价即成交），可在「用户 → 委托信息」查看或撤单`, true);
       updateModalAmount();
-      setTimeout(() => modal.classList.add('hidden'), 2600);
+      modalCloseTimer = setTimeout(() => modal.classList.add('hidden'), 2600);
       return;
     }
     showMsg(`已成交：均价 ${r.avg.toFixed(2)} 元 × ${shares} 股，费用 ${r.fee.toFixed(2)} 元${r.note ? '，' + r.note : ''}`, true);
     updateModalAmount();
-    setTimeout(() => modal.classList.add('hidden'), 1400);
+    modalCloseTimer = setTimeout(() => modal.classList.add('hidden'), 1400);
   });
   modal.addEventListener('click', e => {
     if (e.target === modal) { activeReorder = null; modal.classList.add('hidden'); }

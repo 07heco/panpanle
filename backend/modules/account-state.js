@@ -30,13 +30,14 @@ const validTrade = value => record(value) && Number.isFinite(value.cash) && valu
     && ['mktValue', 'price', 'cost', 'frozen', 'todayBuy'].every(field => position[field] == null || Number.isFinite(position[field]))
     && (position.name == null || details(position))
   ))))
-  && arrays(value, ['orders', 'pending', 'trades', 'equity'])
+  && arrays(value, ['orders', 'pending', 'trades', 'equity', 'intraday'])
   && ['orders', 'pending', 'trades'].every(field => (value[field] || []).every(entry => (
     record(entry) && stockId.test(entry.secid) && ['B', 'S'].includes(entry.side)
     && Number.isFinite(entry.price) && Number.isSafeInteger(entry.shares)
     && (entry.name == null || details(entry))
   )))
-  && (value.equity || []).every(point => record(point) && typeof point.d === 'string' && Number.isFinite(point.v));
+  && (value.equity || []).every(point => record(point) && typeof point.d === 'string' && Number.isFinite(point.v))
+  && (value.intraday || []).every(point => record(point) && Number.isFinite(point.t) && Number.isFinite(point.v));
 
 const validWatchlist = value => Array.isArray(value) && value.length <= 100
   && new Set(value.map(board => board?.id)).size === value.length
@@ -184,7 +185,8 @@ function mountAccountState(app, directory, checkToken, accountNames) {
         const revision = current.revision + 1;
         if (kind === 'trade') {
           if (reset && (!Number.isSafeInteger(value.capital) || value.capital < 10000 || value.cash !== value.capital
-            || Object.keys(value.positions || {}).length || ['orders', 'pending', 'trades', 'equity'].some(key => value[key]?.length))) {
+            || Object.keys(value.positions || {}).length
+            || ['orders', 'pending', 'trades', 'equity', 'intraday'].some(key => value[key]?.length))) {
             return res.json({ code: 1, msg: '重置存档数据无效' });
           }
           if (!reset && !preservesTradeRecords(current.value, value)) {

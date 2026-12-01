@@ -8,7 +8,7 @@ import WorkspaceHeader from './WorkspaceHeader.vue';
 import { errorMessage, postJson } from './api';
 
 type Result = { code: number; msg?: string; user?: string; token?: string };
-type Position = { name?: string; shares: number; mktValue?: number };
+type Position = { name?: string; shares: number; mktValue?: number; price?: number; frozen?: number };
 type Entry = { t?: number; name?: string; secid?: string; side?: string; price?: number; shares?: number; status?: string; frozen?: number };
 type State = { cash: number; positions?: Record<string, Position>; orders?: Entry[]; pending?: Entry[]; trades?: Entry[] };
 const user = ref('');
@@ -23,11 +23,12 @@ const message = ref('');
 const state = ref<State | null>(null);
 const tokenKey = 'tdx_token';
 const cash = (value: number) => value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const marketValue = computed(() => Object.values(state.value?.positions ?? {}).reduce((total, position) => total + (position.mktValue || 0), 0));
+const positionValue = (position: Position) => position.mktValue ?? (position.price ?? 0) * position.shares;
+const marketValue = computed(() => Object.values(state.value?.positions ?? {}).reduce((total, position) => total + positionValue(position), 0));
 const frozen = computed(() => (state.value?.pending ?? []).reduce((total, order) => total + (order.side === 'B' ? order.frozen || 0 : 0), 0));
 const orders = computed(() => [...(state.value?.pending ?? []), ...(state.value?.orders ?? [])]);
 const symbolName = (entry: Entry) => entry.name || entry.secid || '—';
-const timeLabel = (t?: number) => t ? new Date(t).toLocaleString('zh-CN') : '—';
+const timeLabel = (t?: number) => t ? new Date(t).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '—';
 
 async function run(work: () => Promise<void>) {
   if (pending.value) return;
@@ -148,7 +149,9 @@ onMounted(() => run(loadAccount));
               <thead><tr><th scope="col">证券</th><th scope="col">股数</th><th scope="col">市值</th></tr></thead>
               <tbody>
                 <tr v-for="(position, secid) in state.positions" :key="secid">
-                  <td>{{ position.name || secid }}</td><td>{{ position.shares }}</td><td>{{ cash(position.mktValue || 0) }}</td>
+                  <td>{{ position.name || secid }}</td>
+                  <td>{{ position.shares }} <span v-if="position.frozen">（冻结 {{ position.frozen }} 股）</span></td>
+                  <td>{{ cash(positionValue(position)) }}</td>
                 </tr>
                 <tr v-if="!Object.keys(state.positions ?? {}).length"><td colspan="3">暂无持仓</td></tr>
               </tbody>

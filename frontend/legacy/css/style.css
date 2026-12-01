@@ -25,6 +25,25 @@ body {
 .flat { color: var(--dim) !important; }
 .num { font-family: Consolas, "Courier New", monospace; }
 
+#asset-analysis {
+  inset: 0; margin: auto; width: min(760px, calc(100% - 24px)); max-height: calc(100% - 24px);
+  padding: 16px; border: 1px solid var(--border); border-radius: 8px;
+  color: var(--text); background: var(--panel);
+}
+#asset-analysis::backdrop { background: rgb(0 0 0 / 65%); }
+#asset-analysis header { display: flex; justify-content: space-between; align-items: center; }
+.asset-controls { display: grid; gap: 8px; margin: 12px 0; }
+.asset-controls [role="group"], .asset-summary { display: flex; flex-wrap: wrap; gap: 6px; }
+#asset-analysis button, #asset-analysis select, #asset-analysis input {
+  padding: 6px 8px; border-radius: 4px; border: 1px solid var(--border); background: var(--bg); color: inherit;
+}
+#asset-analysis button { cursor: pointer; }
+#asset-analysis button[aria-pressed="true"] { border-color: var(--accent); color: #93c5fd; }
+.asset-summary > div { min-width: 100px; background: var(--panel2); padding: 6px 8px; flex: 1; }
+.asset-summary dd { font-size: 15px; font-variant-numeric: tabular-nums; }
+#asset-chart { display: block; width: 100%; height: clamp(155px, 27vh, 270px); }
+#asset-status { color: #aebbd0; min-height: 1.5em; }
+
 /* ===== 顶栏 ===== */
 #topbar {
   height: 46px; display: flex; align-items: center; gap: 16px;
