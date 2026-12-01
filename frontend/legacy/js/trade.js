@@ -24,7 +24,9 @@ const Trade = {
   },
 
   canEdit() {
-    return this.sync.session?.ready || (typeof UserMod === 'undefined' || !UserMod.token());
+    const session = this.sync.session;
+    if (session) return session.ready && !session.replacing && this.sync.isCurrent(session);
+    return typeof UserMod === 'undefined' || !UserMod.token();
   },
 
   save() {
@@ -46,8 +48,10 @@ const Trade = {
 
   cloudLoad() {
     const token = UserMod.isLogin() ? UserMod.token() : '';
-    const changed = this.sync.change(token);
+    const changed = this.sync.change(token, UserMod.current());
     if (changed || (!token && UserMod.token())) {
+      UserMod.closeTradeHistory();
+      UserMod.toggleResetBox(false);
       this.load();
       this.render();
     }
@@ -157,7 +161,8 @@ const Trade = {
       }
       this.state.cash += deal * o.shares - fees.total;
     }
-    const rec = { t: Date.now(), side: o.side, secid: o.secid, name: o.name, price: deal, shares: o.shares, fee: +fees.total.toFixed(2) };
+    const rec = { t: Date.now(), orderId: o.id, side: o.side, secid: o.secid, name: o.name,
+      price: deal, shares: o.shares, fee: +fees.total.toFixed(2) };
     this.state.trades.unshift(rec);
     this.state.orders.unshift({ ...rec, status: '全部成交' });
     this.snapshot();
@@ -179,24 +184,24 @@ const Trade = {
       const p = this.state.positions[o.secid];
       if (p) p.frozen = Math.max((p.frozen || 0) - o.shares, 0);
     }
-    this.state.orders.unshift({ t: o.t, side: o.side, secid: o.secid, name: o.name, price: o.price, shares: o.shares, fee: 0, status: '已撤单' });
+    this.state.orders.unshift({ t: o.t, orderId: o.id, side: o.side, secid: o.secid, name: o.name,
+      price: o.price, shares: o.shares, fee: 0, status: '已撤单' });
     this.save(); this.render();
     if (typeof UserMod !== 'undefined') { UserMod.refreshAccount(); UserMod.renderOrders(); }
     return { err: null };
   },
 
   // 初始资产重置：清空持仓 / 委托 / 成交 / 资金曲线，资金恢复到初始值（可自定义）
-  reset(capital) {
+  async reset(capital, revision) {
     if (!this.canEdit()) {
       this.sync.notify('模拟盘存档正在同步，请稍后重试');
       return false;
     }
     const cap = Number(capital);
     const use = (isFinite(cap) && cap >= 10000) ? Math.round(cap) : this.DEFAULT_CAPITAL;
-    this.state = {
-      cash: use, capital: use,
-      positions: {}, trades: [], orders: [], pending: [], equity: []
-    };
+    const state = this.freshState({ cash: use, capital: use });
+    if (this.sync.session) return this.sync.replace('state', { reset: true, state }, revision);
+    this.state = state;
     this.save();
     this.render();
     if (typeof UserMod !== 'undefined') UserMod.refreshAccount();

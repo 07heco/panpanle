@@ -214,6 +214,7 @@ const UserMod = {
   // 未登录时，账户/委托/密码页显示遮罩提示
   syncGates() {
     const login = this.isLogin();
+    document.getElementById('ah-history-open').classList.toggle('hidden', !login);
     ['panel-account', 'panel-orders', 'panel-password'].forEach(id => {
       const gate = document.querySelector('#' + id + ' .login-gate');
       if (gate) gate.classList.toggle('hidden', login);
@@ -303,13 +304,39 @@ const UserMod = {
     }));
     // 重置面板：取消 / 确认
     $('ah-reset-cancel').addEventListener('click', () => this.toggleResetBox(false));
-    $('ah-reset-ok').addEventListener('click', () => {
+    $('ah-reset-ok').addEventListener('click', async () => {
       const cap = Number($('ah-reset-capital').value);
       if (!isFinite(cap) || cap < 10000) { this.toast('初始资金至少 10000 元'); return; }
       if (typeof Trade === 'undefined') return;
-      if (!Trade.reset(cap)) return;
-      this.toggleResetBox(false);
-      this.toast('资产已重置：初始资金 ' + fmtAmount(Math.round(cap)) + '，持仓与委托已清空');
+      const button = $('ah-reset-ok');
+      button.disabled = true;
+      try {
+        if (!await Trade.reset(cap, this.resetRevision)) {
+          if (!$('ah-reset-box').classList.contains('hidden')) this.toggleResetBox(true);
+          return;
+        }
+        this.toggleResetBox(false);
+        this.toast('资产已重置：初始资金 ' + fmtAmount(Math.round(cap)) + '，持仓与委托已清空');
+      } finally {
+        button.disabled = false;
+      }
+    });
+    $('ah-history-open').addEventListener('click', () => this.openTradeHistory());
+    $('ah-history-close').addEventListener('click', () => this.closeTradeHistory());
+    $('ah-history-restore').addEventListener('click', async event => {
+      const button = event.currentTarget;
+      const view = this.tradeHistory;
+      if (!view || button.disabled) return;
+      button.disabled = true;
+      const targetRevision = Number($('ah-history-version').value);
+      const restored = await Trade.sync.replace('restore', { targetRevision }, view.revision);
+      if (view !== this.tradeHistory || !Trade.sync.isCurrent(view.session)) return;
+      if (restored) {
+        this.closeTradeHistory();
+        this.toast('模拟盘存档已恢复');
+      } else {
+        await this.openTradeHistory();
+      }
     });
     // 切换账户 / 退出登录
     const goLogout = () => {
@@ -330,12 +357,57 @@ const UserMod = {
     const show = force === true ? true : force === false ? false : box.classList.contains('hidden');
     box.classList.toggle('hidden', !show);
     if (show) {
+      this.closeTradeHistory();
+      this.resetRevision = Trade.sync.session?.revision;
       const inp = document.getElementById('ah-reset-capital');
       inp.value = Trade.state.capital || Trade.DEFAULT_CAPITAL || 1000000;
       const n = Object.keys(Trade.state.positions || {}).length;
-      const od = (Trade.state.orders || []).length + (Trade.state.trades || []).length;
+      const od = Trade.state.pending.length + Trade.state.orders.length;
+      const note = this.isLogin() ? '可在存档历史中恢复本次重置前的已保存版本。' : '游客盘重置后无法恢复。';
       document.getElementById('ah-reset-warn').textContent =
-        `重置将清空当前 ${n} 只持仓、${od} 条委托与成交记录，资金恢复到初始值，操作不可撤销。`;
+        `重置将清空当前 ${n} 只持仓、${od} 条委托和 ${Trade.state.trades.length} 条成交记录。${note}`;
+    }
+  },
+
+  closeTradeHistory() {
+    this.tradeHistory = null;
+    document.getElementById('ah-history-box').classList.add('hidden');
+  },
+
+  async openTradeHistory() {
+    const session = Trade.sync.session;
+    if (!session?.ready || !Trade.sync.isCurrent(session)) {
+      this.toast('模拟盘存档正在同步，请稍后重试');
+      return;
+    }
+    this.toggleResetBox(false);
+    const view = this.tradeHistory = { session };
+    const $ = id => document.getElementById(id);
+    const status = $('ah-history-status');
+    const versions = $('ah-history-versions');
+    const select = $('ah-history-version');
+    const button = $('ah-history-restore');
+    $('ah-history-box').classList.remove('hidden');
+    status.textContent = '正在读取存档历史…';
+    versions.classList.add('hidden');
+    button.disabled = true;
+    select.replaceChildren();
+    try {
+      const result = await Trade.sync.post('history', { token: session.token });
+      if (view !== this.tradeHistory || !Trade.sync.isCurrent(session)) return;
+      if (result.code !== 0) throw new Error(result.msg);
+      view.revision = result.revision;
+      const time = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium' });
+      for (const version of result.versions) {
+        const label = version.action === 'reset' ? '重置' : version.action === 'restore' ? '恢复' : '保存';
+        select.add(new Option(`版本 ${version.revision} · ${time.format(version.at)} · ${label}`, version.revision));
+      }
+      const hasVersions = !!result.versions.length;
+      status.textContent = hasVersions ? '恢复将替换当前模拟盘，恢复前的存档也会保留。' : '暂无历史存档';
+      versions.classList.toggle('hidden', !hasVersions);
+      button.disabled = !hasVersions;
+    } catch (error) {
+      if (view === this.tradeHistory && Trade.sync.isCurrent(session)) status.textContent = error.message || '存档历史读取失败';
     }
   },
 

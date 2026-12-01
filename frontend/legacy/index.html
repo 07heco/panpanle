@@ -261,11 +261,12 @@
         <button type="button" class="ah-row" data-act="password"><span class="ah-row-ico">🔑</span><span class="ah-row-txt">修改密码</span><span class="ah-row-arrow">›</span></button>
         <div class="ah-row static"><span class="ah-row-ico">⏱</span><span class="ah-row-txt">保持在线时间</span><span class="ah-row-end">24 小时 ›</span></div>
         <button type="button" class="ah-row" data-act="reset"><span class="ah-row-ico">♻️</span><span class="ah-row-txt">初始资产重置</span><span class="ah-row-arrow">›</span></button>
+        <button id="ah-history-open" type="button" class="ah-row hidden"><span class="ah-row-txt">模拟盘存档历史</span><span class="ah-row-arrow">›</span></button>
       </div>
 
       <!-- 初始资产重置确认面板：可自定义初始资金，确认后清空持仓 / 委托 / 成交 -->
       <div id="ah-reset-box" class="ah-reset-box hidden">
-        <div id="ah-reset-warn" class="ah-reset-warn">重置将清空当前持仓、委托与成交记录，资金恢复到初始值，操作不可撤销。</div>
+        <div id="ah-reset-warn" class="ah-reset-warn"></div>
         <div class="ah-reset-row">
           <label for="ah-reset-capital">初始资金（元）</label>
           <input id="ah-reset-capital" type="number" min="10000" step="10000" value="1000000">
@@ -276,8 +277,19 @@
         </div>
       </div>
 
+      <div id="ah-history-box" class="ah-reset-box hidden">
+        <div id="ah-history-status" class="ah-reset-warn" role="status"></div>
+        <div id="ah-history-versions" class="ah-reset-row hidden">
+          <label for="ah-history-version">历史版本</label>
+          <select id="ah-history-version"></select>
+        </div>
+        <div class="ah-reset-btns">
+          <button id="ah-history-close" type="button" class="ah-reset-btn">关闭</button>
+          <button id="ah-history-restore" type="button" class="ah-reset-btn danger" disabled>恢复所选存档</button>
+        </div>
+      </div>
       <button id="ah-logout" type="button" class="ah-logout">退出登录</button>
-      <div class="ah-foot">证券服务由本机模拟盘提供 · 初始资金 100 万 · 数据仅保存在本机浏览器</div>
+      <div class="ah-foot">模拟盘默认初始资金 100 万 · 登录后存档保存在服务端</div>
     </div>
   </div>
 

@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { isDeepStrictEqual } = require('node:util');
 
 function readJson(file, fallback) {
   try {
@@ -45,13 +46,95 @@ const validWatchlist = value => Array.isArray(value) && value.length <= 100
       && ['n', 't', 'c'].every(field => stock[field] == null || (typeof stock[field] === 'string' && stock[field].length <= 100))));
 
 const legacyName = user => user.replace(/[^\w.-]/g, '_');
+const TRADE_HISTORY_LIMIT = 50;
+
+function addedRecords(previous, next) {
+  const offset = next.length - previous.length;
+  return offset >= 0 && previous.every((entry, i) => isDeepStrictEqual(entry, next[offset + i]))
+    ? next.slice(0, offset) : null;
+}
+
+function preservesTradeRecords(previous, next) {
+  if (!previous) return true;
+  const trades = addedRecords(previous.trades || [], next.trades || []);
+  const orders = addedRecords(previous.orders || [], next.orders || []);
+  if (!trades || !orders) return false;
+
+  // A position may disappear after a full sale, including several partial fills in one save.
+  const sold = new Map();
+  for (const trade of trades) {
+    if (trade.side === 'S') sold.set(trade.secid, (sold.get(trade.secid) || 0) + trade.shares);
+  }
+  for (const [secid, position] of Object.entries(previous.positions || {})) {
+    if (position.shares > (next.positions?.[secid]?.shares || 0) + (sold.get(secid) || 0)) return false;
+  }
+
+  const pending = next.pending || [];
+  const active = new Set(pending.map(order => order.id));
+  const availableTrades = [...trades];
+  for (const order of previous.pending || []) {
+    const stillPending = order.id == null
+      ? pending.some(entry => isDeepStrictEqual(entry, order))
+      : active.has(order.id);
+    if (stillPending) continue;
+    const sameOrder = entry => entry.secid === order.secid && entry.side === order.side && entry.shares === order.shares
+      && (entry.orderId == null || entry.orderId === order.id);
+    const cancelled = orders.findIndex(entry => entry.status === '已撤单' && sameOrder(entry)
+      && entry.t === order.t && entry.price === order.price);
+    if (cancelled !== -1) {
+      orders.splice(cancelled, 1);
+      continue;
+    }
+    const filled = availableTrades.findIndex(sameOrder);
+    if (filled === -1) return false;
+    availableTrades.splice(filled, 1);
+  }
+  return true;
+}
+
+function tradeHistoryDir(current) {
+  return current.file.slice(0, -'.json'.length);
+}
+
+function saveTrade(current, value, action, restoredFrom) {
+  const updatedAt = Date.now();
+  const revision = current.revision + 1;
+  const history = tradeHistoryDir(current);
+  if (current.value !== null) {
+    writeJson(path.join(history, current.revision + '.json'), {
+      value: current.value, updatedAt: current.updatedAt, archivedAt: updatedAt,
+      action: current.action || 'save', restoredFrom: current.restoredFrom,
+    });
+  }
+  writeJson(current.file, { revision, value, updatedAt, action, restoredFrom });
+  const expired = revision - TRADE_HISTORY_LIMIT - 1;
+  if (expired >= 0) {
+    try {
+      fs.rmSync(path.join(history, expired + '.json'), { force: true });
+    } catch {
+      console.warn('[trade] 历史存档清理失败');
+    }
+  }
+  return revision;
+}
+
+function versionConflict(res, field, current) {
+  return res.json({ code: 2, msg: '另一设备已更新，请读取最新存档后重试',
+    revision: current.revision, [field]: current.value });
+}
 
 function mountAccountState(app, directory, checkToken, accountNames) {
   function load(kind, user) {
     const digest = crypto.createHash('sha256').update(user).digest('hex');
     const stateFile = path.join(directory, 'state', kind, digest + '.json');
-    const saved = readJson(stateFile, null);
-    if (saved) return { file: stateFile, ...saved };
+    const saved = readJson(stateFile, undefined);
+    if (saved !== undefined) {
+      const validate = kind === 'trade' ? validTrade : validWatchlist;
+      if (!record(saved) || !Number.isSafeInteger(saved.revision) || saved.revision < 1 || !validate(saved.value)) {
+        throw new Error('存档格式无效');
+      }
+      return { ...saved, file: stateFile };
+    }
     if (kind === 'watchlist') return { file: stateFile, value: null, revision: 0 };
 
     const filename = legacyName(user);
@@ -83,19 +166,36 @@ function mountAccountState(app, directory, checkToken, accountNames) {
     app.post(set, (req, res) => {
       const user = checkToken(req);
       if (!user) return res.json({ code: 1, msg: '会话已过期' });
+      if (kind === 'trade' && req.body.owner != null && req.body.owner !== user) {
+        console.warn('[trade] 拒绝存档归属不一致的保存');
+        return res.json({ code: 1, msg: '存档归属与当前账号不一致，请重新登录' });
+      }
       const value = req.body[field];
       if (!validate(value)) return res.json({ code: 1, msg: '存档数据无效' });
 
       try {
         const current = load(kind, user);
         const expected = req.body.revision;
-        const legacyFirstWrite = expected == null && current.value == null && current.revision === 0;
+        const reset = kind === 'trade' && req.body.reset === true;
+        const legacyFirstWrite = !reset && expected == null && current.value == null && current.revision === 0;
         if (!legacyFirstWrite && expected !== current.revision) {
-          return res.json({ code: 2, msg: '另一设备已更新，请读取最新存档后重试',
-            revision: current.revision, [field]: current.value });
+          return versionConflict(res, field, current);
         }
         const revision = current.revision + 1;
-        writeJson(current.file, { revision, value });
+        if (kind === 'trade') {
+          if (reset && (!Number.isSafeInteger(value.capital) || value.capital < 10000 || value.cash !== value.capital
+            || Object.keys(value.positions || {}).length || ['orders', 'pending', 'trades', 'equity'].some(key => value[key]?.length))) {
+            return res.json({ code: 1, msg: '重置存档数据无效' });
+          }
+          if (!reset && !preservesTradeRecords(current.value, value)) {
+            console.warn('[trade] 拒绝丢失交易记录的保存');
+            return res.json({ code: 1, reason: 'records', msg: '保存会丢失持仓、委托或成交记录，已恢复服务端存档',
+              revision: current.revision, state: current.value });
+          }
+          saveTrade(current, value, reset ? 'reset' : 'save');
+        } else {
+          writeJson(current.file, { revision, value });
+        }
         res.json(legacyFirstWrite ? { code: 0 } : { code: 0, revision });
       } catch {
         res.json({ code: 1, msg: '存档保存失败，请重试' });
@@ -105,6 +205,42 @@ function mountAccountState(app, directory, checkToken, accountNames) {
 
   mount('trade', 'state', '/api/trade/getstate', '/api/trade/state', validTrade);
   mount('watchlist', 'boards', '/api/watchlist/getstate', '/api/watchlist/state', validWatchlist);
+
+  app.post('/api/trade/history', (req, res) => {
+    const user = checkToken(req);
+    if (!user) return res.json({ code: 1, msg: '会话已过期' });
+    try {
+      const current = load('trade', user);
+      const versions = [];
+      const dir = tradeHistoryDir(current);
+      for (let revision = current.revision - 1; revision >= Math.max(0, current.revision - TRADE_HISTORY_LIMIT); revision--) {
+        const entry = readJson(path.join(dir, revision + '.json'), null);
+        if (entry) versions.push({ revision, at: entry.updatedAt || entry.archivedAt, action: entry.action });
+      }
+      res.json({ code: 0, revision: current.revision, versions });
+    } catch {
+      res.json({ code: 1, msg: '存档历史读取失败，请重试' });
+    }
+  });
+
+  app.post('/api/trade/restore', (req, res) => {
+    const user = checkToken(req);
+    if (!user) return res.json({ code: 1, msg: '会话已过期' });
+    const { owner, revision, targetRevision } = req.body;
+    if (owner != null && owner !== user) return res.json({ code: 1, msg: '存档归属与当前账号不一致，请重新登录' });
+    try {
+      const current = load('trade', user);
+      if (revision !== current.revision) return versionConflict(res, 'state', current);
+      if (!Number.isSafeInteger(targetRevision) || targetRevision < Math.max(0, revision - TRADE_HISTORY_LIMIT)
+        || targetRevision >= revision) return res.json({ code: 1, msg: '该历史版本不存在' });
+      const selected = readJson(path.join(tradeHistoryDir(current), targetRevision + '.json'), null);
+      if (!selected || !validTrade(selected.value)) return res.json({ code: 1, msg: '该历史版本不存在或格式无效' });
+      const nextRevision = saveTrade(current, selected.value, 'restore', targetRevision);
+      res.json({ code: 0, revision: nextRevision, state: selected.value });
+    } catch {
+      res.json({ code: 1, msg: '存档恢复失败，请重试' });
+    }
+  });
 }
 
 module.exports = { mountAccountState, readJson, writeJson };
