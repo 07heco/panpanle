@@ -78,7 +78,7 @@ test('a desktop cold start renders basic quotes while expanded fields are still 
   await expect(page.locator('#qb-table').getByText('回退板块')).toBeVisible();
 });
 
-test('quote rankings share the quote table and keep scope on phone', async ({ page, appUrl }) => {
+test('quote rankings move the wide table to the bottom panel and keep scope on return', async ({ page, appUrl }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await useFixedMarket(page);
   await page.route('**/api/list?*', route => {
@@ -91,18 +91,23 @@ test('quote rankings share the quote table and keep scope on phone', async ({ pa
   });
   await page.goto(appUrl + '/terminal/');
   await page.getByRole('button', { name: '个股排行榜', exact: true }).click();
-  const rank = page.locator('#qb-table');
+  const rank = page.locator('#rank-wide-host #qb-table');
   await expect(rank.getByText('沪市样本')).toBeVisible();
-  await page.locator('#qb-rank-market').selectOption({ label: '北交所' });
-  await page.locator('#qb-rank-metric').selectOption({ label: '成交额榜' });
+  await page.locator('#quote-rank-size').click();
+  await expect(page.locator('body')).toHaveClass(/quote-ranking-compact/);
+  await page.locator('#quote-rank-size').click();
+  await expect(page.locator('body')).not.toHaveClass(/quote-ranking-compact/);
+  await page.locator('#rank-scope button').filter({ hasText: '北交所' }).click();
+  await page.getByRole('button', { name: '成交额榜' }).click();
   await expect(rank.getByText('北交所样本')).toBeVisible();
   await rank.getByText('北交所样本').click();
   await expect(page.locator('#chart-stage')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.locator('#qb-rank-market')).toHaveValue('m:0+t:81+s:2048');
+  await expect(page.locator('#rank-scope button.active')).toContainText('北交所');
   await expect(rank.getByText('北交所样本')).toBeVisible();
-  await page.locator('#qb-back').click();
-  await expect(page.locator('#qb-rank-market')).toBeHidden();
+  await page.locator('#rank-back').click();
+  await expect(page.locator('#quote-board #qb-table')).toBeVisible();
+  await expect(page.locator('#rank-wide-host')).toBeHidden();
 });
 
 test('a watchlist over 50 stocks updates both batches and retains data when one fails', async ({ page, appUrl }) => {

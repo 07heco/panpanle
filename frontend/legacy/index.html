@@ -13,8 +13,8 @@
   <div class="logo">⚡ 盘盘乐</div>
   <nav id="main-nav">
     <button type="button" data-view="quote" class="active">行情报价</button>
-    <button type="button" data-view="analysis">个股分析</button>
     <a href="/market/">市场概览</a>
+    <button type="button" data-view="analysis">个股分析</button>
     <button type="button" data-view="offline">数据中心</button>
     <button type="button" data-view="hist">历史查询</button>
     <button type="button" data-view="user">用户</button>
@@ -64,7 +64,6 @@
         <button data-klt="103">月K</button>
         <button data-klt="104">年K</button>
       </div>
-      <a id="stock-community" href="/community/">个股讨论</a>
       <div id="draw-tools">
         <span class="tip" id="dbl-hint" title="在日K图上左键或右键双击任意一根K线，进入该交易日的分时图；按 ESC 或点返回按钮回到K线">💡 双击日K看该日分时</span>
         <span class="tip">画线:</span>
@@ -153,7 +152,7 @@
       <span class="zs-label">图表区 ⇅ 板块榜</span>
     </div>
     <div id="stock-boards">
-      <div class="sb-head"><span class="sb-title">所属板块涨幅榜</span><span class="sb-sub" id="sb-count"></span>
+      <div class="sb-head"><span class="sb-title">所属板块</span><a id="stock-community" aria-label="个股讨论" href="/community/">社区</a><span class="sb-sub" id="sb-count"></span>
         <button id="sb-toggle" type="button" title="展开 / 收起全部分组">展开 ▾</button>
       </div>
       <div class="sb-list" id="sb-list"></div>
@@ -175,8 +174,8 @@
 <div id="quote-board">
   <div id="qb-tabs">
     <div class="qb-tabs-left">
-      <button type="button" data-kind="rank">个股排行榜</button>
       <button type="button" data-kind="quote" class="active">全A股</button>
+      <button type="button" id="qb-rank" data-kind="rank">个股排行榜</button>
       <button type="button" data-kind="sector">板块</button>
       <button type="button" data-kind="screener">选股</button>
     </div>
@@ -191,10 +190,6 @@
     <button type="button" data-stype="industry" class="active">行业板块</button>
     <button type="button" data-stype="concept">概念板块</button>
     <button type="button" data-stype="region">地区板块</button>
-  </div>
-  <div id="qb-rank-controls" class="rank-tabs hidden">
-    <label>市场 <select id="qb-rank-market"></select></label>
-    <label>榜单 <select id="qb-rank-metric"></select></label>
   </div>
   <div id="qb-groups" class="qb-groups hidden"></div>
   <div class="table-wrap" id="qb-wrap"><table id="qb-table"></table></div>
@@ -392,6 +387,9 @@
       <button data-fs="m:1+t:23">科创板<i class="kbd">68</i></button>
       <button data-fs="m:0+t:81+s:2048">北交所<i class="kbd">92</i></button>
       <span class="rank-hint">数字+回车切换</span>
+      <button type="button" id="quote-rank-size">⤢ 全屏</button>
+      <button type="button" id="quote-rank-close">收起 ▾</button>
+      <button type="button" id="rank-back">← 返回</button>
     </div>
     <div class="rank-tabs" id="rank-sort">
       <button data-fid="f3" class="active">涨幅榜</button>
@@ -399,7 +397,8 @@
       <button data-fid="f8">换手率榜</button>
       <button data-fid="f10">量比榜</button>
     </div>
-    <div class="table-wrap"><table id="rank-table"></table></div>
+    <div id="rank-wide-host"></div>
+    <div class="table-wrap" id="rank-simple-wrap"><table id="rank-table"></table></div>
   </div>
 </section>
 

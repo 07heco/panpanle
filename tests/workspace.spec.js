@@ -107,7 +107,7 @@ test('Vue terminal reuses virtual scroll and existing watchlist and chart settin
 test.describe('phone viewport', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test('compact quotes page through light data and open a stock by touch', async ({ page, appUrl }) => {
+  test('wide quotes page through light data and open a stock by touch', async ({ page, appUrl }) => {
     await useFixedMarket(page);
     let snapshots = 0;
     page.on('request', request => {
@@ -123,13 +123,13 @@ test.describe('phone viewport', () => {
     });
     await page.goto(appUrl + '/terminal/');
     const table = page.locator('#qb-table');
-    await expect(table.locator('thead th')).toHaveCount(4);
+    await expect(table.locator('thead th[data-sort="amount"]')).toBeAttached();
     await expect(page.getByRole('button', { name: /已显示 100 只/ })).toBeVisible();
     await page.getByRole('button', { name: /加载更多/ }).tap();
     await expect(page.getByRole('button', { name: /已显示 200 只/ })).toBeVisible();
     expect(snapshots).toBe(0);
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    await table.locator('tbody tr[data-secid]').first().tap();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(980);
+    await table.locator('tbody tr[data-secid]').first().getByRole('cell').nth(1).tap();
     await expect(page.locator('#chart-stage')).toBeVisible();
     await expect.poll(() => page.evaluate(() => ChartMod.lastKline?.length)).toBe(candles.length);
     await expect.poll(() => page.evaluate(() => QuoteBoard._liveTimer)).toBeNull();
@@ -152,7 +152,7 @@ test.describe('phone viewport', () => {
     await expect(page.locator('#err-banner').filter({ hasText: 'ResizeObserver' })).toHaveCount(0);
   });
 
-  test('sector drill-down keeps the compact layout and refreshes basic fields', async ({ page, appUrl }) => {
+  test('sector drill-down uses the wide table and refreshes basic fields', async ({ page, appUrl }) => {
     await useFixedMarket(page);
     await page.route('**/api/sectors?**', route => route.fulfill({
       json: { code: 0, list: [{ code: 'BK1001', name: '测试板块', pct: 1.3, count: 1 }] },
@@ -167,7 +167,7 @@ test.describe('phone viewport', () => {
     await page.getByRole('button', { name: '板块', exact: true }).tap();
     await page.getByRole('cell', { name: '测试板块', exact: true }).tap();
     const table = page.locator('#qb-table');
-    await expect(table.locator('thead th')).toHaveCount(4);
+    await expect(table.locator('thead th[data-sort="amount"]')).toBeAttached();
     await expect(table.getByRole('cell', { name: '18.00', exact: true })).toBeVisible();
     await table.getByRole('cell', { name: '板块个股', exact: true }).tap();
     await expect(page.locator('#chart-stage')).toBeVisible();

@@ -1091,6 +1091,42 @@ body.wl-expanded #watchlist-panel {
 #quote-board { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; }
 body.view-quote #layout { display: none; }
 body.view-analysis #quote-board { display: none; }
+body.view-quote.quote-ranking #quote-board { flex: 0 0 auto; }
+body.view-quote.quote-ranking #bottom-tabs,
+body.view-quote.quote-ranking #h-split,
+body.view-quote.quote-ranking #rank-simple-wrap { display: none; }
+body.view-quote.quote-ranking #bottom-panel {
+  flex: 1;
+  height: auto !important;
+  overflow: hidden;
+}
+body.view-quote.quote-ranking #bottom-panel #panel-rank { visibility: visible; }
+#rank-wide-host { display: none; }
+body.view-quote.quote-ranking #rank-wide-host { display: flex; flex: 1; min-height: 0; }
+#rank-back, #quote-rank-close, #quote-rank-size { display: none; }
+body.view-quote.quote-ranking #rank-scope #rank-back,
+body.view-quote.quote-ranking #rank-scope #quote-rank-close,
+body.view-quote.quote-ranking #rank-scope #quote-rank-size {
+  display: inline-block;
+  color: var(--yellow);
+  border: 1px solid rgba(234, 179, 8, .45);
+  align-self: center;
+  padding: 2px 12px;
+}
+body.view-quote.quote-ranking #rank-scope { padding-top: 14px; }
+body.view-quote.quote-ranking #rank-scope .rank-hint { margin-right: 14px; }
+body.view-quote.quote-ranking #rank-wide-host #qb-wrap { min-width: 0; }
+body.view-quote.quote-ranking.quote-ranking-compact #bottom-panel {
+  flex: 0 0 min(460px, 68vh);
+}
+body.view-quote.quote-ranking.quote-ranking-compact #quote-board { flex: 1 1 0; }
+body.bottom-collapsed #bottom-tabs { position: absolute; right: 0; bottom: 3px; z-index: 5; }
+body.bottom-collapsed #bottom-tabs:not(:hover):not(:focus-within) button:not(#bottom-toggle) { display: none; }
+body.bottom-collapsed #bottom-toggle { padding: 0 6px; font-size: 10px; }
+@media (max-width: 700px) {
+  body.vue-terminal:not(.wl-expanded) #watchlist-panel,
+  body.vue-terminal #right-panel { max-width: 24vw; }
+}
 
 /* 用户模块独立主视图：内部子标签页归类各用户功能（模拟交易等） */
 #user-view { flex: 1 1 0; display: none; flex-direction: column; min-height: 0; }

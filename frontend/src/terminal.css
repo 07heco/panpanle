@@ -2,35 +2,3 @@ body.vue-terminal #app,
 body.vue-terminal #terminal-shell { display: contents; }
 
 .terminal-status { padding: 1rem; }
-body.vue-terminal #main-nav a { color: var(--text); padding: 5px 9px; text-decoration: none; }
-body.vue-terminal #main-nav a:hover { color: var(--accent); }
-body.vue-terminal main#layout { width: 100%; padding: 0; margin: 0; }
-
-@media (max-width: 720px), (hover: none) and (max-width: 900px) {
-  body.vue-terminal #topbar { height: auto; padding: 8px; gap: 7px; flex-wrap: wrap; }
-  body.vue-terminal #topbar .logo, body.vue-terminal #index-ticker { display: none; }
-  body.vue-terminal #main-nav { width: 100%; display: flex; gap: 0; margin-right: 0; flex-wrap: wrap; justify-content: space-between; }
-  body.vue-terminal #main-nav > * { padding: 6px 4px; min-height: 37px; white-space: nowrap; }
-  body.vue-terminal .search-wrap, body.vue-terminal #search-input { width: 100%; }
-  body.vue-terminal #layout { flex-direction: column; overflow: auto; }
-  body.vue-terminal #layout .v-split,
-  body.vue-terminal #zone-split,
-  body.vue-terminal.view-analysis #h-split,
-  body.vue-terminal.view-analysis #bottom-tabs,
-  body.vue-terminal.view-analysis #bottom-panel { display: none; }
-  body.vue-terminal #watchlist-panel,
-  body.vue-terminal #right-panel { width: 100% !important; max-width: 100%; border: 0; flex: 0 0 auto; }
-  body.vue-terminal #watchlist-panel { order: 2; max-height: 230px; }
-  body.vue-terminal #right-panel { order: 3; max-height: 320px; overflow: auto; }
-  body.vue-terminal #chart-area { flex: 0 0 auto; width: 100%; order: 1; min-height: 420px; }
-  body.vue-terminal #chart-stage { height: 330px; min-height: 300px; }
-  body.vue-terminal #draw-tools { padding: 4px; gap: 4px; flex-wrap: wrap; }
-  body.vue-terminal #draw-tools .tip { display: none; }
-  body.vue-terminal #draw-tools button, body.vue-terminal #period-tabs button { min-height: 33px; }
-  body.vue-terminal #symbol-head { flex-wrap: wrap; white-space: normal; }
-  body.vue-terminal #qb-tabs { flex-wrap: wrap; row-gap: 3px; }
-  body.vue-terminal #qb-table td { padding-block: 8px; }
-  body.vue-terminal #qb-more { min-height: 36px; }
-  body.vue-terminal #qb-groups { max-width: 100%; overflow-x: auto; }
-  body.vue-terminal #quote-board { min-width: 0; }
-}

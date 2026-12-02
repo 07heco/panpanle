@@ -1625,10 +1625,11 @@ const ChartMod = {
     const priceH = (H - padT) * 0.72, volTop = padT + priceH + 14, volH = H - volTop - 20;
     const plotW = W - padL - padR;
 
-    // 价格区间：上限=当日涨停价，下限=当日跌停价（按板块涨跌停幅度计算）
-    const code = (this.secid || '').split('.')[1] || '';
-    const lim = this.limitPrices(code, pre, this.symbolName);
-    const up = lim.high, dn = lim.low;
+    // 价格与均价以昨收为中线，平盘时仍保留可绘制的区间。
+    const deviation = list.reduce((max, point) =>
+      Math.max(max, Math.abs(point.price - pre), Math.abs((point.avg || point.price) - pre)), 0);
+    const half = deviation > 0 ? deviation : Math.max(pre < 1 ? 0.001 : 0.01, pre * 0.002);
+    const up = pre + half, dn = pre - half;
 
     const start = d.auction ? -15 : 0;
     const xt = m => padL + ((Math.min(Math.max(m, start), 240) - start) / (240 - start)) * plotW;
@@ -1650,19 +1651,12 @@ const ChartMod = {
     for (let i = 0; i <= 4; i++) {
       const p = up - (up - dn) * i / 4;
       const yy = y(p);
-      // 涨停/跌停线加粗高亮
-      const isHigh = i === 0, isLow = i === 4;
-      ctx.lineWidth = isHigh || isLow ? 1.4 : 1;
-      ctx.strokeStyle = isHigh ? 'rgba(239,68,68,.55)' : isLow ? 'rgba(34,197,94,.55)' : '#1c2331';
       ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(W - padR, yy); ctx.stroke();
-      ctx.lineWidth = 1;
       const pctV = (p - pre) / pre * 100;
       ctx.fillStyle = '#cfd6e4'; ctx.fillText(p.toFixed(2), 4, yy + 4);
       ctx.fillStyle = pctV > 0 ? '#ef4444' : pctV < 0 ? '#22c55e' : '#7a8499';
       ctx.textAlign = 'right';
-      let pctLabel = (pctV > 0 ? '+' : '') + pctV.toFixed(2) + '%';
-      if (isHigh) pctLabel += ' 涨停';
-      if (isLow) pctLabel += ' 跌停';
+      const pctLabel = (pctV > 0 ? '+' : '') + pctV.toFixed(2) + '%';
       ctx.fillText(pctLabel, W - 4, yy + 4);
       ctx.textAlign = 'left';
     }

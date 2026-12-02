@@ -1037,12 +1037,6 @@ function initSplitters() {
   }
 
   function applyZone(ratio) {
-    // The compact terminal uses a stacked layout whose height follows its contents.
-    if (QuoteBoard.isCompact()) {
-      stage.style.removeProperty('height');
-      boards.style.removeProperty('height');
-      return;
-    }
     const hidden = boards.classList.contains('hidden');
     zs.classList.toggle('hidden', hidden);
     const avail = zoneAvail();
@@ -1198,6 +1192,10 @@ function openRank(fid, fs) {
     Panels.sortKey = fid;
     Panels.sortDir = -1;
     document.querySelectorAll('#rank-sort button[data-fid]').forEach(b => b.classList.toggle('active', b.dataset.fid === fid));
+  }
+  if (App.view === 'quote' && QuoteBoard.kind === 'rank') {
+    QuoteBoard.loadQuoteRank();
+    return;
   }
   // 排行榜作为底部面板的一个标签页（不透明、可拖动调节高度）
   showBottomPage('rank');
@@ -1870,8 +1868,7 @@ onTerminalReady(() => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('#rank-scope button[data-fs]').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      Panels.rankFs = btn.dataset.fs;
-      Panels.loadRank();
+      openRank(null, btn.dataset.fs);
     });
   });
 
@@ -1880,10 +1877,7 @@ onTerminalReady(() => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('#rank-sort button').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      Panels.rankFid = btn.dataset.fid;
-      Panels.sortKey = btn.dataset.fid;
-      Panels.sortDir = -1;
-      Panels.loadRank();
+      openRank(btn.dataset.fid);
     });
   });
   setInterval(() => {
