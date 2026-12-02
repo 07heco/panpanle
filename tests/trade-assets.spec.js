@@ -22,6 +22,19 @@ test('classic order confirmation accepts one order per dialog and keeps account 
 
   await page.locator('#btn-buy').click();
   await expect(page.locator('#modal-price')).toHaveValue('10');
+  await page.route('**/api/search?*', route => route.fulfill({ json: { code: 0, list: [
+    { secid: '1.000001', name: '上证指数' }, { secid: '1.600519', name: '贵州茅台' },
+    { secid: '1.600000', name: '浦发银行' },
+  ] } }));
+  await page.locator('#modal-code').fill('茅台');
+  await page.locator('#modal-code').press('Enter');
+  await expect(page.locator('#modal-code-list').getByText('上证指数')).toHaveCount(0);
+  await page.getByRole('button', { name: '600519 贵州茅台' }).click();
+  await expect(page.locator('#modal-symbol')).toContainText('600519');
+  await page.locator('#modal-code').fill('浦发');
+  await page.locator('#modal-code').press('Enter');
+  await page.getByRole('button', { name: '600000 浦发银行' }).click();
+  await expect(page.locator('#modal-price')).toHaveValue('10');
   await page.locator('#modal-shares').fill('100');
   await page.locator('#modal-confirm').evaluate(button => {
     button.click();
@@ -78,6 +91,10 @@ test('asset analysis uses Beijing week boundaries and compares matching benchmar
   await page.locator('.ah-grid-item[data-act=analysis]').click();
   const dialog = page.getByRole('dialog', { name: '资产分析' });
   await expect(dialog).toBeVisible();
+  expect(await dialog.locator('#asset-chart').evaluate(canvas => canvas.clientHeight)).toBeGreaterThan(400);
+  await dialog.getByRole('radio', { name: '沪深300' }).check();
+  await expect(dialog.locator('#asset-benchmark-name')).toHaveText('沪深300');
+  await dialog.getByRole('radio', { name: '上证指数' }).check();
   await dialog.getByRole('button', { name: '本周' }).click();
   await expect(dialog.getByText('1,000.00 元')).toBeVisible();
   await expect(dialog.locator('#asset-return')).toHaveText('0.99%');

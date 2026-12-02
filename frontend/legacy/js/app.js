@@ -1901,6 +1901,11 @@ onTerminalReady(() => {
   let modalCloseTimer;
   let modalRequest = 0;
   const modal = document.getElementById('trade-modal');
+  const codeForm = document.getElementById('modal-code-row');
+  const codeInput = document.getElementById('modal-code');
+  const codeList = document.getElementById('modal-code-list');
+  let codeRequest = 0;
+  let codeTimer;
   function showMsg(text, ok) {
     const el = document.getElementById('modal-msg');
     el.textContent = text;
@@ -1924,15 +1929,22 @@ onTerminalReady(() => {
         + bids.map(b => row(b[2], b[0], b[1], 'down')).join('')
       : '<div class="mb-empty">盘口暂无数据（按最新价撮合）</div>';
   }
-  async function openModal(side, reorder) {
+  async function openModal(side, reorder, stock) {
     clearTimeout(modalCloseTimer);
     const request = ++modalRequest;
-    const secid = reorder?.secid || App.secid;
+    const secid = reorder?.secid || stock?.secid || App.secid;
     if (App.isIndexSecid(secid)) {
       UserMod.toast('指数不支持模拟委托，请先选择个股');
       return;
     }
-    const name = reorder?.name || ChartMod.symbolName || secid.split('.')[1];
+    const name = reorder?.name || stock?.name || ChartMod.symbolName || secid.split('.')[1];
+    clearTimeout(codeTimer);
+    ++codeRequest;
+    codeForm.classList.toggle('hidden', side !== 'B' || !!reorder);
+    codeList.classList.add('hidden');
+    codeList.replaceChildren();
+    codeInput.value = '';
+    if (stock) document.getElementById('modal-price').value = '';
     modalSide = side;
     modalBook = null;
     activeReorder = reorder || null;
@@ -2008,6 +2020,39 @@ onTerminalReady(() => {
         ? `费用 ${fee.toFixed(2)} 元，预计到手 ${fmtAmount(amount - fee)}` : '--';
     }
   }
+  async function searchOrderStock() {
+    const query = codeInput.value.trim();
+    const request = ++codeRequest;
+    const modalVersion = modalRequest;
+    codeList.replaceChildren();
+    codeList.classList.add('hidden');
+    if (!query) return;
+    const result = await API.search(query).catch(() => null);
+    if (request !== codeRequest || modalVersion !== modalRequest || modal.classList.contains('hidden') ||
+        document.getElementById('modal-confirm').disabled) return;
+    for (const stock of result?.list || []) {
+      if (!/^\d{1,2}\.\d{6}$/.test(stock.secid) || App.isIndexSecid(stock.secid)) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = stock.secid.split('.')[1] + ' ' + stock.name;
+      button.addEventListener('click', () => void openModal('B', null, stock));
+      codeList.append(button);
+    }
+    if (!codeList.childElementCount) codeList.textContent = '未找到可委托股票';
+    codeList.classList.remove('hidden');
+  }
+
+  codeInput.addEventListener('input', () => {
+    ++codeRequest;
+    codeList.classList.add('hidden');
+    clearTimeout(codeTimer);
+    codeTimer = setTimeout(searchOrderStock, 220);
+  });
+  codeForm.addEventListener('submit', event => {
+    event.preventDefault();
+    clearTimeout(codeTimer);
+    void searchOrderStock();
+  });
   document.getElementById('btn-buy').addEventListener('click', () => openModal('B'));
   document.getElementById('btn-sell').addEventListener('click', () => openModal('S'));
   document.getElementById('modal-price').addEventListener('input', updateModalAmount);

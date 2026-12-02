@@ -410,6 +410,11 @@
   <div class="modal-box">
     <div class="modal-title" id="modal-title">买入</div>
     <div class="modal-row"><span>股票</span><b id="modal-symbol"></b></div>
+    <form class="modal-row hidden" id="modal-code-row">
+      <label for="modal-code">改代码</label>
+      <input id="modal-code" type="search" maxlength="20" placeholder="代码/名称/拼音首字母" autocomplete="off">
+    </form>
+    <div id="modal-code-list" class="hidden" aria-label="可委托股票"></div>
     <div class="modal-row"><span>交易时段</span><b id="modal-session" class="num">--</b></div>
     <div class="modal-row"><span>涨跌停</span><b id="modal-limits">--</b></div>
     <div class="modal-row"><span>价格</span><input id="modal-price" type="number" step="0.01"></div>
@@ -686,49 +691,65 @@
 </section>
 
 <dialog id="asset-analysis" aria-labelledby="asset-analysis-title">
-  <header><h2 id="asset-analysis-title">资产分析</h2><form method="dialog"><button type="submit">关闭</button></form></header>
-  <div class="asset-controls">
+  <div class="asset-page">
+    <header class="asset-head">
+      <form method="dialog"><button type="submit" aria-label="返回">‹</button></form>
+      <h2 id="asset-analysis-title">资产分析</h2>
+    </header>
+    <section class="asset-hero" aria-label="区间盈亏">
+      <p id="asset-period-label">本月盈亏（元）</p>
+      <strong id="asset-pnl">—</strong>
+      <p>收益率: <b id="asset-return">—</b></p>
+    </section>
+    <div class="asset-main">
     <div id="asset-period" role="group" aria-label="区间">
       <button type="button" data-period="day">当日</button>
       <button type="button" data-period="week">本周</button>
-      <button type="button" data-period="month">本月</button>
+      <button type="button" data-period="month" aria-pressed="true">本月</button>
       <button type="button" data-period="previousMonth">上月</button>
       <button type="button" data-period="year">今年</button>
-      <button type="button" data-period="all" aria-pressed="true">全部</button>
+      <button type="button" data-period="all">全部</button>
       <button type="button" data-period="custom">自定义</button>
     </div>
     <div id="asset-custom" class="hidden">
       <label>开始 <input id="asset-from" type="date"></label>
       <label>结束 <input id="asset-to" type="date"></label>
     </div>
-    <label>对标指数
-      <select id="asset-benchmark">
-        <option value="1.000001">上证指数</option>
-        <option value="0.399001">深证成指</option>
-        <option value="0.399006">创业板指</option>
-        <option value="1.000016">上证50</option>
-        <option value="1.000300">沪深300</option>
-        <option value="1.000905">中证500</option>
-      </select>
-    </label>
+      <div class="asset-legend">
+        <div><i></i><b>我的账户</b></div>
+        <div><i></i><b id="asset-benchmark-name">上证指数</b> <span>累计 <strong id="asset-index-return">—</strong></span></div>
+      </div>
+      <canvas id="asset-chart" aria-label="区间净值曲线"></canvas>
+      <p id="asset-extreme-values" hidden></p>
+      <p id="asset-status" role="status"></p>
+    </div>
+    <aside class="asset-controls">
+      <fieldset id="asset-benchmark">
+        <legend>对标指数</legend>
+        <label><input type="radio" name="benchmark" value="1.000001" checked> 上证指数</label>
+        <label><input type="radio" name="benchmark" value="0.399001"> 深证成指</label>
+        <label><input type="radio" name="benchmark" value="0.399006"> 创业板指</label>
+        <label><input type="radio" name="benchmark" value="1.000016"> 上证50</label>
+        <label><input type="radio" name="benchmark" value="1.000300"> 沪深300</label>
+        <label><input type="radio" name="benchmark" value="1.000905"> 中证500</label>
+      </fieldset>
+      <fieldset class="asset-assists">
+        <legend>辅助功能</legend>
+        <label><input type="checkbox" id="asset-show-extremes"> 标注极值</label>
+      </fieldset>
     <div id="asset-metrics" role="group" aria-label="指标">
       <button type="button" data-metric="pct" aria-pressed="true">收益率</button>
       <button type="button" data-metric="pnl">盈亏金额</button>
       <button type="button" data-metric="total">总资产</button>
     </div>
-    <label><input type="checkbox" id="asset-show-extremes"> 标注极值</label>
+      <dl class="asset-summary">
+        <div><dt id="asset-value-label">期末收益率</dt><dd id="asset-value"></dd></div>
+        <div><dt>期末仓位</dt><dd id="asset-exposure"></dd></div>
+        <div><dt>区间最大回撤</dt><dd id="asset-drawdown"></dd></div>
+      </dl>
+      <form method="dialog"><button class="asset-close" type="submit">关闭</button></form>
+    </aside>
   </div>
-  <dl class="asset-summary">
-    <div><dt>区间盈亏</dt><dd id="asset-pnl"></dd></div>
-    <div><dt>账户收益率</dt><dd id="asset-return"></dd></div>
-    <div><dt>指数收益率</dt><dd id="asset-index-return"></dd></div>
-    <div><dt id="asset-value-label">期末收益率</dt><dd id="asset-value"></dd></div>
-    <div><dt>期末仓位</dt><dd id="asset-exposure"></dd></div>
-    <div><dt>区间最大回撤</dt><dd id="asset-drawdown"></dd></div>
-  </dl>
-  <canvas id="asset-chart" aria-label="区间净值曲线"></canvas>
-  <p id="asset-extreme-values" hidden></p>
-  <p id="asset-status" role="status"></p>
 </dialog>
 <script src="js/api.js?v=20261202a"></script>
 <script src="js/chart.js?v=20261128a"></script>

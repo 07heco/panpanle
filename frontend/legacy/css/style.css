@@ -27,23 +27,50 @@ body {
 #stock-community, #qb-board-community { color: #93c5fd; white-space: nowrap; padding: 4px; }
 
 #asset-analysis {
-  inset: 0; margin: auto; width: min(760px, calc(100% - 24px)); max-height: calc(100% - 24px);
-  padding: 16px; border: 1px solid var(--border); border-radius: 8px;
-  color: var(--text); background: var(--panel);
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+  padding: 0; border: 0; overflow: auto; color: #d8dee9; background: #0c0e12;
 }
-#asset-analysis::backdrop { background: rgb(0 0 0 / 65%); }
-#asset-analysis header { display: flex; justify-content: space-between; align-items: center; }
-.asset-controls { display: grid; gap: 8px; margin: 12px 0; }
-.asset-controls [role="group"], .asset-summary { display: flex; flex-wrap: wrap; gap: 6px; }
-#asset-analysis button, #asset-analysis select, #asset-analysis input {
-  padding: 6px 8px; border-radius: 4px; border: 1px solid var(--border); background: var(--bg); color: inherit;
+.asset-page { max-width: 520px; min-height: 100%; margin: auto; padding-bottom: 24px; }
+.asset-head { position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: 36px 1fr 36px; align-items: center; height: 46px; padding: 0 10px; background: #16181d; }
+.asset-head h2 { text-align: center; font-size: 16px; font-weight: 600; }
+.asset-head button { width: 36px; background: none; border: 0; color: inherit; font-size: 26px; cursor: pointer; }
+.asset-hero { padding: 18px 20px 16px; color: white; background: linear-gradient(135deg, #d01818, #e8541e 55%, #f06a2c); }
+.asset-hero #asset-pnl { display: block; margin: 8px 0 6px; font: bold 34px Consolas, monospace; }
+#asset-period { display: flex; background: #16181d; border-bottom: 1px solid #23262d; }
+#asset-period button { flex: 1; padding: 11px 0 9px; border: 0; border-bottom: 2px solid transparent; background: none; color: #8a93a6; cursor: pointer; }
+#asset-period [aria-pressed="true"] { color: #f65a5a; border-bottom-color: #f23636; font-weight: bold; }
+#asset-custom { display: flex; gap: 8px; padding: 8px 14px; }
+#asset-custom input { padding: 4px; border: 1px solid #333844; background: #22252c; color: inherit; }
+.asset-legend { display: grid; gap: 6px; padding: 14px 18px 4px; font-size: 13px; }
+.asset-legend div { display: flex; align-items: center; gap: 8px; }
+.asset-legend i { width: 18px; height: 3px; border-radius: 2px; background: #ff5b5b; }
+.asset-legend div + div i { background: #4a90e2; }
+.asset-legend span { color: #8a93a6; }
+#asset-chart { display: block; width: calc(100% - 12px); height: 260px; margin: 8px 6px 4px; }
+#asset-status, #asset-extreme-values { padding: 4px 12px; text-align: center; color: #aebbd0; }
+.asset-controls { padding: 8px 18px 16px; }
+.asset-controls fieldset { border: 0; margin: 10px 0 14px; }
+.asset-controls legend { color: #8a93a6; font-size: 13px; margin-bottom: 8px; }
+#asset-benchmark { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 6px; }
+.asset-controls input { vertical-align: middle; accent-color: #2f7bff; }
+#asset-metrics { display: flex; gap: 12px; margin: 16px 0 10px; }
+#asset-metrics button, .asset-close { flex: 1; padding: 8px 4px; border: 1px solid #333844; border-radius: 4px; background: #1d2027; color: #c3cad6; cursor: pointer; }
+#asset-metrics [aria-pressed="true"] { color: #f65a5a; border-color: #f23636; background: rgb(242 54 54 / 8%); }
+.asset-summary { display: flex; justify-content: space-between; gap: 12px; color: #8a93a6; }
+.asset-summary dd { color: #d8dee9; font: 13px Consolas, monospace; }
+.asset-close { width: 100%; margin-top: 12px; }
+@media (min-width: 900px) {
+  .asset-page { max-width: 1280px; padding: 0 20px 24px; display: grid; grid-template-columns: minmax(0, 1fr) 400px; column-gap: 28px; align-content: start; align-items: start; }
+  .asset-head { grid-column: 1 / -1; margin: 0 -20px; }
+  .asset-hero { grid-column: 1; border-radius: 0 0 10px 10px; padding: 22px 26px 20px; font-size: 15px; }
+  .asset-hero #asset-pnl { font-size: 44px; }
+  .asset-main { grid-column: 1; }
+  .asset-controls { grid-column: 2; grid-row: 2 / span 2; margin-top: 14px; border: 1px solid #23262d; border-radius: 10px; background: #14161b; }
+  #asset-chart { height: min(52vh, 520px); }
 }
-#asset-analysis button { cursor: pointer; }
-#asset-analysis button[aria-pressed="true"] { border-color: var(--accent); color: #93c5fd; }
-.asset-summary > div { min-width: 100px; background: var(--panel2); padding: 6px 8px; flex: 1; }
-.asset-summary dd { font-size: 15px; font-variant-numeric: tabular-nums; }
-#asset-chart { display: block; width: 100%; height: clamp(155px, 27vh, 270px); }
-#asset-status { color: #aebbd0; min-height: 1.5em; }
+@media (min-width: 900px) and (max-width: 1100px) {
+  .asset-page { grid-template-columns: minmax(0, 1fr) 320px; }
+}
 
 /* ===== 顶栏 ===== */
 #topbar {
@@ -641,6 +668,9 @@ body.bottom-collapsed #h-split { height: 3px; }
   color: var(--text); padding: 0 8px; border-radius: 3px; outline: none;
 }
 .modal-btns { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; }
+#modal-code-list { display: grid; gap: 3px; margin: 0 0 8px 64px; max-height: 145px; overflow: auto; }
+#modal-code-list button { padding: 4px 8px; text-align: left; background: var(--panel2); color: var(--text); border: 1px solid var(--border); cursor: pointer; }
+#modal-code-list button:hover { color: var(--yellow); }
 #modal-cancel { background: var(--panel); border: 1px solid var(--border); color: var(--text); border-radius: 3px; padding: 5px 16px; cursor: pointer; }
 
 /* 交易弹窗：五档盘口 / 消息区（实盘规则下单） */

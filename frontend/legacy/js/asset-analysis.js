@@ -6,7 +6,7 @@ const AssetAnalysis = (() => {
   const percent = value => value.toFixed(2) + '%';
   const clockLabel = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const ratio = (value, base) => base > 0 ? (value / base - 1) * 100 : 0;
-  let period = 'all';
+  let period = 'month';
   let metric = 'pct';
   let request = 0;
   let chart = null;
@@ -48,7 +48,7 @@ const AssetAnalysis = (() => {
   }
 
   async function benchmark(points, prior, today, intraday) {
-    const secid = element('asset-benchmark').value;
+    const secid = element('asset-benchmark').querySelector(':checked').value;
     if (intraday) {
       const result = await API.trends(secid);
       if (result.code !== 0 || !(result.preClose > 0)) return null;
@@ -91,6 +91,14 @@ const AssetAnalysis = (() => {
     const high = Math.max(...values);
     const y = value => inset.top + (high - value) / (high - low || 1) * (height - inset.top - inset.bottom);
     const x = i => inset.left + i / Math.max(1, account.length - 1) * (width - inset.left - inset.right);
+    ctx.strokeStyle = '#23262d';
+    for (let i = 0; i <= 4; i++) {
+      const lineY = inset.top + (height - inset.top - inset.bottom) * i / 4;
+      ctx.beginPath();
+      ctx.moveTo(inset.left, lineY);
+      ctx.lineTo(width - inset.right, lineY);
+      ctx.stroke();
+    }
     ctx.font = '11px sans-serif';
     ctx.fillStyle = '#aebbd0';
     ctx.fillText(metric === 'pct' ? percent(high) : fmtAmount(high), 4, inset.top + 4);
@@ -137,6 +145,9 @@ const AssetAnalysis = (() => {
     chart = null;
     draw();
     const status = element('asset-status');
+    const selectedPeriod = element('asset-period').querySelector('[aria-pressed="true"]').textContent;
+    element('asset-period-label').textContent = selectedPeriod + '盈亏（元）';
+    element('asset-benchmark-name').textContent = element('asset-benchmark').querySelector(':checked').labels[0].textContent.trim();
     for (const id of ['asset-pnl', 'asset-return', 'asset-index-return', 'asset-value', 'asset-exposure', 'asset-drawdown']) {
       element(id).textContent = '—';
     }
