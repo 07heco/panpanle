@@ -5,7 +5,7 @@ import MarketRegionMap from './MarketRegionMap.vue';
 import { apiJson } from './api';
 
 type Overview = { total: number; listed?: number; up: number; flat: number; down: number; avg: number;
-  buckets: { label: string; count: number; direction: number }[]; source: string; ts: number; dataTs?: number; stale: boolean };
+  buckets: { label: string; count: number; direction: number }[]; source: string; ts: number; dataTs?: number; stale: boolean; complete?: boolean };
 type Region = { code: string; name: string; pct: number | null; count?: number };
 type Stock = { code: string; symbol?: string; name: string; price?: number | null; pct?: number | null };
 type Quote = { f12: string; f2?: number | null; f3?: number | null };
@@ -156,8 +156,9 @@ onBeforeUnmount(() => {
           <p class="market-message">
             有效样本 {{ overview.total }}<template v-if="overview.listed && overview.listed >= overview.total"> / {{ overview.listed }}</template> 只
             · {{ overview.source === 'sample' ? '首批样本' : overview.source === 'skeleton' ? '基础行情' : '整表快照' }}
-            {{ overview.stale && overview.source !== 'sample' ? '（较早缓存）' : '' }}
-            · {{ overview.dataTs ? '报价 ' + dateTime.format(overview.dataTs) : '缓存更新 ' + dateTime.format(overview.ts) }}
+            {{ overview.complete ? '' : ' · 部分覆盖' }}{{ overview.stale && overview.dataTs ? ' · 报价较早' : '' }}
+            {{ overview.stale && !overview.dataTs && overview.source !== 'sample' ? '（较早缓存）' : '' }}
+            · {{ overview.dataTs ? '最新报价 ' + dateTime.format(overview.dataTs) : '缓存记录 ' + dateTime.format(overview.ts) }}
           </p>
           <dl class="stats breadth-stats">
             <div><dt>上涨</dt><dd class="gain">{{ overview.up }}</dd></div>

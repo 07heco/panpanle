@@ -1,6 +1,6 @@
 // Keep browser regressions independent of live data providers.
 const originalFetch = global.fetch;
-const listing = JSON.parse(process.env.PANPANLE_TEST_QUOTE_LISTING || 'null');
+const listing = JSON.parse(process.env.PANPANLE_TEST_QUOTE_LISTING || 'null')?.rows;
 let localOrigin;
 global.fetch = async (input, options) => {
   const url = new URL(input);

@@ -1006,7 +1006,7 @@ app.get('/api/trends', async (req, res) => {
       const p = s.split(',');
       return { time: p[0], open: +p[1], price: +p[2], high: +p[3], low: +p[4], volume: +p[5], amount: +p[6], avg: +p[7] };
     });
-    if (list.length) return res.json({ code: 0, name: d.name, preClose: d.preClose, list });
+    if (list.length) return res.json({ code: 0, source: 'eastmoney', name: d.name, preClose: d.preClose, list });
     throw new Error('data empty');
   } catch (e) {
     try {
@@ -1417,6 +1417,14 @@ function writeQuoteSnapshot(snapshot) {
   qbSnapParsed = null;
 }
 
+function eastmoneyQuoteTime(rows) {
+  const now = Date.now();
+  return rows.reduce((latest, row) => {
+    const time = Number(row.f124) * 1000;
+    return time > latest && time <= now + 60000 ? time : latest;
+  }, 0);
+}
+
 async function buildQbSnapshot(reason) {
   if (qbSnapBuilding) return;
   qbSnapBuilding = true;
@@ -1427,12 +1435,14 @@ async function buildQbSnapshot(reason) {
     let source;
     let listed;
     let complete = false;
+    let dataTs = 0;
     for (let page = 1; page <= 100; page++) {
       const j = await qbSelfGet('/api/list?fs=' + encodeURIComponent(QB_FS_ALL)
         + '&fid=f12&po=0&pz=' + QB_PAGE_SIZE + '&pn=' + page);
       if (j.code !== 0 || !j.pagination || (source && (source !== j.pagination.source || listed !== j.total))) break;
       source = j.pagination.source;
       listed = j.total;
+      if (source === 'eastmoney') dataTs = Math.max(dataTs, eastmoneyQuoteTime(j.list));
       for (const stock of j.list) {
         const secid = (stock.f13 === 1 ? '1.' : '0.') + stock.f12;
         basicRows.set(secid, { code: stock.f12, name: stock.f14, price: stock.f2, pct: stock.f3 });
@@ -1444,7 +1454,7 @@ async function buildQbSnapshot(reason) {
     }
     if (!complete || !basicRows.size) throw new Error('名单覆盖未确认，已读取 ' + basicRows.size + ' 只');
     const secids = [...basicRows.keys()];
-    const snapshot = { ts: Date.now(), total: secids.length, listed, source, complete, secids,
+    const snapshot = { ts: Date.now(), dataTs: dataTs || null, total: secids.length, listed, source, complete, secids,
       rows: Object.fromEntries(basicRows) };
     writeQuoteSnapshot(snapshot);
     // ② 分批全字段行情（50 只/批，3 路并发；wlx 层有当日分笔/财务/emweb 缓存，二次构建更快）
@@ -3866,22 +3876,24 @@ require('./modules/market')(app, { fetchOnce, fetchPush2, fetchTencent, toTxSymb
 require('./modules/market-overview').mountMarketOverview(app, () => {
   try {
     const snap = readQuoteSnapshot();
-    return { name: 'snapshot', rows: Object.values(snap.rows), ts: snap.ts, dataTs: null,
-      stale: !qbSnapFresh(snap.ts), listed: snap.total };
+    return { name: 'snapshot', rows: Object.values(snap.rows), ts: snap.ts, dataTs: snap.dataTs || null,
+      listed: snap.listed ?? snap.total, complete: snap.complete === true };
   } catch {
     return null;
   }
 }, () => {
   const entry = LIST_SKELETON.get(QB_FS_ALL);
   if (!entry) return null;
-  const dataTs = skeletonDataTime(entry) * 1000;
-  return { name: 'skeleton', rows: entry.rows.values(), dataTs: dataTs || null, ts: entry.ts,
-    stale: skeletonStale(entry), listed: entry.total || null };
+  // 部分历史骨架用采集时刻填 f124，不能把该值直接当作交易所报价时间。
+  return { name: 'skeleton', rows: entry.rows.values(), dataTs: null, ts: entry.ts,
+    listed: entry.total || null };
 }, async () => {
   const result = await qbSelfGet('/api/list?fs=' + encodeURIComponent(QB_FS_ALL) + '&fid=f12&pn=1&pz=100&po=0');
   if (result.code !== 0 || !result.list?.length) return null;
   const ts = Date.now();
-  return { name: 'sample', rows: result.list, ts, dataTs: null, stale: true, listed: result.total || null };
+  const dataTs = (result.pagination?.source === 'eastmoney' && eastmoneyQuoteTime(result.list)) || null;
+  return { name: 'sample', rows: result.list, ts, dataTs,
+    listed: result.pagination?.source === 'eastmoney' ? result.total : null };
 });
 
 const server = http.createServer(app);

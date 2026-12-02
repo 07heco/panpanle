@@ -29,6 +29,12 @@ function marketBreadth(rows) {
   };
 }
 
+const quoteMaxAge = 15 * 60000;
+
+function quoteIsStale(dataTs) {
+  return !dataTs || Date.now() - dataTs > quoteMaxAge;
+}
+
 function mountMarketOverview(app, getSnapshot, getSkeleton, getBasicSample) {
   let pending;
   let lastSample;
@@ -48,15 +54,20 @@ function mountMarketOverview(app, getSnapshot, getSkeleton, getBasicSample) {
   app.get('/api/market/overview', async (_req, res) => {
     const snapshot = getSnapshot();
     const skeleton = getSkeleton();
-    const best = [snapshot, skeleton].filter(Boolean).map(source => ({ ...source, stats: marketBreadth(source.rows) }))
+    const best = [snapshot, skeleton].filter(Boolean).map(source => ({ ...source, stale: quoteIsStale(source.dataTs), stats: marketBreadth(source.rows) }))
       .filter(source => source.stats.total).sort((a, b) => Number(a.stale) - Number(b.stale) || b.stats.total - a.stats.total);
     let source = best[0];
-    if (!source) {
+    if (!source || source.stale) {
       const sample = await readBasicSample();
-      if (sample) source = { ...sample, stats: marketBreadth(sample.rows) };
+      if (sample) {
+        const stats = marketBreadth(sample.rows);
+        const stale = quoteIsStale(sample.dataTs);
+        const newer = !source || (source.dataTs ? sample.dataTs > source.dataTs : !stale);
+        if (stats.total && newer) source = { ...sample, stale, stats };
+      }
     }
     if (source?.stats.total) return res.json({ code: 0, ...source.stats, source: source.name, stale: source.stale,
-      ts: source.ts, dataTs: source.dataTs, listed: source.listed });
+      ts: source.ts, dataTs: source.dataTs, listed: source.listed, complete: source.complete === true });
     return res.json({ code: 1, msg: '行情样本正在准备，请稍后刷新。' });
   });
 }
