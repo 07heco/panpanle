@@ -1175,7 +1175,10 @@ body.view-user #layout, body.view-user #quote-board { display: none; }
 #user-back-btn:hover { color: #ffb84d; border-color: var(--accent); }
 #user-back-btn.hidden { display: none; }
 #user-view .panel-page { background: #141a23; flex: 1; min-height: 0; position: relative; }
-#account-profile { overflow: auto; }
+#account-profile, #community-box, #returns-box { flex: 1; min-height: 0; overflow: auto; }
+#user-session { margin-left: auto; }
+#user-back-btn.hidden + .user-back-hint { display: none; }
+a.ah-quick-item { text-decoration: none; }
 #user-view .panel-page .table-wrap { margin-top: 6px; flex: 1; min-height: 0; }
 
 #ka-modal {

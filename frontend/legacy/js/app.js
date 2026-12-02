@@ -687,7 +687,8 @@ let userPage = 'account';   // 用户模块当前子页（默认：账户总览�
 // 用户模块子页 → 面板 id 映射
 const USER_PANELS = {
   account: 'panel-account', trade: 'panel-trade', orders: 'panel-orders',
-  password: 'panel-password', login: 'panel-login', profile: 'panel-profile'
+  password: 'panel-password', login: 'panel-login', profile: 'panel-profile',
+  community: 'panel-community', returns: 'panel-profit-rank'
 };
 
 // 用户模块子页切换：顶部标签按钮已删除，各子页由账户总览首页下钻进入
@@ -1419,6 +1420,13 @@ onTerminalReady(() => {
   safe('视图初始化', () => setView(location.pathname.split('/')[1] === 'market' ? 'market' : 'quote'));
   safe('深链/预载', () => {
     const q = new URLSearchParams(location.search);
+    const route = location.pathname.split('/')[1];
+    if (route === 'community' || route === 'returns') {
+      setView('user');
+      NavHistory.push();
+      setUserPage(route);
+      return;
+    }
     const qSecid = q.get('secid');
     if (qSecid && /^\d{1,2}\.\d{6}$/.test(qSecid)) {
       enterAnalysis(qSecid, q.get('name') || '');
@@ -1864,7 +1872,24 @@ onTerminalReady(() => {
 
   // 用户模块子页「‹ 返回」按钮：回到账户总览
   document.getElementById('user-back-btn').addEventListener('click', () => {
-    if (typeof NavHistory !== 'undefined') NavHistory.push();
+    if (userPage === 'community') {
+      const params = new URLSearchParams(location.search);
+      const previous = document.referrer ? new URL(document.referrer) : null;
+      const secid = params.get('secid');
+      if (previous?.origin === location.origin && previous.pathname === '/terminal/' && previous.searchParams.has('region')) {
+        location.assign(previous.pathname + previous.search);
+        return;
+      }
+      if (secid && /^\d{1,2}\.\d{6}$/.test(secid)) {
+        location.assign('/terminal/?secid=' + encodeURIComponent(secid));
+        return;
+      }
+      if (params.get('scope') === 'industry' && previous?.origin === location.origin) {
+        history.back();
+        return;
+      }
+    }
+    if (userPage !== 'community' && userPage !== 'returns') NavHistory.push();
     setUserPage('account');
   });
 

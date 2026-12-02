@@ -210,7 +210,8 @@
 <!-- 用户模块主视图：顶栏「用户」标签控制；子标签页：账户信息 / 模拟交易 / 委托信息 / 密码修改 / 用户登录 -->
 <section id="user-view">
   <div id="user-tabs">
-    <button type="button" id="user-back-btn" class="hidden" title="返回账户总览">‹ 返回</button>
+    <button type="button" id="user-back-btn" class="hidden" title="返回上一页">‹ 返回</button>
+    <span class="qb-hint user-back-hint">「‹ 返回」或 ESC 返回上一步</span>
     <span id="user-session" class="qb-hint">未登录</span>
   </div>
 
@@ -249,6 +250,9 @@
         <button type="button" class="ah-quick-item" data-jump="histOrders"><span class="ah-ico i-yellow">历</span><span>历史委托</span></button>
         <button type="button" class="ah-quick-item" data-jump="histTrades"><span class="ah-ico i-yellow">历</span><span>历史成交</span></button>
         <button type="button" class="ah-quick-item" data-jump="analysis"><span class="ah-ico i-blue">📈</span><span>资产分析</span></button>
+        <a class="ah-quick-item" href="/returns/"><span class="ah-ico i-yellow">🏆</span><span>收益排行榜</span></a>
+        <a class="ah-quick-item" href="/community/"><span class="ah-ico i-teal">💬</span><span>社区</span></a>
+        <a class="ah-quick-item" href="/account/?panel=profile"><span class="ah-ico i-blue">👤</span><span>用户资料</span></a>
       </div>
 
       <div class="ah-grid">
@@ -262,7 +266,7 @@
         <button type="button" class="ah-row" data-act="login"><span class="ah-row-ico">🔐</span><span class="ah-row-txt">用户登录 / 切换账户</span><span class="ah-row-arrow">›</span></button>
         <button type="button" class="ah-row" data-act="password"><span class="ah-row-ico">🔑</span><span class="ah-row-txt">修改密码</span><span class="ah-row-arrow">›</span></button>
         <a class="ah-row" href="/account/?panel=profile">个人资料</a>
-        <a class="ah-row" href="/community/">社区</a>
+        <a class="ah-row" href="/returns/">收益排行榜</a>
         <button type="button" class="ah-row" data-act="keepalive"><span class="ah-row-ico">⏱</span><span class="ah-row-txt">保持在线时间</span><span class="ah-row-end" id="ah-ka-val">24 小时 ›</span></button>
         <button type="button" class="ah-row" data-act="reset"><span class="ah-row-ico">♻️</span><span class="ah-row-txt">初始资产重置</span><span class="ah-row-arrow">›</span></button>
         <button id="ah-history-open" type="button" class="ah-row hidden"><span class="ah-row-txt">模拟盘存档历史</span><span class="ah-row-arrow">›</span></button>
@@ -327,6 +331,12 @@
   </div>
 
   <!-- 密码修改 -->
+  <div id="panel-community" class="panel-page hidden">
+    <div id="community-box"></div>
+  </div>
+  <div id="panel-profit-rank" class="panel-page hidden">
+    <div id="returns-box"></div>
+  </div>
   <div id="panel-profile" class="panel-page hidden">
     <div class="login-gate hidden"><div class="gate-box">请先登录后填写用户资料<button type="button" class="gate-go-login">前往登录</button></div></div>
     <div id="account-profile"></div>

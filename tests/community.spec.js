@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto');
-const { test, expect } = require('./fixtures');
+const { test, expect, useFixedMarket } = require('./fixtures');
 const { tradePerformance } = require('../backend/modules/trade-performance');
 
 test('returns respect Beijing Monday, frozen cash and account privacy', async ({ request, page, appUrl }) => {
@@ -20,10 +20,19 @@ test('returns respect Beijing Monday, frozen cash and account privacy', async ({
   expect(others.find(row => row.total === 101000)).not.toHaveProperty('positions');
   expect(others.some(row => row.me)).toBe(false);
   await page.addInitScript(token => localStorage.setItem('tdx_token', token), owner);
-  await page.goto(appUrl + '/returns/');
+  await useFixedMarket(page);
+  await page.goto(appUrl + '/account/');
+  await page.locator('.ah-quick').getByRole('link', { name: /收益排行榜/ }).click();
+  await expect(page).toHaveURL(/\/returns\/$/);
+  await expect(page.getByLabel('第 1 名')).toHaveText('🥇');
   await expect(page.getByRole('cell', { name: '101,000.00' })).toBeVisible();
   await page.getByText('我的持仓明细', { exact: true }).click();
-  await expect(page.getByText(/我的样本/)).toBeVisible();
+  await expect(page.locator('#returns-box').getByText(/我的样本/)).toBeVisible();
+  await page.getByRole('button', { name: '周榜' }).click();
+  await expect(page.getByRole('button', { name: '周榜' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: '总榜' }).click();
+  await page.locator('#user-back-btn').click();
+  await expect(page.locator('#panel-account')).toBeVisible();
 });
 
 test('profiles and scoped community actions use the same account and validate attachments', async ({ request, appUrl, page }) => {
@@ -53,13 +62,26 @@ test('profiles and scoped community actions use the same account and validate at
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(token => localStorage.setItem('tdx_token', token), reader);
-  await page.goto(appUrl + '/community/?secid=1.600000');
+  await useFixedMarket(page);
+  await page.goto(appUrl + '/terminal/?secid=1.600000');
+  await page.getByRole('link', { name: '个股讨论' }).click();
   const article = page.locator('article');
   await expect(article.getByText('<b>纯文本正文</b>', { exact: true })).toBeVisible();
   await expect(article.getByText('样本评论')).toBeVisible();
+  await expect(article.locator('time')).toHaveAttribute('datetime', /T/);
   await expect(article.getByRole('button', { name: '点赞 1' })).toHaveAttribute('aria-pressed', 'true');
   await article.getByRole('button', { name: '点赞 1' }).click();
   await expect(article.getByRole('button', { name: '点赞 0' })).toBeVisible();
-  await page.getByLabel('范围').selectOption('all');
+  await page.getByRole('button', { name: '总社区' }).click();
   await expect(page.getByText('当前范围暂无帖子。')).toBeVisible();
+  await page.getByLabel('正文').fill('新帖子');
+  await page.getByRole('button', { name: '发布' }).click();
+  const publishedPost = page.locator('article').filter({ hasText: '新帖子' });
+  await publishedPost.getByRole('button', { name: '评论 0' }).click();
+  await publishedPost.getByLabel('评论内容').fill('跟帖内容');
+  await publishedPost.getByRole('button', { name: '发送评论' }).click();
+  await expect(publishedPost.getByText('跟帖内容')).toBeVisible();
+  await page.locator('#user-back-btn').click();
+  await expect(page).toHaveURL(/terminal\/\?secid=1.600000/);
+  await expect(page.locator('#chart-stage')).toBeVisible();
 });
