@@ -41,7 +41,7 @@ test('classic order confirmation accepts one order per dialog and keeps account 
     Trade.isTradeTime = () => true;
     Trade.matchAll({ '1.600000': 10 });
   });
-  expect(await page.evaluate(() => Trade.totalAssets())).toBeCloseTo(999994.99);
+  expect(await page.evaluate(() => typeof Trade === 'undefined' ? NaN : Trade.totalAssets())).toBeCloseTo(999994.99);
   expect(await page.evaluate(() => Trade.frozenCash())).toBe(0);
   await page.clock.setSystemTime(new Date('2026-11-30T16:01:00Z'));
   await page.locator('#btn-sell').click();
@@ -50,11 +50,12 @@ test('classic order confirmation accepts one order per dialog and keeps account 
   await page.locator('#modal-confirm').click();
   await page.clock.fastForward(3000);
   await expect(page.locator('#position-table')).toContainText('冻结 100 股');
-  expect(await page.evaluate(() => Trade.totalAssets())).toBeCloseTo(999994.99);
+  expect(await page.evaluate(() => typeof Trade === 'undefined' ? NaN : Trade.totalAssets())).toBeCloseTo(999994.99);
   await expect.poll(async () => (await post('trade/getstate', { token })).state?.pending?.[0]?.side).toBe('S');
 
   await page.goto(appUrl + '/account/');
-  await expect(page.getByText('999,994.99')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => typeof Trade === 'undefined' ? NaN : Trade.totalAssets())).toBeCloseTo(999994.99);
+  await page.locator('#ah-hold').click();
   await expect(page.getByText('冻结 100 股').first()).toBeVisible();
 });
 

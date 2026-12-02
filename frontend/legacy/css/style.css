@@ -1145,7 +1145,27 @@ body.view-user #layout, body.view-user #quote-board { display: none; }
 #user-back-btn:hover { color: #ffb84d; border-color: var(--accent); }
 #user-back-btn.hidden { display: none; }
 #user-view .panel-page { background: #141a23; flex: 1; min-height: 0; position: relative; }
+#account-profile { overflow: auto; }
 #user-view .panel-page .table-wrap { margin-top: 6px; flex: 1; min-height: 0; }
+
+#ka-modal {
+  margin: auto; padding: 24px 20px 16px; width: min(340px, 86vw); border: 0;
+  border-radius: 10px; background: #26282e; color: #d8dee9; text-align: center;
+}
+#ka-modal::backdrop { background: rgb(0 0 0 / 55%); }
+.ka-title { font-size: 17px; font-weight: 600; margin-bottom: 18px; }
+.ka-opt {
+  display: block; width: 100%; padding: 13px 0; border: 0; border-radius: 6px;
+  background: none; color: #c3cad6; font-size: 15px; cursor: pointer;
+}
+.ka-opt + .ka-opt { border-top: 1px solid rgb(255 255 255 / 5%); }
+.ka-opt:hover { background: rgb(255 255 255 / 5%); }
+.ka-opt[aria-pressed="true"] { color: #f23636; font-weight: 600; }
+.ka-desc { color: #79818f; font-size: 12px; line-height: 1.6; margin: 12px 0 16px; text-align: left; }
+#ka-close {
+  width: 100%; padding: 10px 0; border: 0; border-radius: 6px;
+  background: #33363e; color: inherit; font-size: 14px; cursor: pointer;
+}
 
 /* 用户模块：未登录门禁遮罩 */
 .login-gate {

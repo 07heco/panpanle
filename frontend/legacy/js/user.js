@@ -1,8 +1,8 @@
 // 用户模块：服务端账户体系（注册/登录走 /api/user 接口，数据落盘服务端，跨浏览器/设备可登录同一账号）
-// 密码仅以 SHA-256 散列传输；会话 token 存本浏览器 localStorage（7 天有效）
+// 密码以 SHA-256 散列传输。会话按浏览器的保持在线设置保存。
 // 账户资产数据仍取自本机 Trade 模拟盘；委托记录由 Trade.buy/sell 同步写入 state.orders
 const UserMod = {
-  KEY_TOKEN: 'tdx_token',
+  keepAliveTimer: null,
   INIT_CAPITAL: 1000000,     // 模拟盘初始资金
   orderPage: 'todayOrders',  // 委托信息当前子页
   currentUser: '',           // 登录后由服务端会话校验得出
@@ -33,7 +33,8 @@ const UserMod = {
     if (p && p.length < 6) return '密码至少 6 位';
     const j = await this.call('register', { user: u, hash: h });
     if (j.code !== 0) return j.msg || '注册失败';
-    try { localStorage.setItem(this.KEY_TOKEN, j.token); } catch (e) {}
+    PanpanleSession.store(j.token);
+    this.scheduleExpiry();
     this.currentUser = j.user;
     return null;
   },
@@ -41,14 +42,16 @@ const UserMod = {
     const h = await this.hash(p || '');
     const j = await this.call('login', { user: u, hash: h });
     if (j.code !== 0) return j.msg || '登录失败';
-    try { localStorage.setItem(this.KEY_TOKEN, j.token); } catch (e) {}
+    PanpanleSession.store(j.token);
+    this.scheduleExpiry();
     this.currentUser = j.user;
     return null;
   },
   logout() {
     const token = this.token();
     if (token) this.call('logout', { token });   // 服务端销毁会话（异步不等待）
-    try { localStorage.removeItem(this.KEY_TOKEN); } catch (e) {}
+    PanpanleSession.clear(token);
+    clearTimeout(this.keepAliveTimer);
     this.currentUser = '';
   },
   // 启动时用 token 自动登录：任何浏览器/设备只要登录过一次，7 天内重开无需再输密码
@@ -58,9 +61,34 @@ const UserMod = {
     const j = await this.call('session', { token });
     if (token !== this.token() || j.msg?.startsWith('服务未响应')) return;
     if (j.code === 0) this.currentUser = j.user;
-    else { try { localStorage.removeItem(this.KEY_TOKEN); } catch (e) {} this.currentUser = ''; }
+    else { PanpanleSession.clear(token); this.currentUser = ''; }
+    this.scheduleExpiry();
   },
-  token() { try { return localStorage.getItem(this.KEY_TOKEN) || ''; } catch (e) { return ''; } },
+  token() { return PanpanleSession.token(); },
+  scheduleExpiry() {
+    clearTimeout(this.keepAliveTimer);
+    const token = localStorage.getItem(PanpanleSession.key);
+    const deadline = Number(localStorage.getItem(PanpanleSession.expiry));
+    if (!token || !deadline || sessionStorage.getItem(PanpanleSession.key)) return;
+    this.keepAliveTimer = setTimeout(() => {
+      if (token !== localStorage.getItem(PanpanleSession.key) ||
+          deadline !== Number(localStorage.getItem(PanpanleSession.expiry))) return;
+      PanpanleSession.clear(token);
+      void this.call('logout', { token });
+      this.currentUser = '';
+      this.afterAuthChange();
+      if (App.view === 'user') setUserPage('login');
+      this.toast('登录已过期（保持在线时间到），请重新登录');
+    }, Math.max(0, deadline - Date.now()));
+  },
+  renderKeepAlive() {
+    const mode = PanpanleSession.mode();
+    const label = { '24h': '24 小时', '3h': '3 小时', off: '不保持在线' }[mode] || '24 小时';
+    document.getElementById('ah-ka-val').textContent = label + ' ›';
+    document.querySelectorAll('#ka-modal .ka-opt').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.v === mode));
+    });
+  },
   async changePwd(oldP, newP) {
     if (!this.isLogin()) return '未登录';
     if (!newP || newP.length < 6) return '新密码至少 6 位';
@@ -180,9 +208,25 @@ const UserMod = {
     this.syncSession();
     this.syncGates();
     // 启动时用服务端会话 token 自动登录（跨浏览器/设备共享账号）
+    this.scheduleExpiry();
     this.validateSession().then(() => this.afterAuthChange());
+    this.renderKeepAlive();
+    const keepAlive = $('ka-modal');
+    $('panel-account').querySelector('[data-act="keepalive"]').addEventListener('click', () => keepAlive.showModal());
+    keepAlive.querySelectorAll('.ka-opt').forEach(button => {
+      button.addEventListener('click', () => {
+        const token = this.token();
+        localStorage.setItem(PanpanleSession.preference, button.dataset.v);
+        if (token) PanpanleSession.store(token, button.dataset.v);
+        this.scheduleExpiry();
+        this.renderKeepAlive();
+        keepAlive.close();
+      });
+    });
     window.addEventListener('storage', event => {
-      if (event.key !== this.KEY_TOKEN && event.key !== null) return;
+      this.renderKeepAlive();
+      this.scheduleExpiry();
+      if (event.key !== PanpanleSession.key && event.key !== null) return;
       this.currentUser = '';
       this.afterAuthChange();
       this.validateSession().then(() => this.afterAuthChange());
@@ -200,6 +244,7 @@ const UserMod = {
     }
     this.refreshAccount();
     this.renderOrders();
+    document.dispatchEvent(new Event('panpanle:account-changed'));
   },
 
   // 顶栏右侧登录态
@@ -216,7 +261,7 @@ const UserMod = {
   syncGates() {
     const login = this.isLogin();
     document.getElementById('ah-history-open').classList.toggle('hidden', !login);
-    ['panel-account', 'panel-orders', 'panel-password'].forEach(id => {
+    ['panel-account', 'panel-orders', 'panel-password', 'panel-profile'].forEach(id => {
       const gate = document.querySelector('#' + id + ' .login-gate');
       if (gate) gate.classList.toggle('hidden', login);
     });
@@ -299,6 +344,7 @@ const UserMod = {
     document.querySelectorAll('.ah-grid-item[data-act], .ah-row[data-act]').forEach(b => b.addEventListener('click', () => {
       const act = b.dataset.act;
       if (act === 'todo') { this.toast('该功能暂未开放，敬请期待'); return; }
+      if (act === 'keepalive') return;
       if (act === 'analysis') { void AssetAnalysis.open(); return; }
       if (act === 'reset') { this.toggleResetBox(); return; }   // 初始资产重置：页内确认面板
       if (typeof setUserPage === 'function') setUserPage(act);

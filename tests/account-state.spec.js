@@ -118,15 +118,15 @@ test('trade reset and recovery wait for the server and refresh from the saved re
   await page.route('**/api/trade/state', route => route.fulfill({ json: { code: 1, msg: '模拟保存失败' } }), { times: 1 });
   await confirm.click();
   await expect(page.getByText('模拟保存失败', { exact: true })).toBeVisible();
-  expect(await page.evaluate(() => Trade.state.cash)).toBe(175000);
+  expect(await page.evaluate(() => typeof Trade === 'undefined' ? null : Trade.state.cash)).toBe(175000);
   await confirm.click();
   await expect(confirm).toBeHidden();
-  expect(await page.evaluate(() => Trade.state.cash)).toBe(1000000);
+  expect(await page.evaluate(() => typeof Trade === 'undefined' ? null : Trade.state.cash)).toBe(1000000);
   await page.reload();
   await page.waitForFunction(() => Trade.sync.session?.ready);
   await page.getByRole('button', { name: '模拟盘存档历史' }).click();
   await page.getByRole('button', { name: '恢复所选存档' }).click();
-  await expect.poll(() => page.evaluate(() => Trade.state.cash)).toBe(175000);
+  await expect.poll(() => page.evaluate(() => typeof Trade === 'undefined' ? null : Trade.state.cash)).toBe(175000);
   expect(await post('trade/getstate', { token, versioned: true })).toMatchObject({ revision: 3, state: { cash: 175000 } });
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
@@ -134,7 +134,7 @@ test('trade reset and recovery wait for the server and refresh from the saved re
     const account = await phone.newPage();
     await useFixedMarket(account);
     await account.goto(appUrl + '/account/');
-    await expect(account.getByText('175,000.00').first()).toBeVisible();
+    await expect.poll(() => account.evaluate(() => typeof Trade === 'undefined' ? null : Trade.state.cash)).toBe(175000);
   } finally {
     await phone.close();
   }
@@ -164,7 +164,7 @@ test('failed and delayed account reads cannot initialize or replace a different 
   const oldRead = page.evaluate(() => Trade.sync.refresh());
   await expect.poll(() => Boolean(reply)).toBe(true);
   await otherTab.evaluate(token => localStorage.setItem('tdx_token', token), second);
-  await expect.poll(() => page.evaluate(() => Trade.state.cash)).toBe(580000);
+  await expect.poll(() => page.evaluate(() => typeof Trade === 'undefined' ? null : Trade.state.cash)).toBe(580000);
   await reply();
   await oldRead;
   expect(await page.evaluate(() => [UserMod.current(), Trade.state.cash, Trade.canEdit()])).toEqual(['换号后', 580000, true]);
@@ -211,8 +211,11 @@ test('desktop trades and watchlist are visible in a separate mobile session', as
     await phone.addInitScript(token => localStorage.setItem('tdx_token', token), mobile);
     const screen = await phone.newPage();
     await screen.goto(appUrl + '/account/');
-    await expect(screen.getByRole('heading', { name: '账户总览' })).toBeVisible();
+    await expect(screen.locator('#panel-account')).toBeVisible();
+    await screen.locator('#ah-hold').click();
     await expect(screen.getByRole('cell', { name: '样本股票' }).first()).toBeVisible();
+    await screen.locator('#user-back-btn').click();
+    await screen.locator('[data-jump="todayOrders"]').click();
     await expect(screen.getByText('已撤单', { exact: true })).toBeVisible();
     await useFixedMarket(screen);
     await screen.goto(appUrl + '/terminal/?secid=1.600000');

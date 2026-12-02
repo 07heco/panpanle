@@ -2,7 +2,7 @@ import { createApp } from 'vue';
 
 const screens = {
   terminal: () => import('./Terminal.vue'),
-  account: () => import('./Account.vue'),
+  account: () => import('./Terminal.vue'),
   history: () => import('./Terminal.vue'),
   market: () => import('./Terminal.vue'),
   community: () => import('./Community.vue'),
@@ -11,7 +11,7 @@ const screens = {
 };
 const page = (new URLSearchParams(location.search).get('page') || location.pathname.split('/')[1]) as keyof typeof screens;
 const load = Object.hasOwn(screens, page) ? screens[page] : screens['data-center'];
-const classicLayout = ['terminal', 'market', 'history', 'data-center'].includes(page);
+const classicLayout = ['terminal', 'market', 'history', 'data-center', 'account'].includes(page);
 if (classicLayout) {
   document.documentElement.classList.remove('dark');
   document.querySelector('meta[name="viewport"]')?.setAttribute('content', 'width=980');

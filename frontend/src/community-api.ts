@@ -1,10 +1,11 @@
+import { sessionToken } from './browser-session';
 import { postJson } from './api';
 
 export async function accountRequest<T extends object>(route: string, fields: object = {}) {
-  const token = localStorage.getItem('tdx_token');
+  const token = sessionToken();
   if (!token) throw new Error('请先登录');
   const result = await postJson<T & { code: number; msg?: string }>('/api/user/' + route, { ...fields, token });
-  if (token !== localStorage.getItem('tdx_token')) throw new Error('登录账号已切换');
+  if (token !== sessionToken()) throw new Error('登录账号已切换');
   if (result.code !== 0) throw new Error(result.msg || '操作失败，请重试');
   return result;
 }

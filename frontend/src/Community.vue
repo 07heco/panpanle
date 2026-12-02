@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { sessionToken } from './browser-session';
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
 import WorkspaceHeader from './WorkspaceHeader.vue';
 import { apiJson, errorMessage } from './api';
@@ -8,7 +9,7 @@ type Comment = { id: string; nickname: string; text: string };
 type Post = Comment & { avatar: string; images: string[]; likes: number; liked: boolean; comments: Comment[] };
 type Board = { code: string; name: string };
 const params = new URLSearchParams(location.search);
-const token = shallowRef(localStorage.getItem('tdx_token'));
+const token = shallowRef(sessionToken());
 const requestedScope = params.get('scope');
 const scope = shallowRef(params.has('secid') ? 'stock' : requestedScope === 'region' || requestedScope === 'industry' ? requestedScope : 'all');
 const board = shallowRef(params.get('secid') || params.get('key') || '');
@@ -78,10 +79,10 @@ function publish() {
   return act(async () => {
     const images = [];
     for (const file of files.value) {
-      if (owner !== localStorage.getItem('tdx_token')) throw new Error('登录账号已切换');
+      if (owner !== sessionToken()) throw new Error('登录账号已切换');
       images.push(await uploadCommunityImage(file));
     }
-    if (owner !== localStorage.getItem('tdx_token')) throw new Error('登录账号已切换');
+    if (owner !== sessionToken()) throw new Error('登录账号已切换');
     await accountRequest('community/post', { ...current, text: text.value, images });
     text.value = '';
     files.value = [];
@@ -102,7 +103,7 @@ function like(post: Post) {
 
 function accountChanged(event: StorageEvent) {
   if (event.key !== null && event.key !== 'tdx_token') return;
-  token.value = localStorage.getItem('tdx_token');
+  token.value = sessionToken();
   text.value = commentText.value = commentTo.value = '';
   files.value = [];
   message.value = '';

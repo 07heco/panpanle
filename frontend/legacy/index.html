@@ -261,9 +261,9 @@
       <div class="ah-list">
         <button type="button" class="ah-row" data-act="login"><span class="ah-row-ico">🔐</span><span class="ah-row-txt">用户登录 / 切换账户</span><span class="ah-row-arrow">›</span></button>
         <button type="button" class="ah-row" data-act="password"><span class="ah-row-ico">🔑</span><span class="ah-row-txt">修改密码</span><span class="ah-row-arrow">›</span></button>
-        <a class="ah-row" href="/account/">个人资料</a>
+        <a class="ah-row" href="/account/?panel=profile">个人资料</a>
         <a class="ah-row" href="/community/">社区</a>
-        <div class="ah-row static"><span class="ah-row-ico">⏱</span><span class="ah-row-txt">保持在线时间</span><span class="ah-row-end">24 小时 ›</span></div>
+        <button type="button" class="ah-row" data-act="keepalive"><span class="ah-row-ico">⏱</span><span class="ah-row-txt">保持在线时间</span><span class="ah-row-end" id="ah-ka-val">24 小时 ›</span></button>
         <button type="button" class="ah-row" data-act="reset"><span class="ah-row-ico">♻️</span><span class="ah-row-txt">初始资产重置</span><span class="ah-row-arrow">›</span></button>
         <button id="ah-history-open" type="button" class="ah-row hidden"><span class="ah-row-txt">模拟盘存档历史</span><span class="ah-row-arrow">›</span></button>
       </div>
@@ -327,6 +327,10 @@
   </div>
 
   <!-- 密码修改 -->
+  <div id="panel-profile" class="panel-page hidden">
+    <div class="login-gate hidden"><div class="gate-box">请先登录后填写用户资料<button type="button" class="gate-go-login">前往登录</button></div></div>
+    <div id="account-profile"></div>
+  </div>
   <div id="panel-password" class="panel-page hidden">
     <div class="login-gate hidden"><div class="gate-box">请先在「用户登录」页登录后修改密码<button type="button" class="gate-go-login">前往登录</button></div></div>
     <div class="pwd-form">
@@ -349,7 +353,7 @@
       <div class="txl-form" id="login-form-box">
         <div class="txl-row">
           <span class="txl-ico">👤</span>
-          <input id="login-user" type="text" name="username" autocomplete="username" maxlength="20" placeholder="资金账号（2~20 位字符）">
+          <input id="login-user" aria-label="账号" type="text" name="username" autocomplete="username" maxlength="20" placeholder="资金账号（2~20 位字符）">
         </div>
         <div class="txl-row">
           <span class="txl-ico">🔒</span>
@@ -363,7 +367,7 @@
         <button id="login-submit" type="button" class="txl-login-btn">登 录</button>
         <button id="register-submit" type="button" class="txl-reg-btn">免费注册新账号</button>
         <div class="txl-msg" id="login-msg"></div>
-        <div class="txl-note">注册 / 登录数据保存在服务端（tdx-app/data/），任意浏览器登录同一账号即可共用；密码经双重 SHA-256 散列存储，明文不留存；登录会话 7 天有效。</div>
+        <div class="txl-note">注册 / 登录数据保存在服务端（tdx-app/data/），任意浏览器登录同一账号即可共用；密码经双重 SHA-256 散列存储，明文不留存；可在账户设置中选择保持在线时间。</div>
       </div>
     </div>
   </div>
@@ -421,6 +425,15 @@
     </div>
   </div>
 </div>
+
+<dialog id="ka-modal" aria-labelledby="ka-title">
+  <div class="ka-title" id="ka-title">保持在线时间</div>
+  <button type="button" class="ka-opt" data-v="24h">24小时</button>
+  <button type="button" class="ka-opt" data-v="3h">3小时</button>
+  <button type="button" class="ka-opt" data-v="off">不保持在线</button>
+  <p class="ka-desc">退回后台被缓存或程序被关闭，重新回到软件，为您自动登录交易。</p>
+  <form method="dialog"><button type="submit" id="ka-close">取消</button></form>
+</dialog>
 
 <!-- 行情报价右键菜单（通达信式） -->
 <div id="qb-menu" class="hidden">
@@ -720,6 +733,7 @@
 <script src="js/api.js?v=20261202a"></script>
 <script src="js/chart.js?v=20261128a"></script>
 <script src="js/panels.js?v=20261110i"></script>
+<script src="js/browser-session.js"></script>
 <script src="js/account-sync.js"></script>
 <script src="js/trade.js?v=20261202a"></script>
 <script src="js/asset-analysis.js"></script>

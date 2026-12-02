@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { sessionToken } from './browser-session';
 import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue';
 import WorkspaceHeader from './WorkspaceHeader.vue';
 import { errorMessage } from './api';
@@ -11,7 +12,7 @@ const metric = shallowRef<'day' | 'week' | 'all'>('all');
 const entries = shallowRef<Entry[]>([]);
 const loading = shallowRef(false);
 const message = shallowRef('');
-const token = shallowRef(localStorage.getItem('tdx_token'));
+const token = shallowRef(sessionToken());
 const ranked = computed(() => [...entries.value].filter(row => row[metric.value] != null)
   .sort((a, b) => b[metric.value]! - a[metric.value]!));
 const ownPositions = computed(() => entries.value.find(entry => entry.me)?.positions);
@@ -20,7 +21,7 @@ let generation = 0;
 
 async function refresh() {
   const request = ++generation;
-  token.value = localStorage.getItem('tdx_token');
+  token.value = sessionToken();
   entries.value = [];
   message.value = '';
   loading.value = !!token.value;

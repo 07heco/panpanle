@@ -1,24 +1,68 @@
 const { test, expect, useFixedMarket, candles } = require('./fixtures');
 
-test('Vue account registers, restores a legacy snapshot and keeps the same session on the classic page', async ({ page, request, appUrl }) => {
+test('account registers, restores an existing snapshot and shares the classic session', async ({ page, request, appUrl }) => {
+  await useFixedMarket(page);
   await page.goto(appUrl + '/account/');
   await page.getByRole('textbox', { name: '账号', exact: true }).fill('vue_account');
   await page.locator('input[autocomplete="current-password"]').fill('temp-only-pass');
-  await page.getByRole('button', { name: '注册', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '账户总览' })).toBeVisible();
+  await page.getByRole('button', { name: '免费注册新账号', exact: true }).click();
+  await expect(page.locator('#panel-account')).toBeVisible();
   const token = await page.evaluate(() => localStorage.getItem('tdx_token'));
   const result = await request.post(appUrl + '/api/trade/state', { data: {
     token, state: { cash: 10025, positions: { '1.600000': { name: '示例股', shares: 100, mktValue: 1800 } }, orders: [], trades: [], equity: [] },
   } });
   expect(await result.json()).toEqual({ code: 0 });
-  await page.getByRole('button', { name: '刷新' }).click();
-  await expect(page.getByText('10,025.00')).toBeVisible();
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => typeof Trade === 'undefined' ? null : Trade.state.cash)).toBe(10025);
+  await page.locator('#ah-hold').click();
   await expect(page.getByRole('cell', { name: '示例股' })).toBeVisible();
-
-  await useFixedMarket(page);
-  await page.getByRole('link', { name: '经典账户页' }).click();
+  await page.goto(appUrl + '/?view=user');
   await expect(page.locator('#user-session')).toContainText('vue_account');
-  await expect.poll(() => page.evaluate(() => Trade.state.cash)).toBe(10025);
+  await expect.poll(() => page.evaluate(() => typeof Trade === 'undefined' ? null : Trade.state.cash)).toBe(10025);
+});
+
+test('account retention modes share the session across pages and expire on schedule', async ({ page, context, appUrl }) => {
+  await useFixedMarket(page);
+  await page.clock.install();
+  await page.goto(appUrl + '/account/');
+  await page.locator('#login-user').fill('retention_user');
+  await page.locator('#login-pwd').fill('temp-only-password');
+  await page.locator('#register-submit').click();
+  await expect(page.locator('#user-session')).toContainText('retention_user');
+
+  const choose = async mode => {
+    await page.locator('[data-act="keepalive"]').click();
+    await page.locator('#ka-modal [data-v="' + mode + '"]').click();
+    await expect(page.locator('#ka-modal')).toBeHidden();
+  };
+  const duration = () => page.evaluate(() => Number(localStorage.getItem('tdx_session_exp')) - Date.now());
+  const pref = () => page.evaluate(() => localStorage.getItem('tdx_keepalive'));
+  await choose('24h');
+  expect(await duration()).toBeGreaterThan(24 * 3600000 - 10000);
+  await choose('off');
+  expect(await pref()).toBe('off');
+  expect(await page.evaluate(() => [Boolean(sessionStorage.getItem('tdx_token')), localStorage.getItem('tdx_token')])).toEqual([true, null]);
+  await page.reload();
+  await expect(page.locator('#user-session')).toContainText('retention_user');
+  const other = await context.newPage();
+  try {
+    await useFixedMarket(other);
+    await other.goto(appUrl + '/account/');
+    await expect(other.locator('#panel-login')).toBeVisible();
+  } finally {
+    await other.close();
+  }
+
+  await page.getByRole('link', { name: '个人资料' }).click();
+  await page.getByLabel('昵称').fill('留存测试');
+  await page.getByRole('button', { name: '保存资料' }).click();
+  await expect(page.getByText('个人资料已保存')).toBeVisible();
+  await page.locator('#user-back-btn').click();
+  await choose('3h');
+  expect(await duration()).toBeGreaterThan(3 * 3600000 - 10000);
+  await page.clock.fastForward(3 * 3600000 + 1000);
+  await expect(page.locator('#panel-login')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('tdx_token'))).toBeNull();
 });
 
 test('combined history handles an offline service and supports day and stock queries after a retry', async ({ page, appUrl }) => {

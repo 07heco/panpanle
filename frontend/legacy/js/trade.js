@@ -17,7 +17,7 @@ const Trade = {
   load() {
     let guest = null;
     try {
-      if (!localStorage.getItem('tdx_token')) guest = JSON.parse(localStorage.getItem(this.KEY));
+      if (!PanpanleSession.token()) guest = JSON.parse(localStorage.getItem(this.KEY));
     } catch {}
     this.state = this.freshState(guest);
     this.newDay();

@@ -687,7 +687,7 @@ let userPage = 'account';   // 用户模块当前子页（默认：账户总览�
 // 用户模块子页 → 面板 id 映射
 const USER_PANELS = {
   account: 'panel-account', trade: 'panel-trade', orders: 'panel-orders',
-  password: 'panel-password', login: 'panel-login'
+  password: 'panel-password', login: 'panel-login', profile: 'panel-profile'
 };
 
 // 用户模块子页切换：顶部标签按钮已删除，各子页由账户总览首页下钻进入
@@ -1427,10 +1427,11 @@ onTerminalReady(() => {
       App.selectSymbol('1.000001', '上证指数');
       if (q.get('view') === 'offline') setView('offline');
       if (q.get('view') === 'hist' || ['history', 'data-center'].includes(location.pathname.split('/')[1])) setView('hist');
-      if (q.get('view') === 'user') {
+      if (q.get('view') === 'user' || location.pathname.split('/')[1] === 'account') {
         setView('user');
         const panel = q.get('panel');
         if (Object.hasOwn(USER_PANELS, panel)) setUserPage(panel);
+        else if (location.pathname.split('/')[1] === 'account' && !UserMod.token()) setUserPage('login');
       }
     }
   });
