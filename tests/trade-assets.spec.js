@@ -69,6 +69,7 @@ test('classic order confirmation accepts one order per dialog and keeps account 
   await page.goto(appUrl + '/account/');
   await page.waitForFunction(() => typeof Trade !== 'undefined' && Trade.sync.session?.ready);
   expect(await page.evaluate(() => Trade.totalAssets())).toBeCloseTo(999994.99);
+  await expect(page.locator('#ah-assets > .ah-asset')).toHaveCount(6);
   await page.locator('#ah-hold').click();
   await expect(page.getByText('冻结 100 股').first()).toBeVisible();
 });

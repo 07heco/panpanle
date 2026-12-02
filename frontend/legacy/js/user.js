@@ -291,7 +291,11 @@ const UserMod = {
     };
     setVal('ah-total', fmtAmount(total));
     setVal('ah-cash', fmtAmount(cash));
-    if ($('ah-frozen')) setVal('ah-frozen', fmtAmount(Trade.frozenCash()));
+    const frozen = Trade.frozenCash();
+    const frozenLabel = this.hideAmounts ? '****' : fmtAmount(frozen);
+    $('ah-frozen').textContent = frozen ? '含委托冻结 ' + frozenLabel : '';
+    $('ah-cash-note').textContent = frozen ? '委托冻结 ' + frozenLabel : '';
+    $('ah-daypnl-note').textContent = frozen ? '买入委托未成交，不计盈亏' : '';
     setVal('ah-mv', fmtAmount(mv));
     setVal('ah-daypnl', fmtAmount(dayPnl) + (prev != null ? '' : '（无上日快照）'), cls(dayPnl));
     setVal('ah-totalpnl', fmtAmount(totalPnl), cls(totalPnl));

@@ -37,6 +37,7 @@ function shade(value?: number | null) {
           {{ shape.region.pct > 0 ? '+' : '' }}{{ shape.region.pct.toFixed(2) }}%
         </text>
       </g>
+      <rect :x="map.w - 110" :y="map.h - 165" width="100" height="155" fill="#111720" stroke="#293546" aria-hidden="true" />
       <svg :x="map.w - 110" :y="map.h - 165" width="100" height="155" :viewBox="`0 0 ${map.jd.w} ${map.jd.h}`" aria-hidden="true">
         <path v-for="line in map.jd.d" :key="line" :d="line" fill="none" stroke="#8c9ab0" stroke-width="1.5" />
       </svg>
@@ -57,7 +58,7 @@ function shade(value?: number | null) {
 
 <style scoped>
 .map { display: flex; align-items: flex-start; gap: 12px; margin: 0; min-width: 0; }
-.map > svg { display: block; flex: 1; min-width: 0; height: auto; max-height: 68vh; }
+.map > svg { display: block; flex: 1; min-width: 0; height: auto; max-height: 64.6vh; }
 .province-label { pointer-events: none; font-size: 10px; font-weight: bold; fill: #fff; text-anchor: middle; }
 .province-percent { font: bold 9px Consolas, monospace; }
 .map-scale { height: 9px; border-radius: 2px; background: linear-gradient(to right, #22c55e, #444c59, #ef4444); }
@@ -67,5 +68,8 @@ function shade(value?: number | null) {
 .map path:is(:focus, :hover, [aria-pressed="true"]) { stroke: #d4e3ff; stroke-width: 3px; outline: none; }
 .map figcaption { display: grid; gap: 6px; width: 152px; margin-top: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); }
 .map button { min-height: 36px; color: var(--accent); border: 1px solid var(--border); background: var(--surface); border-radius: 4px; cursor: pointer; }
-.map a { font-size: 12px; }
+.map a { color: #93c5fd; font-size: 11px; }
+@media (max-width: 1180px) {
+  .map > svg { max-height: min(64.6vh, calc((100vw - 224px) * .8)); }
+}
 </style>

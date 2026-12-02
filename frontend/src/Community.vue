@@ -14,9 +14,13 @@ const scopes = [
   { key: 'stock', label: '个股社区' }, { key: 'industry', label: '行业社区' },
   { key: 'region', label: '地区社区' }, { key: 'all', label: '总社区' },
 ] as const;
-const postTime = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-});
+const postDay = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit' });
+const postClock = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+function displayPostTime(timestamp: number) {
+  const day = postDay.format(timestamp);
+  const label = day === postDay.format() ? '今天' : day;
+  return label + ' ' + postClock.format(timestamp);
+}
 const scope = shallowRef(params.has('secid') ? 'stock' : requestedScope === 'region' || requestedScope === 'industry' ? requestedScope : 'all');
 const board = shallowRef(params.get('secid') || params.get('key') || '');
 const boards = shallowRef<Board[]>([]);
@@ -180,7 +184,7 @@ onBeforeUnmount(() => {
             <img v-if="post.avatar" :src="post.avatar" alt="" width="20" height="20">
             <span v-else class="avatar" aria-hidden="true">{{ post.nickname.slice(0, 1) }}</span>
             <strong>{{ post.nickname }}</strong>
-            <time v-if="post.time" :datetime="new Date(post.time).toISOString()">{{ postTime.format(post.time) }}</time>
+            <time v-if="post.time" :datetime="new Date(post.time).toISOString()">{{ displayPostTime(post.time) }}</time>
           </header>
           <p class="post-text">{{ post.text }}</p>
           <img v-for="image in post.images" :key="image" :src="image" alt="帖子图片" class="post-image" loading="lazy">

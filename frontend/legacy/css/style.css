@@ -1258,6 +1258,7 @@ a.ah-quick-item { text-decoration: none; }
 .ah-asset .ah-val.up { color: var(--up); }
 .ah-asset .ah-val.down { color: var(--down); }
 .ah-assets.blurred .ah-val { filter: blur(7px); }
+.ah-note { min-height: 1.5em; color: var(--yellow); font-size: 11px; }
 
 .ah-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .ah-btn {
