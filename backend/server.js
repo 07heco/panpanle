@@ -1390,6 +1390,7 @@ const QB_SNAP_FILE = path.join(CACHE_DIR, '.qb-snapshot.json');
 let qbSnapParsed = null;         // { mtime, data }——按文件 mtime 缓存解析结果，避免每次请求重读 20MB
 let qbSnapBuilding = false;
 const QB_FS_ALL = 'm:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048';
+const QB_PAGE_SIZE = 100;
 
 function qbSelfGet(p) {
   const { address, port, family } = server.address();
@@ -1408,20 +1409,44 @@ function qbSnapFresh(ts) {
   else if (now < anchor) anchor.setDate(anchor.getDate() - 1); // 工作日 09:15 前 → 昨日 09:15
   return ts >= anchor.getTime();
 }
+
+function writeQuoteSnapshot(snapshot) {
+  const tmp = QB_SNAP_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(snapshot));
+  fs.renameSync(tmp, QB_SNAP_FILE);
+  qbSnapParsed = null;
+}
+
 async function buildQbSnapshot(reason) {
   if (qbSnapBuilding) return;
   qbSnapBuilding = true;
   const t0 = Date.now();
   try {
     // ① 全量名单：走自身 /api/list（东财被封时自动落骨架，秒回）
-    const secids = [];
-    for (let pn = 1; pn <= 40; pn++) {
-      const j = await qbSelfGet('/api/list?fs=' + encodeURIComponent(QB_FS_ALL) + '&fid=f12&pn=' + pn + '&pz=300&po=0');
-      if (j.code !== 0 || !j.list || !j.list.length) break;
-      j.list.forEach(s => secids.push((s.f13 === 1 ? '1.' : '0.') + s.f12));
-      if (j.list.length < 300) break;
+    const basicRows = new Map();
+    let source;
+    let listed;
+    let complete = false;
+    for (let page = 1; page <= 100; page++) {
+      const j = await qbSelfGet('/api/list?fs=' + encodeURIComponent(QB_FS_ALL)
+        + '&fid=f12&po=0&pz=' + QB_PAGE_SIZE + '&pn=' + page);
+      if (j.code !== 0 || !j.pagination || (source && (source !== j.pagination.source || listed !== j.total))) break;
+      source = j.pagination.source;
+      listed = j.total;
+      for (const stock of j.list) {
+        const secid = (stock.f13 === 1 ? '1.' : '0.') + stock.f12;
+        basicRows.set(secid, { code: stock.f12, name: stock.f14, price: stock.f2, pct: stock.f3 });
+      }
+      if (j.pagination.nextPage == null) {
+        complete = j.pagination.complete;
+        break;
+      }
     }
-    if (secids.length < 500) throw new Error('名单过短 ' + secids.length);
+    if (!complete || !basicRows.size) throw new Error('名单覆盖未确认，已读取 ' + basicRows.size + ' 只');
+    const secids = [...basicRows.keys()];
+    const snapshot = { ts: Date.now(), total: secids.length, listed, source, complete, secids,
+      rows: Object.fromEntries(basicRows) };
+    writeQuoteSnapshot(snapshot);
     // ② 分批全字段行情（50 只/批，3 路并发；wlx 层有当日分笔/财务/emweb 缓存，二次构建更快）
     // 注意：空 map 也判失败——上游限流时 watchlist-ex 可能返回 code 0 但 map 为空，必须重试而不是静默产空快照
     const chunks = [];
@@ -1440,26 +1465,14 @@ async function buildQbSnapshot(reason) {
       await new Promise(r => setTimeout(r, 300));               // 批间小间歇，减轻上游压力
       if ((ci + 1) % 20 === 0) console.log(`[qb-snapshot] 进度 ${ci + 1}/${chunks.length} 批，已取 ${Object.keys(rows).length} 行`);
     });
-    // ③ 死股过滤 + 落盘；有效行过少视为构建失败，保留旧快照
-    // 注意：watchlist-ex 返回的是命名字段行（code/name/price），不是原始 f2/f12/f14
-    const alive = {}; const sec2 = [];
+    // 扩展字段缺失时保留基础行情，名单覆盖由分页结果确认。
+    const alive = {};
     for (const id of secids) {
-      const r = rows[id];
-      const code = r ? String(r.code || '') : '';
-      const name = r ? String(r.name || '') : '';
-      const p = r ? Number(r.price) : NaN;
-      if (!r || !code || !isFinite(p) || p <= 0
-        || /退/.test(name) || /^PT/i.test(name)
-        || DEAD_STOCKS.has(code)) continue;
-      alive[id] = r; sec2.push(id);
+      const fields = Object.entries(rows[id] || {}).filter(([, value]) => value != null && value !== '-');
+      alive[id] = { ...basicRows.get(id), ...Object.fromEntries(fields) };
     }
-    if (sec2.length < 3000) throw new Error(`有效行过少 ${sec2.length}/${secids.length}（失败批 ${failBatches}）`);
-    const out = JSON.stringify({ ts: Date.now(), total: sec2.length, secids: sec2, rows: alive });
-    const tmp = QB_SNAP_FILE + '.tmp';
-    try { fs.writeFileSync(tmp, out); fs.renameSync(tmp, QB_SNAP_FILE); }
-    catch (e) { fs.writeFileSync(QB_SNAP_FILE, out); }   // Windows rename 偶发占用：直接写兜底
-    qbSnapParsed = null;
-    console.log(`[qb-snapshot] 整页快照预热完成 ${sec2.length} 只 / ${Math.round(out.length / 1048576)}MB / ${Math.round((Date.now() - t0) / 1000)}s（失败批 ${failBatches}）${reason ? ' - ' + reason : ''}`);
+    if (Object.keys(rows).length) writeQuoteSnapshot({ ...snapshot, rows: alive });
+    console.log(`[qb-snapshot] 整页快照预热完成 ${secids.length}/${listed} 只 / ${Math.round((Date.now() - t0) / 1000)}s（失败批 ${failBatches}）${reason ? ' - ' + reason : ''}`);
   } catch (e) {
     console.log('[qb-snapshot] 预热失败:', e.message, reason ? '(' + reason + ')' : '');
   } finally { qbSnapBuilding = false; }
@@ -1478,7 +1491,8 @@ app.get('/api/qb-snapshot', (req, res) => {
   }
   try {
     const d = readQuoteSnapshot();
-    return res.json({ code: 0, ts: d.ts, fresh: qbSnapFresh(d.ts), total: d.total, secids: d.secids, rows: d.rows });
+    return res.json({ code: 0, ts: d.ts, fresh: qbSnapFresh(d.ts), total: d.total, secids: d.secids, rows: d.rows,
+      listed: d.listed, source: d.source, complete: d.complete === true });
   } catch (e) {
     buildQbSnapshot('前端请求触发（尚无快照）').catch(() => {});
     return res.json({ code: 1, msg: '暂无快照，后台预热中' });
@@ -1659,7 +1673,14 @@ function skeletonSaveFlush() {                                 // 立即落盘�
 
 // 行情列表/排行：fs=市场筛选, fid=排序字段(f2现价 f3涨幅 f5成交量 f6成交额 f8换手 f10量比 f20市值 f12代码 f14名称), po=1降序/0升序
 app.get('/api/list', async (req, res) => {
-  const { fs = 'm:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048', fid = 'f3', pn = '1', pz = '50', po = '1' } = req.query;
+  const { fs = QB_FS_ALL, fid = 'f3', pn = '1', pz: requestedSize = '50', po = '1' } = req.query;
+  const tracked = fs === QB_FS_ALL && fid === 'f12' && po === '0';
+  const pageNumber = Number(pn);
+  if (tracked && (!Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > 10000)) {
+    return res.json({ code: 1, msg: '页码无效', list: [] });
+  }
+  const pz = tracked ? Math.min(QB_PAGE_SIZE, Math.max(1, Math.floor(Number(requestedSize) || 50))) : requestedSize;
+  const pagination = (source, nextPage, complete = false) => tracked ? { pagination: { source, nextPage, complete } } : {};
   const path = `/api/qt/clist/get?pn=${pn}&pz=${pz}&po=${String(po) === '0' ? 0 : 1}&np=1&fltt=2&invt=2&fid=${fid}&fs=${encodeURIComponent(fs)}&fields=f2,f3,f5,f6,f8,f10,f12,f13,f14,f15,f16,f17,f18,f20,f21,f104,f105,f128,f134,f124`;
   try {
     // 东财板块(涨/跌家数)偶发限流，重试几次以提高 breadth 数据命中率，避免无意义回落到新浪（新浪无涨跌家数）
@@ -1678,7 +1699,12 @@ app.get('/api/list', async (req, res) => {
       else {
         const alive = dropDelisted(diff);                       // 退市股不进榜单/不进骨架
         skeletonUpsert(fs, alive, j.data.total);                // 个股列表：累积进骨架缓存（限流时兜底）
-        return res.json({ code: 0, total: j.data.total, list: sortLocal(alive, fid, po) });
+        const total = Number(j.data.total);
+        const expected = Math.min(pz, total - (pageNumber - 1) * pz);
+        const exact = tracked && Number.isSafeInteger(total) && expected > 0 && diff.length === expected;
+        const last = pageNumber * pz >= total;
+        return res.json({ code: 0, total: j.data.total, list: sortLocal(alive, fid, po),
+          ...pagination('eastmoney', exact && !last ? pageNumber + 1 : null, exact && last) });
       }
       return res.json({ code: 0, total: j.data.total, list: sortLocal(diff, fid, po) });
     }
@@ -1718,7 +1744,8 @@ app.get('/api/list', async (req, res) => {
       if (sk.total && sk.rows.size < sk.total) skeletonBackfill().catch(() => {});   // 有缺口：后台回补
       const need = Math.min(+pz || 50, 300);
       const page = sortLocal(dropDelisted([...sk.rows.values()]), fid, po).slice((+pn - 1) * need, (+pn) * need);
-      if (page.length) return res.json({ code: 0, source: 'skeleton', stale: skeletonStale(sk), total: sk.rows.size, list: page });
+      if (page.length) return res.json({ code: 0, source: 'skeleton', stale: skeletonStale(sk), total: sk.rows.size, list: page,
+        ...pagination('skeleton', pageNumber * need < sk.rows.size ? pageNumber + 1 : null) });
     }
     // 北交所：雪球独立源（腾讯榜单不含北交所，东财 clist 不可用）
     if (fs.includes('t:81')) {
@@ -1748,7 +1775,8 @@ app.get('/api/list', async (req, res) => {
         const list = sortLocal(dropDelisted(raw.concat(bj)), fid, po);
         const start = (+pn - 1) * need;
         const page = list.slice(start, start + need);
-        return res.json({ code: 0, source: 'tx+xueqiu', total: list.length, list: page });
+        return res.json({ code: 0, source: 'tx+xueqiu', total: list.length, list: page,
+          ...pagination('tx+xueqiu', start + need < list.length ? pageNumber + 1 : null) });
       } catch (e2) { return res.json({ code: 1, msg: '北交所: ' + e2.message, list: [] }); }
     }
     // 仅普通 A 股榜单有腾讯回退

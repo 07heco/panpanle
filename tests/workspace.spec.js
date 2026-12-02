@@ -69,7 +69,7 @@ const sampleRows = Object.fromEntries(ids.map((id, index) => [
 async function marketFixtures(page) {
   await useFixedMarket(page);
   await page.route('**/api/qb-snapshot', route => route.fulfill({
-    json: { code: 0, fresh: true, total: ids.length, secids: ids, rows: sampleRows },
+    json: { code: 0, fresh: true, complete: true, total: ids.length, secids: ids, rows: sampleRows },
   }));
 }
 

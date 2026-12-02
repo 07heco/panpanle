@@ -1,5 +1,59 @@
 const { test, expect, useFixedMarket } = require('./fixtures');
 
+test('short and retried pages preserve every eligible quote and cache only verified coverage', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  const listing = Array.from({ length: 250 }, (_, i) => ({
+    f12: String(600000 + i), f13: 1, f14: '行情样本 ' + i, f2: 12, f3: 1,
+  }));
+  const pages = [];
+  let failed = false;
+  await page.route('**/api/qb-snapshot', route => route.fulfill({ json: { code: 1 } }));
+  await page.route('**/api/list?*', route => {
+    const q = new URL(route.request().url()).searchParams;
+    if (q.get('fid') !== 'f12') return route.fallback();
+    const number = Number(q.get('pn'));
+    pages.push(number);
+    if (number === 2 && !failed) {
+      failed = true;
+      return route.fulfill({ json: { code: 1 } });
+    }
+    const start = number === 1 ? 21 : (number - 1) * 100;
+    const list = listing.slice(start, number * 100);
+    if (number === 3) list.push(listing[150]);
+    return route.fulfill({ json: { code: 0, total: 250, list, pagination: {
+      source: 'eastmoney', nextPage: number < 3 ? number + 1 : null, complete: number === 3,
+    } } });
+  });
+  await page.goto(appUrl + '/terminal/');
+  const status = page.locator('#qb-more');
+  await expect(status).toContainText('229 只', { timeout: 15000 });
+  expect(pages).toEqual([1, 2, 2, 3]);
+  await expect(status).toContainText('已加载全部');
+  await page.reload();
+  await expect(status).toContainText('已加载全部 229 只');
+  expect(pages).toEqual([1, 2, 2, 3]);
+});
+
+test('requests with a partial provider never claim complete coverage after reloading', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  let calls = 0;
+  await page.route('**/api/qb-snapshot', route => route.fulfill({ json: { code: 1 } }));
+  await page.route('**/api/list?*', route => {
+    const q = new URL(route.request().url()).searchParams;
+    if (q.get('fid') !== 'f12') return route.fallback();
+    calls++;
+    return route.fulfill({ json: { code: 0, total: 1, list: [
+      { f12: '920001', f13: 0, f14: '部分行情样本', f2: 12, f3: 1 },
+    ], pagination: { source: 'tx+xueqiu', nextPage: null, complete: false } } });
+  });
+  await page.goto(appUrl + '/terminal/');
+  await expect(page.locator('#qb-table')).toContainText('部分行情样本');
+  await expect(page.locator('#qb-more')).toContainText('部分行情');
+  await page.reload();
+  await expect.poll(() => calls).toBe(2);
+  await expect(page.locator('#qb-more')).toContainText('部分行情');
+});
+
 test('a desktop cold start renders basic quotes while expanded fields are still loading', async ({ page, appUrl }) => {
   await useFixedMarket(page);
   await page.route('**/api/qb-snapshot', route => route.fulfill({ json: { code: 1 } }));

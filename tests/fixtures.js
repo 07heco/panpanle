@@ -9,7 +9,8 @@ const project = path.resolve(__dirname, '..');
 
 const test = base.extend({
   quoteSnapshot: [null, { scope: 'worker', option: true }],
-  appUrl: [async ({ quoteSnapshot }, use) => {
+  quoteListing: [null, { scope: 'worker', option: true }],
+  appUrl: [async ({ quoteSnapshot, quoteListing }, use) => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'panpanle-test-'));
     let child;
     let closed;
@@ -31,6 +32,7 @@ const test = base.extend({
           PANPANLE_RELEASES_DIR: path.join(root, 'releases'),
           PANPANLE_OFFLINE_DIR: path.join(__dirname, 'fixtures', 'offline'),
           PANPANLE_MYSQL_HISTORY_URL: '',
+          PANPANLE_TEST_QUOTE_LISTING: JSON.stringify(quoteListing),
         },
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
