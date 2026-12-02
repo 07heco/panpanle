@@ -52,6 +52,12 @@ test('desktop map and ranking share data and open the quote board', async ({ pag
   await expect(page.locator('#chart-stage')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('cell', { name: '样本证券' })).toBeVisible();
+  await page.getByRole('link', { name: '板块讨论' }).click();
+  await expect(page).toHaveURL(/community\/\?scope=region&key=diyu_110000/);
+  await expect(page.locator('#panel-community')).toBeVisible();
+  await page.locator('#user-back-btn').click();
+  await expect(page).toHaveURL(/terminal\/\?region=diyu_110000/);
+  await expect(page.getByRole('cell', { name: '样本证券' })).toBeVisible();
   await page.getByRole('button', { name: /返回市场概览/ }).click();
   await expect(page.getByRole('heading', { name: '地区涨跌榜' })).toBeVisible();
 });

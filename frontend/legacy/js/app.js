@@ -1410,7 +1410,7 @@ onTerminalReady(() => {
   safe('自选股初始化', () => {
     App.ensureBoards();
     const _def = App.curBoard();
-    if (!_def.stocks.length && !localStorage.getItem('tdx_watchlist')) {
+    if (!UserMod.token() && !_def.stocks.length && !localStorage.getItem('tdx_watchlist')) {
       _def.stocks = ['1.600519', '0.000001', '1.601318', '0.300750', '1.688981', '0.000858'].map(s => ({ s }));
       App.saveBoards(App.ensureBoards());
     }
@@ -1884,8 +1884,10 @@ onTerminalReady(() => {
         location.assign('/terminal/?secid=' + encodeURIComponent(secid));
         return;
       }
-      if (params.get('scope') === 'industry' && previous?.origin === location.origin) {
-        history.back();
+      const scope = params.get('scope');
+      const key = params.get('key');
+      if ((scope === 'industry' || scope === 'region') && key) {
+        location.assign('/terminal/?' + new URLSearchParams({ sector: key, sectorType: scope, name: params.get('name') || key }));
         return;
       }
     }

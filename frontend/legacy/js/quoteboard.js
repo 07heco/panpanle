@@ -142,11 +142,14 @@ const QuoteBoard = {
 
     const params = new URLSearchParams(location.search);
     const region = params.get('region');
-    if (App.view === 'quote' && region && /^(?:diyu_\d{6}|BK\d{4})$/i.test(region)) {
-      const name = params.get('name') || region;
+    const sector = region || params.get('sector');
+    const type = region ? 'region' : params.get('sectorType');
+    if (App.view === 'quote' && sector && ['industry', 'region'].includes(type) &&
+        /^(?:BK\d+|(?:diyu|hangye)_[a-z0-9_]+)$/i.test(sector)) {
+      const name = params.get('name') || sector;
       this.marketRegion = region;
-      this._sectorType = 'region';
-      this.openSector(region, /^[\p{Script=Han}A-Za-z0-9 ·-]{1,40}$/u.test(name) ? name : region);
+      this._sectorType = type;
+      this.openSector(sector, /^[\p{Script=Han}A-Za-z0-9 ·-]{1,40}$/u.test(name) ? name : sector);
       return;
     }
     this.activateTab('quote');
@@ -711,7 +714,9 @@ const QuoteBoard = {
     const discussion = document.getElementById('qb-board-community');
     const hasDiscussion = this._sectorType === 'industry' || this._sectorType === 'region';
     discussion.classList.toggle('hidden', !hasDiscussion);
-    if (hasDiscussion) discussion.href = '/community/?scope=' + this._sectorType + '&key=' + encodeURIComponent(bk);
+    if (hasDiscussion) {
+      discussion.href = '/community/?' + new URLSearchParams({ scope: this._sectorType, key: bk, name });
+    }
     if (this.kind === 'rank') this.restoreQuoteTable();
     this.kind = 'sectorStocks';
     this.sectorName = name;

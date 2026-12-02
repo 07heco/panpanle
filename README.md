@@ -12,13 +12,13 @@ npm.cmd run build:web
 npm.cmd start
 ```
 
-- 访问 [新版数据中心](http://localhost:3000/data-center/) 查看和选择交易日。
-- [新版行情终端](http://localhost:3000/terminal/) 支持桌面宽表和手机精简行情。经典入口为 [行情首页](http://localhost:3000/)。
-- [新版账户](http://localhost:3000/account/) 提供登录、改密和查看模拟盘存档。下单、撤单和重置由经典交易页提供。
-- [新版历史查询](http://localhost:3000/history/) 提供交易日筛选、排序和个股区间走势。涨停统计和高级 SQL 查询可从页面进入经典查询。
+- 访问 [历史查询](http://localhost:3000/history/) 选择离线双榜的交易日，查看单日行情、个股走势和涨停统计，也可使用高级 SQL 查询。
+- [行情终端](http://localhost:3000/terminal/) 提供行情宽表、个股图表和排行榜。[行情首页](http://localhost:3000/) 是无需构建即可打开的经典入口。
+- [账户](http://localhost:3000/account/) 提供登录、保持在线设置、资料和改密。模拟交易、委托、资产分析和存档历史可从账户进入。
+- [数据中心](http://localhost:3000/data-center/) 可直接打开历史页首屏的离线双榜。
 - [市场概览](http://localhost:3000/market/) 显示行情样本的涨跌分布、地区地图及地区板块成分股。
 - [社区](http://localhost:3000/community/) 支持全站、个股、行业和地区讨论。[模拟盘收益榜](http://localhost:3000/returns/) 按服务端存档计算日、周和总收益，持仓明细仅本人可见。
-- 访问 [旧版数据中心](http://localhost:3000/?view=offline) 对照显示结果。旧版页面标题栏也可以打开新版。
+- [旧版数据中心](http://localhost:3000/?view=offline) 可通过原有链接直达离线榜单。
 - 新旧页面默认读取 `public/data/offline/` 的原榜单。启用 Java 批次后，摘要和年度榜单按同一批次读取。榜单中的股票链接打开现有个股页。
 
 ## 分开开发
