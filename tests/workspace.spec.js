@@ -21,8 +21,10 @@ test('Vue account registers, restores a legacy snapshot and keeps the same sessi
   await expect.poll(() => page.evaluate(() => Trade.state.cash)).toBe(10025);
 });
 
-test('Vue history handles an offline service and supports day and stock queries after a retry', async ({ page, appUrl }) => {
+test('combined history handles an offline service and supports day and stock queries after a retry', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
   await page.goto(appUrl + '/history/');
+  await expect(page.locator('#offline-view')).toBeVisible();
   // The real proxy is exercised with upstream networking disabled by the fixture.
   await expect(page.getByRole('alert')).toContainText('历史服务未响应');
   const dates = ['2026-11-26', '2026-11-27'];
@@ -54,10 +56,13 @@ test('Vue history handles an offline service and supports day and stock queries 
   await minimumAmount.clear();
   await query.click();
   await expect.poll(() => dayFilters).toEqual([null, null]);
-  await page.getByRole('button', { name: '上一日' }).click();
-  await expect(page.getByRole('heading', { name: /2026-11-26/ })).toBeVisible();
+  await page.getByRole('button', { name: /前一交易日/ }).click();
+  await expect(page.locator('#hh-date')).toHaveValue('2026-11-26');
+  await expect(page).toHaveURL(/date=2026-11-26/);
+  await page.reload();
+  await expect(page.locator('#hh-date')).toHaveValue('2026-11-26');
   await page.getByLabel('个股代码或名称').fill('600000');
-  await page.getByRole('button', { name: '查看区间走势' }).click();
+  await page.getByRole('button', { name: '看走势' }).click();
   await expect(page.getByText(/区间收益 5\.0%/)).toBeVisible();
 });
 

@@ -1637,7 +1637,14 @@ body.wl-dragging, body.wl-dragging * { cursor: grabbing !important; user-select:
 
 /* ===== 数据中心：离线批处理（Hadoop 链路）结果展示 ===== */
 #offline-view { flex: 1 1 0; display: none; flex-direction: column; min-height: 0; padding: 12px 14px; gap: 10px; overflow: auto; }
-body.view-offline #offline-view { display: flex; }
+body.view-offline #hist-view,
+body.view-offline #offline-view,
+body.view-hist #offline-view { display: flex; }
+body.view-offline #hist-view { padding: 0; }
+body.view-offline #hist-view > .hh-card { display: none; }
+body.view-hist #offline-view { flex: none; padding: 0; overflow: visible; }
+#hh-table tbody a { color: inherit; text-decoration: none; }
+#hh-table tbody a:hover { color: var(--accent); }
 body.view-offline #layout, body.view-offline #quote-board, body.view-offline #bottom-panel,
 body.view-offline #bottom-tabs, body.view-offline #h-split { display: none; }
 

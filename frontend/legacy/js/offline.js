@@ -3,8 +3,7 @@
 //          + topn/<YYYY>.json（当年每日涨跌榜明细，约 200KB，选中该年时按需拉取）
 const OfflinePage = {
   data: null,        // daily_stats.json
-  curDate: new URLSearchParams(location.search).get('view') === 'offline'
-    ? new URLSearchParams(location.search).get('date')?.replace(/-/g, '') : null,
+  curDate: new URLSearchParams(location.search).get('date')?.replace(/-/g, ''),
   years: {},         // '2026' -> { '20261112': {top:[], bottom:[]} }
   pending: {},
   loaded: false,
@@ -37,7 +36,7 @@ const OfflinePage = {
   async load(force) {
     if (this.loaded && !force) return;
     try {
-      const r = await fetch('data/offline/daily_stats.json?t=' + Date.now(), { cache: 'no-store' });
+      const r = await fetch('/data/offline/daily_stats.json?t=' + Date.now(), { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       this.data = await r.json();
       this.err = null;
@@ -60,12 +59,17 @@ const OfflinePage = {
     if (this.years[y]) return Promise.resolve(this.years[y]);
     if (this.pending[y]) return this.pending[y];
     const prefix = this.data?.batchId ? 'batches/' + encodeURIComponent(this.data.batchId) + '/' : '';
-    this.pending[y] = fetch(`/data/offline/${prefix}topn/${y}.json?t=` + Date.now(), { cache: 'no-store' })
-      .then(r => (r.ok ? r.json() : null))
-      .then(j => (this.years[y] = (j && j.dates) || {}))
-      .catch(() => (this.years[y] = {}))
-      .then(v => { delete this.pending[y]; return v; });
-    return this.pending[y];
+    const pending = this.pending;
+    const years = this.years;
+    pending[y] = fetch(`/data/offline/${prefix}topn/${y}.json?t=` + Date.now(), { cache: 'no-store' })
+      .then(r => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(j => (years[y] = j.dates || {}))
+      .catch(() => null)
+      .finally(() => { delete pending[y]; });
+    return pending[y];
   },
 
   // ===== 日期选择：年 / 月滚轮 + 月历格子点选日期（单一面板） =====
@@ -162,7 +166,7 @@ const OfflinePage = {
     const rf = document.getElementById('dc-refresh');
     if (rf && !rf.__bound) {
       rf.__bound = true;
-      rf.addEventListener('click', () => { this.curDate = null; this.loaded = false; this.render(true); });
+      rf.addEventListener('click', () => { this.loaded = false; this.render(true); });
     }
     const prevB = document.getElementById('dc-prev');
     const nextB = document.getElementById('dc-next');
@@ -311,11 +315,14 @@ const OfflinePage = {
     const cur = dates[idx];
     this.curDate = cur[0];
     const url = new URL(location.href);
-    if (url.searchParams.get('view') === 'offline') {
+    if (location.pathname === '/data-center/' || url.searchParams.get('view') === 'offline') {
       url.searchParams.set('date', String(this.curDate));
       history.replaceState(history.state, '', url);
     }
-    document.getElementById('dc-new-link').href = '/data-center/?date=' + encodeURIComponent(this.curDate);
+    const alternate = document.getElementById('dc-new-link');
+    const onDataCenter = location.pathname === '/data-center/';
+    alternate.textContent = onDataCenter ? '旧版数据中心' : '打开数据中心';
+    alternate.href = (onDataCenter ? '/?view=offline&date=' : '/data-center/?date=') + encodeURIComponent(this.curDate);
 
     meta.innerHTML = `计算任务 <b>${d.job || 'DailyTopN'}</b>` +
       ` · 引擎 <b>${d.engine || '-'}</b>` +
@@ -348,11 +355,22 @@ const OfflinePage = {
     tbBot.innerHTML = `<thead>${head}</thead><tbody>${loading}</tbody>`;
 
     this.busy = true;
+    const renderId = this.renderId = (this.renderId || 0) + 1;
     const yearMap = await this.ensureYear(cur[0]);
+    if (this.renderId !== renderId) return;
     this.busy = false;
     if (this.curDate !== cur[0]) return;         // 加载期间又切了日期
 
-    const detail = (yearMap && yearMap[cur[0]]) || { top: [], bottom: [] };
+    if (!yearMap) {
+      const body = '<tr><td colspan="9" class="dc-empty">' + cur[0].slice(0, 4) + ' 年榜单加载失败，请刷新重试</td></tr>';
+      tbTop.querySelector('tbody').innerHTML = body;
+      tbBot.querySelector('tbody').innerHTML = body;
+      document.getElementById('dc-foot').setAttribute('role', 'alert');
+      document.getElementById('dc-foot').textContent = cur[0].slice(0, 4) + ' 年榜单加载失败，请刷新重试';
+      return;
+    }
+    document.getElementById('dc-foot').removeAttribute('role');
+    const detail = yearMap[cur[0]] || { top: [], bottom: [] };
     // 明细行：[code,name,open,high,low,close,pct,vol]（旧切片 5 元素则 OHLC 显示 --）
     const row = (it, i) => {
       const oh = it.length >= 8

@@ -39,7 +39,7 @@ onMounted(async () => {
     });
 
     document.body.classList.add('vue-terminal', 'view-quote');
-    const pages = { offline: '/data-center/', hist: '/history/', user: '/account/' };
+    const pages = { user: '/account/' };
     for (const [view, url] of Object.entries(pages)) {
       const button = source.querySelector('#main-nav button[data-view="' + view + '"]');
       if (!button) continue;

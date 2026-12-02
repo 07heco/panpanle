@@ -85,7 +85,7 @@ test('the existing data center loads the published summary and opens a stock', a
   await page.route('**/data/offline/daily_stats.json?*', route =>
     route.fulfill({ json: { ...summary, dates: [day] } }));
   await page.goto(appUrl);
-  await page.locator('[data-view="offline"]').click();
+  await page.locator('[data-view="hist"]').click();
   const row = page.locator('#dc-top tbody tr[data-code]').first();
   await expect(row).toBeVisible();
   const code = await row.getAttribute('data-code');

@@ -15,7 +15,6 @@
     <button type="button" data-view="quote" class="active">行情报价</button>
     <a href="/market/">市场概览</a>
     <button type="button" data-view="analysis">个股分析</button>
-    <button type="button" data-view="offline">数据中心</button>
     <button type="button" data-view="hist">历史查询</button>
     <button type="button" data-view="user">用户</button>
   </nav>
@@ -565,7 +564,8 @@
   </div>
 </div>
 
-<!-- 数据中心：离线批处理（Hadoop 链路）结果的展示页——每日涨跌幅排行与市场统计 -->
+<!-- 历史查询：离线榜单、按日查询、个股走势和涨停统计 -->
+<section id="hist-view">
 <section id="offline-view">
   <div class="dc-head">
     <div>
@@ -574,7 +574,7 @@
     </div>
     <div class="dc-head-actions">
       <a href="/data-center/" class="dc-btn" id="dc-new-link">新版数据中心</a>
-      <button type="button" id="dc-refresh" class="dc-btn" title="重新读取结果文件">↻ 刷新</button>
+      <button type="button" id="dc-refresh" aria-label="刷新榜单" class="dc-btn" title="重新读取结果文件">↻ 刷新</button>
     </div>
   </div>
   <div class="dc-dates">
@@ -588,11 +588,11 @@
   </div>
   <div class="dc-stats" id="dc-stats"></div>
   <div class="dc-tables">
-    <div class="dc-card">
+    <div class="dc-card" role="region" aria-label="涨幅榜">
       <div class="dc-card-h">涨幅榜 <span class="up">TOP 10</span></div>
       <div class="table-wrap"><table class="dc-table" id="dc-top"></table></div>
     </div>
-    <div class="dc-card">
+    <div class="dc-card" role="region" aria-label="跌幅榜">
       <div class="dc-card-h">跌幅榜 <span class="down">TOP 10</span></div>
       <div class="table-wrap"><table class="dc-table" id="dc-bottom"></table></div>
     </div>
@@ -600,11 +600,9 @@
   <div class="dc-foot" id="dc-foot"></div>
 </section>
 
-<!-- 历史查询：引入「牛股起爆探测器」本机历史服务（20 年全A日线），服务端同源代理 -->
-<section id="hist-view">
   <div class="hh-card" id="hh-status">
     <div class="hh-title">历史数据 · 20 年离线查询 <span class="hh-sub">来自本机历史服务 · 按日全A排名 / 个股走势 / 涨停统计</span></div>
-    <div class="hh-tip" id="hh-status-body">正在连接本机历史服务…</div>
+    <div class="hh-tip" id="hh-status-body" role="status">正在连接本机历史服务…</div>
   </div>
 
   <div class="hh-card hidden" id="hh-main">
@@ -619,8 +617,8 @@
       <span class="hh-lab">条数</span><input type="number" id="hh-top" value="50" min="10" max="1000" step="10">
     </div>
     <div class="hh-row">
-      <span class="hh-lab">涨幅≥</span><input type="number" id="hh-min-chg" step="0.5" placeholder="如 9.8">
-      <span class="hh-lab">成交额≥(亿)</span><input type="number" id="hh-min-amt" step="1" placeholder="如 10">
+      <span class="hh-lab">涨幅≥</span><input type="number" id="hh-min-chg" aria-label="最低涨跌幅" step="0.5" placeholder="如 9.8">
+      <span class="hh-lab">成交额≥(亿)</span><input type="number" id="hh-min-amt" aria-label="最低成交额" step="1" placeholder="如 10">
       <span class="hh-lab">行业</span><select id="hh-ind" style="min-width:120px"><option value="">全部行业</option></select>
       <button type="button" id="hh-run" class="hh-btn pri">查询</button>
       <span class="hh-tip" id="hh-info"></span>
@@ -648,13 +646,13 @@
   <div class="hh-card hidden" id="hh-stock">
     <div class="hh-row">
       <span class="hh-lab">个股</span>
-      <input id="hh-stock-q" placeholder="代码或名称，如 600519 / 茅台" style="width:220px">
+      <input id="hh-stock-q" aria-label="个股代码或名称" placeholder="代码或名称，如 600519 / 茅台" style="width:220px">
       <span class="hh-lab">区间</span>
       <input type="date" id="hh-from"><input type="date" id="hh-to">
       <button type="button" id="hh-stock-go" class="hh-btn pri">看走势</button>
       <span class="hh-tip" id="hh-stock-info"></span>
     </div>
-    <canvas id="hh-chart" width="1160" height="270" style="width:100%;height:270px;display:block;"></canvas>
+    <canvas id="hh-chart" aria-label="区间价格和成交量" width="1160" height="270" style="width:100%;height:270px;display:block;"></canvas>
   </div>
 
   <div class="hh-card hidden" id="hh-sql">

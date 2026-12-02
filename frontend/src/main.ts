@@ -3,15 +3,15 @@ import { createApp } from 'vue';
 const screens = {
   terminal: () => import('./Terminal.vue'),
   account: () => import('./Account.vue'),
-  history: () => import('./History.vue'),
+  history: () => import('./Terminal.vue'),
   market: () => import('./Terminal.vue'),
   community: () => import('./Community.vue'),
   returns: () => import('./TradeReturns.vue'),
-  offline: () => import('./DataCenter.vue'),
+  'data-center': () => import('./Terminal.vue'),
 };
 const page = (new URLSearchParams(location.search).get('page') || location.pathname.split('/')[1]) as keyof typeof screens;
-const load = Object.hasOwn(screens, page) ? screens[page] : screens.offline;
-const classicLayout = page === 'terminal' || page === 'market';
+const load = Object.hasOwn(screens, page) ? screens[page] : screens['data-center'];
+const classicLayout = ['terminal', 'market', 'history', 'data-center'].includes(page);
 if (classicLayout) {
   document.documentElement.classList.remove('dark');
   document.querySelector('meta[name="viewport"]')?.setAttribute('content', 'width=980');

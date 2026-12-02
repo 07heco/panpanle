@@ -10,7 +10,7 @@ const HistPage = {
 
   $: id => document.getElementById(id),
   nf(v, d) { return (v == null || isNaN(v)) ? '-' : Number(v).toFixed(d == null ? 2 : d); },
-  esc(s) { return String(s == null ? '' : s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); },
+  esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); },
   secidOf(code) { const c = String(code || ''); return (/^(6|9)/.test(c) ? '1.' : '0.') + c; },
 
   init() {
@@ -64,6 +64,7 @@ const HistPage = {
   showOffline(msg) {
     const box = this.$('hh-status');
     box.classList.add('hh-off');
+    this.$('hh-status-body').setAttribute('role', 'alert');
     this.$('hh-status-body').innerHTML =
       '<b>历史服务未响应</b>（' + this.esc(msg) + '）<br>' +
       '在「模型1」项目目录执行 <span class="hh-code">python .build/serve_hist.py</span> 启动本机历史服务后，点下方按钮重试：' +
@@ -80,6 +81,7 @@ const HistPage = {
       if (!m || !m.dates || m.error) { this.showOffline(m && m.error || '返回异常'); return; }
       this.dates = m.dates; this.first = m.first; this.last = m.last; this.loaded = true;
       this.$('hh-status').classList.remove('hh-off');
+      this.$('hh-status-body').setAttribute('role', 'status');
       this.$('hh-status-body').innerHTML = '已连接本机历史服务｜<b>' + m.n_dates + '</b> 个交易日（' + m.first +
         ' → ' + m.last + '）｜<b>' + (m.n_stocks || '—') + '</b> 只股票｜' +
         (m.source === 'mysql' ? 'MySQL 日线，成交额和市值按亿元显示' : '含自算前复权价');
@@ -89,7 +91,8 @@ const HistPage = {
       const d = this.$('hh-date'), to = this.$('hh-to'), from = this.$('hh-from'),
         d1 = this.$('hh-d1'), d2 = this.$('hh-d2');
       d.min = from.min = d1.min = m.first; d.max = to.max = d2.max = m.last;
-      const requested = new URLSearchParams(location.search).get('date');
+      const value = new URLSearchParams(location.search).get('date') || '';
+      const requested = value.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
       d.value = m.dates.includes(requested) ? requested : m.last;
       to.value = d2.value = m.last;
       from.value = m.dates[Math.max(0, m.dates.length - 250)];
@@ -117,8 +120,15 @@ const HistPage = {
     if ($('hh-min-chg').value) p.set('min_chg', $('hh-min-chg').value);
     if ($('hh-min-amt').value) p.set('min_amt', $('hh-min-amt').value);
     if ($('hh-ind').value.trim()) p.set('ind', $('hh-ind').value.trim());
+    if (location.pathname === '/history/' || new URLSearchParams(location.search).get('view') === 'hist') {
+      const url = new URL(location.href);
+      url.searchParams.set('date', p.get('date'));
+      history.replaceState(history.state, '', url);
+    }
+    const request = this.dayRequest = (this.dayRequest || 0) + 1;
     $('hh-info').textContent = '查询中…';
     fetch('/api/hist/day?' + p.toString()).then(r => r.json()).then(res => {
+      if (request !== this.dayRequest) return;
       if (res.error) { $('hh-info').textContent = res.error; return; }
       const nm = { code: '代码', name: '名称', ind: '行业', c: '收盘', chg: '涨跌%', tr: '换手%', amt: '成交额', mv: '市值', qc: '前复权' }[res.sort] || res.sort;
       $('hh-info').textContent = res.date + '｜命中 ' + res.total + ' 只，显示 ' + res.rows.length +
@@ -127,14 +137,15 @@ const HistPage = {
       res.rows.forEach((r, i) => {
         const cls = (r.chg == null) ? '' : (r.chg >= 0 ? 'up' : 'down');
         h += '<tr data-code="' + this.esc(r.code) + '" data-name="' + this.esc(r.name) + '"><td class="rk">' + (i + 1) + '</td>' +
-          '<td class="hh-code">' + r.code + '</td><td>' + this.esc(r.name) + '</td><td class="dim">' + this.esc(r.ind) + '</td>' +
+          '<td class="hh-code">' + this.esc(r.code) + '</td><td><a href="/terminal/?secid=' +
+          encodeURIComponent(OfflinePage.secidOf(r.code)) + '">' + this.esc(r.name) + '</a></td><td class="dim">' + this.esc(r.ind) + '</td>' +
           '<td>' + this.nf(r.c) + '</td><td class="' + cls + '">' + (r.chg == null ? '-' : (r.chg > 0 ? '+' : '') + this.nf(r.chg) + '%') + '</td>' +
           '<td>' + this.nf(r.tr) + '</td><td>' + this.nf(r.amt, 1) + '</td>' +
           '<td>' + (r.mv == null ? '-' : Math.round(r.mv)) + '</td><td class="dim">' + this.nf(r.qc, 3) + '</td></tr>';
       });
       $('hh-table').querySelector('tbody').innerHTML = h || '<tr><td colspan="10" class="dim">无匹配记录</td></tr>';
       this.markHead();
-    }).catch(e => { $('hh-info').textContent = '请求失败：' + e.message; });
+    }).catch(e => { if (request === this.dayRequest) $('hh-info').textContent = '请求失败：' + e.message; });
   },
 
   step(delta) {
@@ -164,7 +175,7 @@ const HistPage = {
     $('hh-stock-info').textContent = '加载中…';
     fetch('/api/hist/stock?' + p.toString()).then(r => r.json()).then(res => {
       if (res.error) { $('hh-stock-info').textContent = res.error; return; }
-      if (!res.n) { $('hh-stock-info').textContent = '该区间无数据（未上市或停牌）'; return; }
+      if (!res.rows?.length) { $('hh-stock-info').textContent = '该区间无数据（未上市或停牌）'; return; }
       // 区间收益：qc 可能有 null（最新一日实时价未对齐）——取首个/最后一个有效 qc，全无则退回不复权收盘
       const qcs = res.rows.map(r => (r.qc != null && r.qc > 0) ? r.qc : null);
       const firstQ = qcs.find(v => v != null);
@@ -173,7 +184,7 @@ const HistPage = {
       const last = lastQ != null ? lastQ : res.rows[res.rows.length - 1].c;
       const basis = res.adjustment === 'raw' ? '（不复权）' :
         res.adjustment === 'unknown' ? '（复权口径未知）' : firstQ != null ? '（前复权）' : '';
-      $('hh-stock-info').innerHTML = '<b>' + this.esc(res.name) + '</b>（' + res.code + '）｜' + res.n +
+      $('hh-stock-info').innerHTML = '<b>' + this.esc(res.name) + '</b>（' + res.code + '）｜' + res.rows.length +
         ' 个交易日｜区间收益 <b class="' + (last >= first ? 'up' : 'down') + '">' +
         (first > 0 ? ((last / first - 1) * 100).toFixed(1) + '%' : '—') + '</b>' + basis;
       this.draw(res.rows);
