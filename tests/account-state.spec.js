@@ -1,4 +1,6 @@
 const { createHash } = require('node:crypto');
+const { readFile } = require('node:fs/promises');
+const path = require('node:path');
 const { test, expect, useFixedMarket } = require('./fixtures');
 
 const hash = createHash('sha256').update('temporary-only-password').digest('hex');
@@ -19,7 +21,7 @@ test('Chinese accounts have separate storage and stale revisions cannot overwrit
   expect(await get(second)).toMatchObject({ code: 0, state: { cash: 23000 } });
 });
 
-test('trade state protects records and restores only the current account to a new revision', async ({ request, appUrl }) => {
+test('trade state protects records and restores only the current account to a new revision', async ({ request, appUrl, appInstance }) => {
   const post = async (route, data) => (await request.post(appUrl + '/api/' + route, { data })).json();
   const owner = '恢复账号';
   const { token } = await post('user/register', { user: owner, hash });
@@ -59,6 +61,21 @@ test('trade state protects records and restores only the current account to a ne
   expect(await read()).toMatchObject({ revision: 5, state: pendingState });
   const cancelled = { ...empty, orders: [{ ...pending, status: '已撤单' }] };
   expect(await save(cancelled, 5)).toEqual({ code: 0, revision: 6 });
+
+  const log = await readFile(path.join(appInstance.dataDir, 'state', 'trade', '_audit.jsonl'), 'utf8');
+  const account = createHash('sha256').update(owner).digest('hex');
+  const events = log.trim().split('\n').map(JSON.parse).filter(event => event.account === account);
+  expect(events).toEqual(expect.arrayContaining([
+    expect.objectContaining({ action: 'save', revision: 1 }),
+    expect.objectContaining({ action: 'reject-owner' }),
+    expect.objectContaining({ action: 'reject-records', revision: 1 }),
+    expect.objectContaining({ action: 'reset', revision: 4 }),
+    expect.objectContaining({ action: 'reject-revision', revision: 4 }),
+    expect.objectContaining({ action: 'restore', revision: 5, restoredFrom: 1 }),
+  ]));
+  expect(log).not.toContain(token);
+  expect(log).not.toContain(owner);
+  expect(log).not.toContain('98994.99');
 });
 
 test('trade reset and recovery wait for the server and refresh from the saved revision', async ({ page, browser, request, appUrl }) => {

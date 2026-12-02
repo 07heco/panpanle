@@ -10,7 +10,7 @@ const project = path.resolve(__dirname, '..');
 const test = base.extend({
   quoteSnapshot: [null, { scope: 'worker', option: true }],
   quoteListing: [null, { scope: 'worker', option: true }],
-  appUrl: [async ({ quoteSnapshot, quoteListing }, use) => {
+  appInstance: [async ({ quoteSnapshot, quoteListing }, use) => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'panpanle-test-'));
     let child;
     let closed;
@@ -59,7 +59,7 @@ const test = base.extend({
           reject(new Error('Express exited during startup ' + code + ' ' + diagnostics));
         });
       });
-      await use('http://127.0.0.1:' + port);
+      await use({ url: 'http://127.0.0.1:' + port, dataDir: path.join(root, 'data') });
       lines.close();
     } finally {
       if (child) {
@@ -69,6 +69,7 @@ const test = base.extend({
       await fs.rm(root, { recursive: true, force: true, maxRetries: 3 });
     }
   }, { scope: 'worker' }],
+  appUrl: [async ({ appInstance }, use) => use(appInstance.url), { scope: 'worker' }],
 });
 
 const end = Date.parse('2026-11-27T00:00:00Z');

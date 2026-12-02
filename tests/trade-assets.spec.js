@@ -79,6 +79,17 @@ test('asset analysis uses Beijing week boundaries and compares matching benchmar
   await expect(dialog.getByText('2.00%', { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: '总资产' }).click();
   await expect(dialog.getByText('102,000.00 元')).toBeVisible();
+  const extremes = dialog.getByRole('checkbox', { name: '标注极值' });
+  const extremeValues = dialog.locator('#asset-extreme-values');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await extremes.check();
+  await expect(extremeValues).toHaveText('最高 102,000.00 元 · 最低 102,000.00 元');
+  await dialog.getByRole('button', { name: '全部' }).click();
+  await expect(extremeValues).toHaveText('最高 102,000.00 元 · 最低 100,000.00 元');
+  await dialog.getByRole('button', { name: '收益率' }).click();
+  await expect(extremeValues).toHaveText('最高 2.00% · 最低 0.00%');
+  await extremes.uncheck();
+  await expect(extremeValues).toBeHidden();
   await page.clock.setSystemTime(new Date('2026-11-30T09:45:00+08:00'));
   await page.route('**/api/trends?*', route => route.fulfill({ json: { code: 0, preClose: 100, list: [
     { time: '2026-11-27 09:30', price: 111 },

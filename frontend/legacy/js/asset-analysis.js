@@ -73,6 +73,8 @@ const AssetAnalysis = (() => {
   }
 
   function draw() {
+    const extremeValues = element('asset-extreme-values');
+    extremeValues.hidden = !chart || !element('asset-show-extremes').checked;
     const canvas = element('asset-chart');
     const { width, height } = canvas.getBoundingClientRect();
     if (!width || !height) return;
@@ -111,6 +113,23 @@ const AssetAnalysis = (() => {
     }
     trace(account, '#f87171');
     trace(index, '#60a5fa');
+    if (!extremeValues.hidden) {
+      // The opening comparison is outside the selected points.
+      let highest = 1;
+      let lowest = 1;
+      for (let i = 2; i < account.length; i++) {
+        if (account[i] > account[highest]) highest = i;
+        if (account[i] < account[lowest]) lowest = i;
+      }
+      const format = metric === 'pct' ? percent : amount;
+      extremeValues.textContent = '最高 ' + format(account[highest]) + ' · 最低 ' + format(account[lowest]);
+      ctx.fillStyle = '#facc15';
+      for (const i of new Set([highest, lowest])) {
+        ctx.beginPath();
+        ctx.arc(x(i), y(account[i]), 3, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+    }
   }
 
   async function refresh() {
@@ -187,6 +206,7 @@ const AssetAnalysis = (() => {
     element('asset-custom').classList.toggle('hidden', period !== 'custom');
   });
   bindGroup('asset-metrics', 'metric', value => { metric = value; });
+  element('asset-show-extremes').addEventListener('change', draw);
   for (const id of ['asset-from', 'asset-to', 'asset-benchmark']) element(id).addEventListener('change', refresh);
   window.addEventListener('resize', () => { if (dialog.open) draw(); });
   return {

@@ -57,6 +57,7 @@ Windows 已安装 Edge 时测试可直接运行。其他环境先执行 `npx.cmd
 - 现有 Hadoop 练习用 1990 年分区即可，包含 29 行、9 个交易日。单机运行与结果转换见 [Hadoop 离线链路](hadoop/README.md)。
 - 登录后，自选股和模拟盘存档按账户同步。同一账号从多端更新时，过期版本会被拒绝，页面会载入最新存档并提示重试。原浏览器的访客存档仍可在退出后读取。
 - 经典账户页的「模拟盘存档历史」可恢复最近 50 个已覆盖版本。恢复沿用当前账号，生成新版本，并保留操作前已保存的存档。
+- 模拟盘审计写入账户数据目录下的 `state/trade/_audit.jsonl`，记录操作时间、账户摘要、操作类型及已知版本号。审计写入失败时服务端输出日志，存档接口仍以实际保存结果为准。
 - 旧版服务端存档按原用户名读取。旧文件名可能对应多个账户时，保留旧文件，分别初始化账户的独立存档。
 - 在服务停止写入期间，可用 `node scripts/account-backup.js backup data backup-data` 备份。用 `node scripts/account-backup.js restore backup-data restored-data` 恢复到新目录。通过 `PANPANLE_DATA_DIR` 指定要读取的数据目录。
 

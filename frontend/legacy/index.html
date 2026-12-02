@@ -706,6 +706,7 @@
       <button type="button" data-metric="pnl">盈亏金额</button>
       <button type="button" data-metric="total">总资产</button>
     </div>
+    <label><input type="checkbox" id="asset-show-extremes"> 标注极值</label>
   </div>
   <dl class="asset-summary">
     <div><dt>区间盈亏</dt><dd id="asset-pnl"></dd></div>
@@ -716,6 +717,7 @@
     <div><dt>区间最大回撤</dt><dd id="asset-drawdown"></dd></div>
   </dl>
   <canvas id="asset-chart" aria-label="区间净值曲线"></canvas>
+  <p id="asset-extreme-values" hidden></p>
   <p id="asset-status" role="status"></p>
 </dialog>
 <script src="js/api.js?v=20261202a"></script>
