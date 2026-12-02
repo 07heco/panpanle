@@ -23,6 +23,7 @@ function writeJson(file, value) {
 const record = value => value && typeof value === 'object' && !Array.isArray(value);
 const arrays = (value, fields) => fields.every(field => value[field] == null || Array.isArray(value[field]));
 const stockId = /^\d{1,2}\.\d{6}$/;
+const isIndex = secid => /^(?:1\.000|0\.(?:399|899))\d{3}$/.test(secid);
 const details = value => record(value) && typeof value.name === 'string' && value.name.length <= 100;
 const validTrade = value => record(value) && Number.isFinite(value.cash) && value.cash >= 0
   && (value.capital == null || (Number.isFinite(value.capital) && value.capital > 0))
@@ -57,6 +58,15 @@ function addedRecords(previous, next) {
     ? next.slice(0, offset) : null;
 }
 
+function sameOrder(entry, order) {
+  return entry.secid === order.secid && entry.side === order.side && entry.shares === order.shares
+    && (entry.orderId == null || entry.orderId === order.id);
+}
+
+function isCancellation(entry, order) {
+  return entry.status === '已撤单' && sameOrder(entry, order) && entry.t === order.t && entry.price === order.price;
+}
+
 function preservesTradeRecords(previous, next) {
   if (!previous) return true;
   const trades = addedRecords(previous.trades || [], next.trades || []);
@@ -80,19 +90,40 @@ function preservesTradeRecords(previous, next) {
       ? pending.some(entry => isDeepStrictEqual(entry, order))
       : active.has(order.id);
     if (stillPending) continue;
-    const sameOrder = entry => entry.secid === order.secid && entry.side === order.side && entry.shares === order.shares
-      && (entry.orderId == null || entry.orderId === order.id);
-    const cancelled = orders.findIndex(entry => entry.status === '已撤单' && sameOrder(entry)
-      && entry.t === order.t && entry.price === order.price);
+    const cancelled = orders.findIndex(entry => isCancellation(entry, order));
     if (cancelled !== -1) {
       orders.splice(cancelled, 1);
       continue;
     }
-    const filled = availableTrades.findIndex(sameOrder);
+    const filled = availableTrades.findIndex(entry => sameOrder(entry, order));
     if (filled === -1) return false;
     availableTrades.splice(filled, 1);
   }
   return true;
+}
+
+function addsIndexActivity(previous, next) {
+  const cancelled = (previous?.pending || []).filter(order => isIndex(order.secid));
+  for (const order of next.pending || []) {
+    if (!isIndex(order.secid)) continue;
+    const match = cancelled.findIndex(old => isDeepStrictEqual(old, order));
+    if (match === -1) return true;
+    cancelled.splice(match, 1);
+  }
+  if (Object.entries(next.positions || {}).some(([secid, position]) =>
+    isIndex(secid) && position.shares > (previous?.positions?.[secid]?.shares || 0)
+  )) return true;
+
+  const trades = addedRecords(previous?.trades || [], next.trades || []);
+  if (trades?.some(entry => isIndex(entry.secid))) return true;
+  const orders = addedRecords(previous?.orders || [], next.orders || []);
+  return orders?.some(entry => {
+    if (!isIndex(entry.secid)) return false;
+    const match = cancelled.findIndex(order => isCancellation(entry, order));
+    if (match === -1) return true;
+    cancelled.splice(match, 1);
+    return false;
+  });
 }
 
 function tradeHistoryDir(current) {
@@ -208,6 +239,10 @@ function mountAccountState(app, directory, checkToken, accountNames) {
             auditTrade(user, 'reject-records', current.revision);
             return res.json({ code: 1, reason: 'records', msg: '保存会丢失持仓、委托或成交记录，已恢复服务端存档',
               revision: current.revision, state: current.value });
+          }
+          if (!reset && addsIndexActivity(current.value, value)) {
+            auditTrade(user, 'reject-index', current.revision);
+            return res.json({ code: 1, msg: '指数不支持模拟委托，请先选择个股' });
           }
           const action = reset ? 'reset' : 'save';
           saveTrade(current, value, action);

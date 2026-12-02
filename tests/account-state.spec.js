@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto');
-const { readFile } = require('node:fs/promises');
+const { mkdir, readFile, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect, useFixedMarket } = require('./fixtures');
 
@@ -19,6 +19,32 @@ test('Chinese accounts have separate storage and stale revisions cannot overwrit
   expect(await put(first, 51000, 1)).toMatchObject({ code: 0, revision: 2 });
   expect(await put(otherDevice, 52000, 1)).toMatchObject({ code: 2, revision: 2, state: { cash: 51000 } });
   expect(await get(second)).toMatchObject({ code: 0, state: { cash: 23000 } });
+});
+
+test('trade state rejects new index activity but keeps old orders cancellable', async ({ request, appUrl, appInstance }) => {
+  const post = async (route, data) => (await request.post(appUrl + '/api/' + route, { data })).json();
+  const owner = '指数存档兼容';
+  const { token } = await post('user/register', { user: owner, hash });
+  const get = () => post('trade/getstate', { token, versioned: true });
+  const save = (state, revision) => post('trade/state', { token, revision, state });
+  const oldIndex = { id: 'I1', secid: '1.000001', side: 'B', price: 10, shares: 100, t: 1, frozen: 1005.01 };
+  expect(await save({ cash: 98994.99, pending: [oldIndex] }, 0)).toMatchObject({ code: 1 });
+  expect(await get()).toMatchObject({ revision: 0, state: null });
+
+  const legacyFolder = path.join(appInstance.dataDir, 'trade');
+  await mkdir(legacyFolder, { recursive: true });
+  const legacyFile = path.join(legacyFolder, owner.replace(/[^\w.-]/g, '_') + '.json');
+  const oldState = { cash: 98994.99, pending: [oldIndex] };
+  await writeFile(legacyFile, JSON.stringify(oldState));
+  expect(await get()).toMatchObject({ revision: 0, state: oldState });
+  const { id, frozen, ...record } = oldIndex;
+  const indexFill = { ...record, orderId: id };
+  expect(await save({ cash: oldState.cash, trades: [indexFill] }, 0)).toMatchObject({ code: 1 });
+  const indexCancellation = { ...indexFill, status: '已撤单' };
+  const szStock = { ...oldIndex, secid: '0.000001', id: 'S1', t: 2 };
+  expect(await save({ cash: oldState.cash, orders: [indexCancellation], pending: [szStock] }, 0))
+    .toMatchObject({ code: 0, revision: 1 });
+  expect(await get()).toMatchObject({ revision: 1, state: { pending: [szStock], orders: [indexCancellation] } });
 });
 
 test('trade state protects records and restores only the current account to a new revision', async ({ request, appUrl, appInstance }) => {

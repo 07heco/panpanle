@@ -66,3 +66,49 @@ test('phone opens a region from the ranking without double tapping', async ({ br
     await context.close();
   }
 });
+
+test.use({ sinaBoards: {
+  diyu_650000: { rows: [
+    { code: '600075', name: '新疆样本', symbol: 'sh600075', trade: '0.000', settlement: '3.630', changepercent: '0.000' },
+    { code: '000002', name: '有报价样本', symbol: 'sz000002', trade: '7.00', changepercent: '1.00' },
+    { code: '600000', name: '退市样本', symbol: 'sh600000', trade: '0.00' },
+  ] },
+  diyu_640000: { rows: [], total: 16, failPage: 1 },
+  diyu_630000: { rows: [] },
+  diyu_620000: { rows: Array.from({ length: 80 }, (_, i) => ({
+    code: String(600100 + i), name: '已收到的成分股', trade: '2.00', changepercent: '1.00',
+  })), total: 85, failPage: 2 },
+} });
+
+test('preserves unpriced constituents and distinguishes empty, failed and partial pages', async ({ page, request, appUrl }) => {
+  const get = async node => (await request.get(appUrl + '/api/sector-stocks?node=' + node)).json();
+  expect(await get('diyu_650000')).toMatchObject({ code: 0, total: 2, list: [
+    { code: '000002', price: 7, pct: 1 },
+    { code: '600075', price: null, pct: null },
+  ] });
+  expect(await get('diyu_640000')).toMatchObject({ code: 1, list: [] });
+  expect(await get('diyu_630000')).toMatchObject({ code: 0, total: 0, list: [] });
+  expect(await get('diyu_620000')).toMatchObject({ code: 0, total: 85, partial: true });
+
+  await page.route('**/api/sectors?type=region', route => route.fulfill({ json: {
+    code: 0, source: 'sina', list: [
+      { code: 'diyu_650000', name: '新疆', pct: 1 },
+      { code: 'diyu_640000', name: '宁夏', pct: 0 },
+      { code: 'diyu_630000', name: '青海', pct: 0 },
+      { code: 'diyu_620000', name: '甘肃', pct: 0 },
+    ],
+  } }));
+  await page.goto(appUrl + '/market/');
+  await page.locator('.region-ranking').getByRole('button', { name: /新疆/ }).click();
+  await expect(page.getByRole('link', { name: '新疆样本' })).toHaveAttribute('href', '/terminal/?secid=1.600075');
+  await expect(page.getByText(/部分报价暂缺/)).toBeVisible();
+  await page.getByRole('button', { name: '市场概览' }).click();
+  await page.locator('.region-ranking').getByRole('button', { name: /宁夏/ }).click();
+  await expect(page.getByText(/成分股加载失败/)).toBeVisible();
+  await page.getByRole('button', { name: '市场概览' }).click();
+  await page.locator('.region-ranking').getByRole('button', { name: /青海/ }).click();
+  await expect(page.getByText('暂无成分股。')).toBeVisible();
+  await page.getByRole('button', { name: '市场概览' }).click();
+  await page.locator('.region-ranking').getByRole('button', { name: /甘肃/ }).click();
+  await expect(page.getByText(/名单部分加载/)).toBeVisible();
+});

@@ -135,6 +135,23 @@ test.describe('phone viewport', () => {
     await expect.poll(() => page.evaluate(() => QuoteBoard._liveTimer)).toBeNull();
   });
 
+  test('phone can switch chart periods and tap back to the quote list', async ({ page, appUrl }) => {
+    await useFixedMarket(page);
+    await page.route('**/api/list?*', route => route.fulfill({ json: {
+      code: 0, total: 1, pagination: { source: 'eastmoney', nextPage: null, complete: true },
+      list: [{ f12: '600519', f13: 1, f14: '贵州茅台', f2: 1500, f3: 1 }],
+    } }));
+    await page.goto(appUrl + '/terminal/');
+    const stock = page.getByRole('cell', { name: '贵州茅台', exact: true });
+    await stock.tap();
+    await expect(page.locator('#chart-stage')).toBeVisible();
+    await page.locator('#period-tabs [data-klt="102"]').tap({ timeout: 4000 });
+    await expect(page.locator('#period-tabs [data-klt="102"]')).toHaveClass(/active/);
+    await page.getByRole('button', { name: '行情报价', exact: true }).tap({ timeout: 4000 });
+    await expect(stock).toBeVisible();
+    await expect(page.locator('#err-banner').filter({ hasText: 'ResizeObserver' })).toHaveCount(0);
+  });
+
   test('sector drill-down keeps the compact layout and refreshes basic fields', async ({ page, appUrl }) => {
     await useFixedMarket(page);
     await page.route('**/api/sectors?**', route => route.fulfill({

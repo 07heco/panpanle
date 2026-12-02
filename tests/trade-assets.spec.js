@@ -13,6 +13,10 @@ test('classic order confirmation accepts one order per dialog and keeps account 
   await page.addInitScript(token => localStorage.setItem('tdx_token', token), token);
   await page.goto(appUrl + '/?view=user&panel=trade');
   await page.waitForFunction(() => Trade.sync.session?.ready);
+  await page.locator('#btn-buy').click();
+  await expect(page.getByText('指数不支持模拟委托，请先选择个股', { exact: true })).toBeVisible();
+  await expect(page.locator('#modal-price')).toBeHidden();
+
   await page.evaluate(() => App.selectSymbol('1.600000', '样本股票'));
   expect(await page.evaluate(() => Trade.todayStr())).toBe('2026-11-30');
 

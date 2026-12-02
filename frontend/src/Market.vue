@@ -19,6 +19,7 @@ const current = shallowRef<Region>();
 const tabs = shallowRef<Region[]>([]);
 const stockRows = shallowRef<Stock[]>([]);
 const stockStatus = shallowRef('');
+const missingStockQuotes = computed(() => stockRows.value.some(stock => stock.price == null || stock.price <= 0));
 const refreshing = shallowRef(false);
 const largest = computed(() => Math.max(1, ...(overview.value?.buckets.map(bucket => bucket.count) ?? [])));
 const dateTime = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium' });
@@ -75,13 +76,14 @@ async function openRegion(region: Region) {
   stockRequest?.abort();
   const controller = stockRequest = new AbortController();
   try {
-    const data = await apiJson<Response & { list: Stock[]; total: number }>(
+    const data = await apiJson<Response & { list: Stock[]; total: number; partial?: boolean }>(
       '/api/sector-stocks?node=' + encodeURIComponent(region.code), { signal: controller.signal }
     );
     if (controller.signal.aborted) return;
     if (data.code !== 0) throw new Error(data.msg || '成分股加载失败。');
     stockRows.value = data.list;
     stockStatus.value = data.list.length ? `已显示 ${data.list.length} 只${data.total > data.list.length ? '，板块共 ' + data.total + ' 只' : ''}` : '暂无成分股。';
+    if (data.partial) stockStatus.value += ' · 名单部分加载';
     if (data.cachedAge != null && data.list.length) stockStatus.value += ` · 名单缓存 ${data.cachedAge} 分钟`;
     const ids = data.list.map(secid);
     for (let offset = 0; offset < ids.length && !controller.signal.aborted; offset += 50) {
@@ -94,7 +96,9 @@ async function openRegion(region: Region) {
         const byCode = new Map(quotes.list.map(quote => [quote.f12, quote]));
         stockRows.value = stockRows.value.map(stock => {
           const quote = byCode.get(stock.code);
-          return quote ? { ...stock, price: quote.f2 ?? stock.price, pct: quote.f3 ?? stock.pct } : stock;
+          return quote && typeof quote.f2 === 'number' && quote.f2 > 0
+            ? { ...stock, price: quote.f2, pct: quote.f3 ?? stock.pct }
+            : stock;
         });
       } catch {
         if (!controller.signal.aborted) stockStatus.value += ' · 部分交易报价未刷新';
@@ -102,7 +106,7 @@ async function openRegion(region: Region) {
       }
     }
   } catch {
-    if (!controller.signal.aborted) stockStatus.value = '成分股暂不可用，请重新选择该地区。';
+    if (!controller.signal.aborted) stockStatus.value = '成分股加载失败，请重新选择该地区。';
   }
 }
 
@@ -194,7 +198,7 @@ onBeforeUnmount(() => {
     <section v-else class="workspace-table">
       <h2>{{ current.name }}成分股</h2>
       <p class="market-message"><a :href="'/community/?scope=region&key=' + encodeURIComponent(current.code)">地区讨论</a></p>
-      <p class="market-message" role="status">{{ stockStatus }}</p>
+      <p class="market-message" role="status">{{ stockStatus }}<template v-if="missingStockQuotes"> · 部分报价暂缺</template></p>
       <div v-if="stockRows.length" class="rank-scroll" tabindex="0">
         <table>
           <thead><tr><th scope="col">证券</th><th scope="col">代码</th><th scope="col">现价</th><th scope="col">涨跌幅</th></tr></thead>

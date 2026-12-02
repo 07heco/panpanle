@@ -121,6 +121,7 @@ const Trade = {
     this.newDay();
     let filled = false;
     for (const o of [...this.state.pending]) {
+      if (App.isIndexSecid(o.secid)) continue;
       const tick = ticks[o.secid];
       if (!tick || !isFinite(tick) || tick <= 0) continue;
       if ((o.side === 'B' && tick <= o.price) || (o.side === 'S' && tick >= o.price)) {
@@ -225,6 +226,7 @@ const Trade = {
   // 买入：提交限价委托，冻结资金后进入队列排队等待撮合；当日买入 T+1 锁定
   // book：{preClose, name}（来自 /api/orderbook，仅用于涨跌停校验）
   buy(secid, name, price, shares, book) {
+    if (App.isIndexSecid(secid)) return { err: '指数不支持模拟委托，请先选择个股' };
     if (!this.canEdit()) return { err: '模拟盘存档正在同步，请稍后重试' };
     this.newDay();
     if (!isFinite(price) || price <= 0) return { err: '委托价格无效' };
@@ -255,6 +257,7 @@ const Trade = {
 
   // 卖出：提交限价委托，冻结持仓（T+1 内不可卖）后进入队列排队等待撮合
   sell(secid, name, price, shares, book) {
+    if (App.isIndexSecid(secid)) return { err: '指数不支持模拟委托，请先选择个股' };
     if (!this.canEdit()) return { err: '模拟盘存档正在同步，请稍后重试' };
     this.newDay();
     const p = this.state.positions[secid];

@@ -998,6 +998,23 @@ app.get('/api/minline', async (req, res) => {
 
 app.get('/api/trends', async (req, res) => {
   const { secid = '1.600519' } = req.query;
+  const sendTrends = payload => {
+    const beijing = new Date(Date.now() + 8 * 3600000);
+    const weekday = beijing.getUTCDay();
+    const iso = beijing.toISOString();
+    const clock = iso.slice(11, 16);
+    if (weekday === 0 || weekday === 6 || clock >= '09:30') return res.json({ code: 0, ...payload });
+
+    const today = iso.slice(0, 10);
+    const list = payload.list.filter(({ time }) => {
+      const point = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/.exec(time);
+      if (!point) return false;
+      const [, date, minute] = point;
+      // 盘前供应商也可能返回标为 09:30 的报价，开盘前只采用有日期的竞价点。
+      return date < today || (date === today && minute >= '09:15' && minute <= '09:25' && minute <= clock);
+    });
+    return res.json({ code: 0, ...payload, list, preOpen: true });
+  };
   const path = `/api/qt/stock/trends2/get?secid=${secid}&iscr=0&fields1=f1,f2,f3,f7,f8&fields2=f51,f52,f53,f54,f55,f56,f57,f58`;
   try {
     const j = await fetchPush2His(path);
@@ -1006,12 +1023,12 @@ app.get('/api/trends', async (req, res) => {
       const p = s.split(',');
       return { time: p[0], open: +p[1], price: +p[2], high: +p[3], low: +p[4], volume: +p[5], amount: +p[6], avg: +p[7] };
     });
-    if (list.length) return res.json({ code: 0, source: 'eastmoney', name: d.name, preClose: d.preClose, list });
+    if (list.length) return sendTrends({ source: 'eastmoney', name: d.name, preClose: d.preClose, list });
     throw new Error('data empty');
   } catch (e) {
     try {
       const t = await txTrends(secid);
-      res.json({ code: 0, source: 'tencent', name: '', preClose: t.preClose, list: t.list });
+      sendTrends({ source: 'tencent', name: '', ...t });
     } catch (e2) { res.json({ code: 1, msg: e.message + ' / ' + e2.message, list: [] }); }
   }
 });
@@ -1986,33 +2003,40 @@ async function buildSinaBoardMap() {
 async function getBoardConstituents(node) {
   const cached = BOARD_CONST_CACHE.get(node);
   if (cached && Date.now() - cached.ts < 60000) return cached;
-  let total = 0;
+  const base = 'https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/';
+  const headers = { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://vip.stock.finance.sina.com.cn/' };
+  const nodeParam = encodeURIComponent(node);
+  let total = null;
   try {
-    const r = await fetch(`https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeStockCount?node=${node}`, {
-      headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://vip.stock.finance.sina.com.cn/' }
-    });
-    const j = await r.json();
-    if (typeof j === 'number') total = j;
-    else if (typeof j === 'string') total = parseInt(j, 10) || 0;
-    else total = (j && j.count) ? j.count : 0;
-  } catch (e) { /* 总数取不到则用成分股数 */ }
-  const stocks = [];
-  let page = 1;
-  try {
-    while (page <= 15) {
-      const r = await fetch(`https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData?page=${page}&num=80&sort=changepercent&asc=0&node=${node}`, {
-        headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://vip.stock.finance.sina.com.cn/' }
-      });
-      const arr = await r.json();
-      if (!Array.isArray(arr) || !arr.length) break;
-      stocks.push(...arr);
-      if (arr.length < 80) break;
-      page++;
+    const response = await fetch(base + 'Market_Center.getHQNodeStockCount?node=' + nodeParam,
+      { headers, signal: AbortSignal.timeout(8000) });
+    if (response.ok) {
+      const count = await response.json();
+      const value = String(count?.count ?? count ?? '').trim();
+      if (/^\d+$/.test(value)) total = Number(value);
     }
-  } catch (e) { /* 部分失败则取已得部分 */ }
+  } catch { /* 有效名单仍可单独使用 */ }
+
+  const stocks = [];
+  let partial = true;
+  for (let page = 1; page <= 15; page++) {
+    try {
+      const response = await fetch(base + 'Market_Center.getHQNodeData?page=' + page
+        + '&num=80&sort=changepercent&asc=0&node=' + nodeParam, { headers, signal: AbortSignal.timeout(8000) });
+      if (!response.ok) throw new Error('新浪成分股接口不可用');
+      const rows = await response.json();
+      if (!Array.isArray(rows) || rows.some(row => !/^\d{6}$/.test(row?.code))) break;
+      stocks.push(...rows);
+      if ((total > 0 && stocks.length >= total) || rows.length < 80) {
+        partial = total > stocks.length;
+        break;
+      }
+    } catch { break; }
+  }
+  if (partial && !stocks.length) throw new Error('板块成分股加载失败，请稍后重试');
   stocks.sort((a, b) => b.changepercent - a.changepercent);
-  const result = { ts: Date.now(), total, stocks };
-  BOARD_CONST_CACHE.set(node, result);
+  const result = { ts: Date.now(), total: total ?? stocks.length, stocks, partial };
+  if (!partial) BOARD_CONST_CACHE.set(node, result);
   return result;
 }
 
@@ -2569,6 +2593,21 @@ const sectorStockFilter = arr => arr.filter(s => {
   return !(p == null || isNaN(p) || p <= 0);
 });
 
+async function sinaSectorStocks(node) {
+  const { stocks, total, partial } = await getBoardConstituents(node);
+  // 没有时点报价的证券仍属于板块。保持空值，交给现有报价回填。
+  const list = stocks.filter(row => !DEAD_STOCKS.has(String(row.code)) && !/退/.test(row.name || ''))
+    .map(({ code, name, symbol, trade, changepercent, amount }) => {
+      const price = Number(trade);
+      const pct = changepercent == null || changepercent === '' ? NaN : Number(changepercent);
+      const priced = Number.isFinite(price) && price > 0;
+      return { code, name, symbol, amount, price: priced ? price : null,
+        pct: priced && Number.isFinite(pct) ? pct : null };
+    });
+  if (partial && !list.length) throw new Error('板块成分股加载失败，请稍后重试');
+  return { list, total: partial ? total : list.length, partial };
+}
+
 // 东财板块名 → 新浪板块节点匹配：精确 → 双向前缀（影视概念→影视音像）→ 双向包含（取新浪名最短者）
 function matchSinaNode(bkName) {
   const n = normBoardName(bkName);
@@ -2668,13 +2707,10 @@ async function fetchBoardLive(bk) {
   const bkName = EM_BOARD_TYPES.names.get(bk) || '';
   const sinaNode = matchSinaNode(bkName);
   if (sinaNode) {
-    const c = await getBoardConstituents(sinaNode);   // 抛错交给上层
-    const kept = sectorStockFilter((c.stocks || []).map(s => ({
-      code: s.code, name: s.name, symbol: s.symbol, price: s.trade, pct: s.changepercent, amount: s.amount
-    })));
-    if (kept.length) {
-      writeSsCache(bk, { list: kept, total: kept.length });
-      return { list: kept, total: kept.length, source: 'sina-fallback' };
+    const result = await sinaSectorStocks(sinaNode);
+    if (result.list.length) {
+      if (!result.partial) writeSsCache(bk, { list: result.list, total: result.total });
+      return { ...result, source: 'sina-fallback' };
     }
   }
   const err = new Error(bkName ? '板块成分股加载失败（东财与新浪均不可达），请稍后重试'
@@ -2709,7 +2745,7 @@ app.get('/api/sector-stocks', async (req, res) => {
     // ① 无缓存（或强制 fresh）→ 实时抓取
     try {
       const r = await fetchBoardLive(node);
-      return res.json({ code: 0, total: r.total, list: r.list, source: r.source });
+      return res.json({ code: 0, total: r.total, list: r.list, source: r.source, partial: r.partial });
     } catch (e) {
       if (hasCache) {   // 实时失败但有旧缓存：宁可给旧数据也不给空表
         return res.json({ code: 0, total: cc.total || cc.list.length, list: cc.list, source: 'cache-stale', cachedAge: Math.round((Date.now() - cc.ts) / 60000) });
@@ -2719,11 +2755,7 @@ app.get('/api/sector-stocks', async (req, res) => {
   }
   // 新浪板块节点（gn_ / hangye_ / diyu_，来自底部「板块」面板）
   try {
-    const c = await getBoardConstituents(node);
-    const list = sectorStockFilter(c.stocks.map(s => ({
-      code: s.code, name: s.name, symbol: s.symbol, price: s.trade, pct: s.changepercent, amount: s.amount
-    })));
-    res.json({ code: 0, total: list.length, list });
+    res.json({ code: 0, ...await sinaSectorStocks(node) });
   } catch (e) { res.json({ code: 1, msg: e.message, list: [] }); }
 });
 

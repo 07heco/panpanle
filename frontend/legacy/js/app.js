@@ -5,7 +5,7 @@
     if (!b) {
       b = document.createElement('div');
       b.id = 'err-banner';
-      b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:999;background:#7f1d1d;color:#fff;padding:6px 12px;font-size:12px;';
+      b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:999;background:#7f1d1d;color:#fff;padding:6px 12px;font-size:12px;pointer-events:none;';
       (document.body || document.documentElement).appendChild(b);
     }
     b.textContent = '⚠ 脚本错误: ' + msg;
@@ -415,7 +415,7 @@ const App = {
   // 指数不是个股：沪市指数 1.000xxx（上证指数/科创50…）、深市指数 0.399xxx（深证成指/创业板指…）
   // 这类代码一律不允许写入板块，避免双击指数条被误加入自选
   isIndexSecid(secid) {
-    return /^1\.000\d{3}$/.test(String(secid || '')) || /^0\.399\d{3}$/.test(String(secid || ''));
+    return /^(?:1\.000|0\.(?:399|899))\d{3}$/.test(String(secid || ''));
   },
 
   addToWatchlist(secid, name) {
@@ -1037,6 +1037,12 @@ function initSplitters() {
   }
 
   function applyZone(ratio) {
+    // The compact terminal uses a stacked layout whose height follows its contents.
+    if (QuoteBoard.isCompact()) {
+      stage.style.removeProperty('height');
+      boards.style.removeProperty('height');
+      return;
+    }
     const hidden = boards.classList.contains('hidden');
     zs.classList.toggle('hidden', hidden);
     const avail = zoneAvail();
@@ -1923,6 +1929,10 @@ onTerminalReady(() => {
     clearTimeout(modalCloseTimer);
     const request = ++modalRequest;
     const secid = reorder?.secid || App.secid;
+    if (App.isIndexSecid(secid)) {
+      UserMod.toast('指数不支持模拟委托，请先选择个股');
+      return;
+    }
     const name = reorder?.name || ChartMod.symbolName || secid.split('.')[1];
     modalSide = side;
     modalBook = null;

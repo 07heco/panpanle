@@ -14,6 +14,7 @@ body.vue-terminal main#layout { width: 100%; padding: 0; margin: 0; }
   body.vue-terminal .search-wrap, body.vue-terminal #search-input { width: 100%; }
   body.vue-terminal #layout { flex-direction: column; overflow: auto; }
   body.vue-terminal #layout .v-split,
+  body.vue-terminal #zone-split,
   body.vue-terminal.view-analysis #h-split,
   body.vue-terminal.view-analysis #bottom-tabs,
   body.vue-terminal.view-analysis #bottom-panel { display: none; }

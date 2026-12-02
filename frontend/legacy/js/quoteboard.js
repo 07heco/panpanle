@@ -731,7 +731,8 @@ const QuoteBoard = {
       // ① 先出表：直接用本地缓存的成分股名单 + 缓存行情渲染（接口已缓存优先，全程毫秒级）
       this.renderWideBoard(secids, base);
       const hintEl = document.getElementById('qb-hint');
-      if (hintEl) hintEl.textContent = `当前板块：${name} · ${j.list.length} 只 · 行情补全中…`;
+      const listStatus = `当前板块：${name} · ${j.list.length} 只${j.partial ? ' · 名单部分加载' : ''}`;
+      if (hintEl) hintEl.textContent = listStatus + ' · 行情补全中…';
       // ② 再补全：142 列实时字段后台加载（分笔/财务/K线派生，1~3s），
       //    完成后原地合并重绘（不重建表头、不重置滚动、保留用户排序），避免「点了要等几秒才出表」
       const quotes = this.isCompact() ? this.fetchBasicQuotes(secids) : this.fetchQuotes(secids);
@@ -742,7 +743,7 @@ const QuoteBoard = {
         Object.assign(d.map, map);
         if (this._qbSort) this.applyQbSort();
         this.vbRender(true);
-        if (hintEl) hintEl.textContent = `当前板块：${name} · ${j.list.length} 只 · 点击个股进入「个股分析」`;
+        if (hintEl) hintEl.textContent = listStatus + ' · 点击个股进入「个股分析」';
       }).catch(() => {});
     } catch (e) {
       if (generation === this.qbGen && this.kind === 'sectorStocks') {

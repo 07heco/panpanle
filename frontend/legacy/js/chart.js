@@ -1323,7 +1323,7 @@ const ChartMod = {
   // 拉取失败/为空时自动重试一次（上游偶发瞬断）
   async fetchWithRetry(fetcher, delay = 1500) {
     let j = await fetcher();
-    if (!j || j.code !== 0 || !j.list || !j.list.length) {
+    if (!j || j.code !== 0 || !j.list || (!j.list.length && !j.preOpen)) {
       await new Promise(r => setTimeout(r, delay));
       j = await fetcher();
     }
@@ -1612,7 +1612,10 @@ const ChartMod = {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const d = this.trendsData;
-    document.getElementById('trends-auction').textContent = !d || d.date ? '' : d.auction ? '开盘集合竞价' : '暂无当日竞价数据';
+    const auctionLabel = document.getElementById('trends-auction');
+    if (!d || d.date) auctionLabel.textContent = '';
+    else if (d.auction) auctionLabel.textContent = '开盘集合竞价';
+    else auctionLabel.textContent = d.preOpen ? '等待开盘，暂无当日竞价数据' : '暂无当日竞价数据';
     if (!d || !d.list.length) return;
     const pre = d.preClose;
     const list = d.list;
