@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue';
+import { defineAsyncComponent, nextTick, onMounted, ref } from 'vue';
 import './terminal.css';
 
 const shell = ref('');
 const error = ref('');
 const loading = ref(true);
+const market = location.pathname.split('/')[1] === 'market';
+const Market = defineAsyncComponent(() => import('./Market.vue'));
 
 function loadScript(src: string) {
   return new Promise<void>((resolve, reject) => {
@@ -46,6 +48,10 @@ onMounted(async () => {
       anchor.href = url;
       button.replaceWith(anchor);
     }
+    if (market) {
+      source.querySelector('#main-nav button.active')?.classList.remove('active');
+      source.querySelector('#main-nav a[href="/market/"]')?.setAttribute('aria-current', 'page');
+    }
     for (const script of source.querySelectorAll('script')) script.remove();
     shell.value = source.body.innerHTML;
     await nextTick();
@@ -66,4 +72,5 @@ onMounted(async () => {
   <p v-if="error" class="terminal-status" role="alert">{{ error }} <a href="/">打开经典终端</a></p>
   <!-- The template is supplied by this application's existing static entry. -->
   <div id="terminal-shell" :inert="loading || Boolean(error)" v-html="shell"></div>
+  <Market v-if="market && !loading && !error" />
 </template>

@@ -723,8 +723,12 @@ function setView(v) {
   document.body.classList.toggle('view-offline', v === 'offline');
   document.body.classList.toggle('view-hist', v === 'hist');
   document.body.classList.toggle('view-user', v === 'user');
+  document.body.classList.toggle('view-market', v === 'market');
   document.querySelectorAll('#main-nav button[data-view]').forEach(b =>
     b.classList.toggle('active', b.dataset.view === v));
+  const marketNav = document.querySelector('#main-nav a[href="/market/"]');
+  if (v === 'market') marketNav?.setAttribute('aria-current', 'page');
+  else marketNav?.removeAttribute('aria-current');
   // 进入个股分析：图表容器刚从 display:none 恢复，需要重算尺寸与参数行定位
   if (v === 'analysis') {
     requestAnimationFrame(() => { try { ChartMod.stageResized(); } catch (e) {} });
@@ -799,7 +803,7 @@ const NavHistory = {
       } else if (s.view === 'user') {
         setView('user');
         if (s.userPage) setUserPage(s.userPage);
-      } else if (s.view === 'offline' || s.view === 'hist') {
+      } else if (s.view === 'offline' || s.view === 'hist' || s.view === 'market') {
         setView(s.view);
       } else {
         setView('quote');
@@ -1412,7 +1416,7 @@ onTerminalReady(() => {
   });
 
   // 默认进入「行情报价」主界面；?secid=... 深链则直开个股分析
-  safe('视图初始化', () => setView('quote'));
+  safe('视图初始化', () => setView(location.pathname.split('/')[1] === 'market' ? 'market' : 'quote'));
   safe('深链/预载', () => {
     const q = new URLSearchParams(location.search);
     const qSecid = q.get('secid');

@@ -31,26 +31,41 @@ function shade(value?: number | null) {
         @dblclick="shape.region && emit('open', shape.region)">
         <title>{{ shape.full }} {{ shape.region?.pct == null ? '暂无行情' : shape.region.pct.toFixed(2) + '%' }}</title>
       </path>
+      <g v-for="shape in provinces" :key="'label-' + shape.a" class="province-label" aria-hidden="true">
+        <text :x="shape.x" :y="shape.y">{{ shape.n }}</text>
+        <text v-if="shape.region?.pct != null" :x="shape.x" :y="shape.y + 12" class="province-percent">
+          {{ shape.region.pct > 0 ? '+' : '' }}{{ shape.region.pct.toFixed(2) }}%
+        </text>
+      </g>
       <svg :x="map.w - 110" :y="map.h - 165" width="100" height="155" :viewBox="`0 0 ${map.jd.w} ${map.jd.h}`" aria-hidden="true">
         <path v-for="line in map.jd.d" :key="line" :d="line" fill="none" stroke="#8c9ab0" stroke-width="1.5" />
       </svg>
     </svg>
     <figcaption>
       <span v-if="province">{{ province.full }} {{ province.region?.pct == null ? '暂无行情' : province.region.pct.toFixed(2) + '%' }}</span>
-      <span v-else>红色上涨 · 绿色下跌 · 灰色平盘或暂无行情</span>
+      <template v-else>
+        <strong>涨跌幅</strong>
+        <span class="map-scale" aria-hidden="true"></span>
+        <span class="map-scale-labels"><span>&lt;-9%</span><span>0</span><span>&gt;9%</span></span>
+        <span>灰色 · 平盘或暂无行情</span>
+      </template>
       <button v-if="province?.region" type="button" @click="emit('open', province.region)">查看成分股</button>
+      <a href="https://datav.aliyun.com/portal/school/atlas/area_selector" target="_blank" rel="noopener noreferrer">地图边界来源：阿里云 DataV</a>
     </figcaption>
-    <a href="https://datav.aliyun.com/portal/school/atlas/area_selector" target="_blank" rel="noopener noreferrer">地图边界来源：阿里云 DataV</a>
   </figure>
 </template>
 
 <style scoped>
-.map { margin: 0; min-width: 0; }
-.map > svg { display: block; width: 100%; height: auto; max-height: 440px; }
+.map { display: flex; align-items: flex-start; gap: 12px; margin: 0; min-width: 0; }
+.map > svg { display: block; flex: 1; min-width: 0; height: auto; max-height: 68vh; }
+.province-label { pointer-events: none; font-size: 10px; font-weight: bold; fill: #fff; text-anchor: middle; }
+.province-percent { font: bold 9px Consolas, monospace; }
+.map-scale { height: 9px; border-radius: 2px; background: linear-gradient(to right, #22c55e, #444c59, #ef4444); }
+.map-scale-labels { display: flex; justify-content: space-between; }
 .map > svg > path { stroke: #0d1117; stroke-width: 1.25px; fill-rule: evenodd; }
 .map path[role="button"] { cursor: pointer; }
 .map path:is(:focus, :hover, [aria-pressed="true"]) { stroke: #d4e3ff; stroke-width: 3px; outline: none; }
-.map figcaption { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 0; color: var(--muted); }
+.map figcaption { display: grid; gap: 6px; width: 152px; margin-top: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); }
 .map button { min-height: 36px; color: var(--accent); border: 1px solid var(--border); background: var(--surface); border-radius: 4px; cursor: pointer; }
 .map a { font-size: 12px; }
 </style>

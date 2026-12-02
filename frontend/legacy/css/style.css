@@ -1090,7 +1090,8 @@ body.wl-expanded #watchlist-panel {
 /* ===== 主界面视图切换：行情报价（默认） / 个股分析 / 用户模块 ===== */
 #quote-board { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; }
 body.view-quote #layout { display: none; }
-body.view-analysis #quote-board { display: none; }
+body.view-analysis #quote-board,
+body.view-market :is(#layout, #quote-board, #bottom-panel, #bottom-tabs, #h-split) { display: none; }
 body.view-quote.quote-ranking #quote-board { flex: 0 0 auto; }
 body.view-quote.quote-ranking #bottom-tabs,
 body.view-quote.quote-ranking #h-split,
@@ -1410,7 +1411,7 @@ body.view-user #layout, body.view-user #quote-board { display: none; }
 }
 #main-nav a { display: inline-flex; align-items: center; text-decoration: none; }
 #main-nav :is(button, a):hover { color: var(--text); background: var(--panel); }
-#main-nav button.active { color: #ffb84d; border-bottom-color: #ffb84d; font-weight: 600; }
+#main-nav :is(button.active, a[aria-current="page"]) { color: #ffb84d; border-bottom-color: #ffb84d; font-weight: 600; }
 
 /* 行情报价顶部板块切换条（通达信式） */
 #qb-tabs {

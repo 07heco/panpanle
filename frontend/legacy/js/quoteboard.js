@@ -115,6 +115,10 @@ const QuoteBoard = {
 
     // 返回：优先按 ESC 导航历史逐步回退，栈空再退回板块列表 / 行情报价
     document.getElementById('qb-back').addEventListener('click', () => {
+      if (this.kind === 'sectorStocks' && this.sectorBk === this.marketRegion) {
+        location.assign('/market/');
+        return;
+      }
       if (!(typeof NavHistory !== 'undefined' && NavHistory.back())) {
         this.activateTab(this.kind === 'sectorStocks' ? 'sector' : 'quote');
       }
@@ -136,7 +140,15 @@ const QuoteBoard = {
     // 加入到指定板块 弹窗
     this.bindBoardPicker();
 
-    // 默认加载行情报价
+    const params = new URLSearchParams(location.search);
+    const region = params.get('region');
+    if (App.view === 'quote' && region && /^(?:diyu_\d{6}|BK\d{4})$/i.test(region)) {
+      const name = params.get('name') || region;
+      this.marketRegion = region;
+      this._sectorType = 'region';
+      this.openSector(region, /^[\p{Script=Han}A-Za-z0-9 ·-]{1,40}$/u.test(name) ? name : region);
+      return;
+    }
     this.activateTab('quote');
   },
 
@@ -714,13 +726,15 @@ const QuoteBoard = {
     this.showTable();
     const tb = document.getElementById('qb-table');
     tb.innerHTML = `<tbody><tr><td style="color:var(--dim);padding:14px">「${name}」成分股加载中…</td></tr></tbody>`;
-    document.getElementById('qb-back').classList.remove('hidden');
+    const back = document.getElementById('qb-back');
+    back.classList.remove('hidden');
+    back.textContent = bk === this.marketRegion ? '← 返回市场概览' : '← 返回板块列表';
     document.getElementById('qb-hint').textContent = `当前板块：${name} · 点击个股进入「个股分析」`;
     try {
       const j = await API.sectorStocks(bk);
       if (generation !== this.qbGen || this.kind !== 'sectorStocks') return;
       if (j.code !== 0 || !j.list || !j.list.length) {
-        const msg = j.msg || '该板块暂无成分股数据';
+        const msg = j.code === 0 ? '暂无成分股。' : '成分股加载失败。';
         tb.innerHTML = `<tbody><tr><td style="color:var(--dim);padding:14px">${msg}，<a href="#" id="qb-ss-retry" style="color:var(--accent)">点击重试</a></td></tr></tbody>`;
         const rb = document.getElementById('qb-ss-retry');
         if (rb) rb.onclick = ev => { ev.preventDefault(); this.openSector(bk, name); };
@@ -751,7 +765,8 @@ const QuoteBoard = {
         Object.assign(d.map, map);
         if (this._qbSort) this.applyQbSort();
         this.vbRender(true);
-        if (hintEl) hintEl.textContent = listStatus + ' · 点击个股进入「个股分析」';
+        const missing = secids.some(id => !(d.map[id]?.price > 0));
+        if (hintEl) hintEl.textContent = listStatus + (missing ? ' · 部分报价暂缺' : '') + ' · 点击个股进入「个股分析」';
       }).catch(() => {});
     } catch (e) {
       if (generation === this.qbGen && this.kind === 'sectorStocks') {

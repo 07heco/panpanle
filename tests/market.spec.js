@@ -1,4 +1,4 @@
-const { test, expect } = require('./fixtures');
+const { test, expect, useFixedMarket } = require('./fixtures');
 
 test.use({ quoteSnapshot: {
   ts: Date.parse('2025-11-30T08:00:00Z'),
@@ -25,30 +25,35 @@ test('market overview counts valid samples and keeps cached results through a re
 });
 
 async function mockRegions(page) {
+  await useFixedMarket(page);
   await page.route('**/api/sectors?type=region', route => route.fulfill({ json: {
     code: 0, source: 'em-cache', cachedAge: 2,
     list: [{ code: 'diyu_110000', name: '北京', pct: 0.5 }, { code: 'BK0123', name: '广东', pct: -1 }],
   } }));
   await page.route('**/api/sector-stocks?*', route => route.fulfill({ json: { code: 0, total: 1,
-    list: [{ code: '600000', symbol: 'sh600000', name: '样本证券' }],
+    list: [{ code: '600000', symbol: 'sh600000', name: '样本证券', price: 10, pct: 0.5 }],
   } }));
   await page.route('**/api/ulist?*', route => route.fulfill({ json: {
     code: 0, list: [{ f12: '600000', f2: 10, f3: 0.5 }],
   } }));
 }
 
-test('desktop map and ranking share data and open closable region tabs', async ({ page, appUrl }) => {
+test('desktop map and ranking share data and open the quote board', async ({ page, appUrl }) => {
   await mockRegions(page);
   await page.goto(appUrl + '/market/');
   const shape = page.getByRole('button', { name: '北京市' });
   await shape.click();
   await expect(page.getByText('北京市 0.50%', { exact: true }).last()).toBeVisible();
   await shape.dblclick();
-  await expect(page.getByRole('heading', { name: '北京成分股' })).toBeVisible();
-  await expect(page.getByRole('link', { name: '样本证券' })).toHaveAttribute('href', '/terminal/?secid=1.600000');
-  await expect(page.getByRole('cell', { name: '0.50%' })).toBeVisible();
-  await page.getByRole('button', { name: '关闭北京' }).click();
-  await expect(page.getByRole('heading', { name: '地区涨跌' })).toBeVisible();
+  await expect(page).toHaveURL(/region=diyu_110000/);
+  await expect(page.locator('#qb-hint')).toContainText('北京');
+  await expect(page.getByRole('cell', { name: '+0.50%' })).toBeVisible();
+  await page.getByRole('cell', { name: '样本证券' }).click();
+  await expect(page.locator('#chart-stage')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('cell', { name: '样本证券' })).toBeVisible();
+  await page.getByRole('button', { name: /返回市场概览/ }).click();
+  await expect(page.getByRole('heading', { name: '地区涨跌榜' })).toBeVisible();
 });
 
 test('phone opens a region from the ranking without double tapping', async ({ browser, appUrl }) => {
@@ -57,10 +62,11 @@ test('phone opens a region from the ranking without double tapping', async ({ br
     const page = await context.newPage();
     await mockRegions(page);
     await page.goto(appUrl + '/market/');
-    await page.getByRole('button', { name: '广东 -1.00%' }).tap();
-    await expect(page.getByRole('heading', { name: '广东成分股' })).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    await page.getByRole('button', { name: '市场概览' }).tap();
+    await page.getByRole('list', { name: '跌幅榜' }).getByRole('button', { name: '广东 -1.00%' }).tap();
+    await expect(page).toHaveURL(/region=BK0123/);
+    await expect(page.locator('#qb-hint')).toContainText('广东');
+    await expect(page.locator('#qb-table th[data-sort="amount"]')).toBeAttached();
+    await page.getByRole('button', { name: /返回市场概览/ }).tap();
     await expect(page.getByText('东方财富缓存 · 缓存 2 分钟')).toBeVisible();
   } finally {
     await context.close();
@@ -99,16 +105,16 @@ test('preserves unpriced constituents and distinguishes empty, failed and partia
     ],
   } }));
   await page.goto(appUrl + '/market/');
-  await page.locator('.region-ranking').getByRole('button', { name: /新疆/ }).click();
-  await expect(page.getByRole('link', { name: '新疆样本' })).toHaveAttribute('href', '/terminal/?secid=1.600075');
+  await page.getByRole('list', { name: '涨幅榜' }).getByRole('button', { name: /新疆/ }).click();
+  await expect(page.locator('#qb-table tr[data-secid="1.600075"]').getByText('新疆样本')).toBeVisible();
   await expect(page.getByText(/部分报价暂缺/)).toBeVisible();
-  await page.getByRole('button', { name: '市场概览' }).click();
-  await page.locator('.region-ranking').getByRole('button', { name: /宁夏/ }).click();
+  await page.getByRole('button', { name: /返回市场概览/ }).click();
+  await page.getByRole('list', { name: '涨幅榜' }).getByRole('button', { name: /宁夏/ }).click();
   await expect(page.getByText(/成分股加载失败/)).toBeVisible();
-  await page.getByRole('button', { name: '市场概览' }).click();
-  await page.locator('.region-ranking').getByRole('button', { name: /青海/ }).click();
-  await expect(page.getByText('暂无成分股。')).toBeVisible();
-  await page.getByRole('button', { name: '市场概览' }).click();
-  await page.locator('.region-ranking').getByRole('button', { name: /甘肃/ }).click();
+  await page.getByRole('button', { name: /返回市场概览/ }).click();
+  await page.getByRole('list', { name: '涨幅榜' }).getByRole('button', { name: /青海/ }).click();
+  await expect(page.getByText(/暂无成分股/)).toBeVisible();
+  await page.getByRole('button', { name: /返回市场概览/ }).click();
+  await page.getByRole('list', { name: '涨幅榜' }).getByRole('button', { name: /甘肃/ }).click();
   await expect(page.getByText(/名单部分加载/)).toBeVisible();
 });
