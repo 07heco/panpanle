@@ -88,21 +88,25 @@ onBeforeUnmount(() => document.removeEventListener('panpanle:account-changed', s
 .profile-layout header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 10px; }
 .profile-layout h2 { font-size: 14px; color: var(--yellow); }
 .profile-layout header span { color: var(--dim); }
-.profile-card { display: flex; gap: 22px; padding: 18px 20px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+.profile-card { display: flex; gap: 22px; padding: 18px 20px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); }
 .avatar-column { display: grid; align-content: start; justify-items: center; width: 132px; gap: 8px; }
 .avatar-column img, .avatar-placeholder { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; background: var(--panel2); }
 .avatar-placeholder { display: grid; place-items: center; font-size: 48px; }
 .avatar-input { position: relative; cursor: pointer; }
 .avatar-input input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .avatar-input:focus-within { outline: 1px solid var(--accent); }
-.profile-fields { display: grid; flex: 1; gap: 10px; min-width: 0; }
+.profile-fields { display: grid; flex: 1; gap: 8px; min-width: 0; }
 .profile-fields label { display: grid; grid-template-columns: 54px 1fr; align-items: center; }
+.profile-fields :is(input, textarea), .profile-card button { padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel2); color: var(--text); font: inherit; }
+.profile-fields input { border-radius: 6px; }
+.profile-fields button { justify-self: end; cursor: pointer; }
+@media (min-width: 901px) {
+  .profile-card { padding: 16px 18px; }
+}
 @media (max-width: 760px) {
   .profile-card { flex-direction: column; gap: 14px; padding: 14px; }
   .avatar-column { width: 100%; justify-items: start; }
   .profile-fields label { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .profile-fields :is(input, textarea, button), .avatar-input { min-height: 44px; font-size: 16px; }
 }
-.profile-fields :is(input, textarea), .profile-card button { padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel2); color: var(--text); font: inherit; }
-.profile-fields button { justify-self: end; cursor: pointer; }
 </style>

@@ -211,9 +211,10 @@ onBeforeUnmount(() => {
 <style scoped>
 .community-layout { width: 100%; max-width: 1040px; margin: 0 auto; padding: 16px 18px; }
 .community-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-.community-head h2 { color: var(--yellow); font-size: 14px; }
+.community-head h2 { color: var(--yellow); font-size: 14px; line-height: 1.4; }
 .scope-tabs, .scope-fields, .compose-actions, .post-author, .section-actions { display: flex; align-items: center; gap: 6px; }
 .scope-tabs, .scope-fields { margin-bottom: 7px; }
+.scope-fields { row-gap: 8px; }
 .scope-tabs button[aria-pressed="true"] { color: var(--yellow); border-color: var(--yellow); background: rgb(246 195 67 / 10%); }
 .scope-fields, .compose-actions, time { color: var(--dim); }
 .compose, .post { margin-top: 6px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: #1a2029; }

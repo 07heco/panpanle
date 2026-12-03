@@ -6,7 +6,7 @@ type Region = { code: string; name: string; pct: number | null };
 const props = defineProps<{ regions: Region[] }>();
 const emit = defineEmits<{ open: [region: Region] }>();
 const selected = shallowRef<number>();
-const names = computed(() => new Map(props.regions.map(region => [region.name, region])));
+const names = computed(() => new Map(props.regions.map(region => [region.name.trim().replace(/板块$/, '').trim(), region])));
 const codes = computed(() => new Map(props.regions.map(region => [region.code, region])));
 const provinces = computed(() => map.provinces.map(shape => ({
   ...shape,
@@ -15,7 +15,8 @@ const provinces = computed(() => map.provinces.map(shape => ({
 const province = computed(() => provinces.value.find(shape => shape.a === selected.value));
 
 function shade(value?: number | null) {
-  if (!value) return '#293546';
+  if (value == null) return '#293546';
+  if (value === 0) return '#444c59';
   const intensity = 26 + Math.min(9, Math.abs(value)) * 3.5;
   return value > 0 ? `hsl(0 65% ${intensity}%)` : `hsl(146 55% ${intensity}%)`;
 }
@@ -48,7 +49,7 @@ function shade(value?: number | null) {
         <strong>涨跌幅</strong>
         <span class="map-scale" aria-hidden="true"></span>
         <span class="map-scale-labels"><span>&lt;-9%</span><span>0</span><span>&gt;9%</span></span>
-        <span>灰色 · 平盘或暂无行情</span>
+        <span><span class="no-quote-swatch" aria-hidden="true"></span> 暂无行情</span>
       </template>
       <button v-if="province?.region" type="button" @click="emit('open', province.region)">查看成分股</button>
       <a href="https://datav.aliyun.com/portal/school/atlas/area_selector" target="_blank" rel="noopener noreferrer">地图边界来源：阿里云 DataV</a>
@@ -69,6 +70,7 @@ function shade(value?: number | null) {
 .map figcaption { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; padding-block: 7px; color: var(--muted); }
 .map-scale { width: 80px; }
 .map-scale-labels { gap: 6px; }
+.no-quote-swatch { display: inline-block; width: 10px; height: 10px; background: #293546; border: 1px solid var(--border); vertical-align: -1px; }
 .map button { min-height: 36px; color: var(--accent); border: 1px solid var(--border); background: var(--surface); border-radius: 4px; cursor: pointer; }
 .map a { color: #93c5fd; font-size: 11px; }
 @media (max-width: 1180px) {

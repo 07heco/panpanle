@@ -2619,7 +2619,7 @@ app.get('/api/sectors', async (req, res) => {
     const cache = JSON.parse(fs.readFileSync(SECTORS_CACHE_FILE, 'utf8'));
     const c = cache[type];
     if (c && c.list && c.list.length && Date.now() - c.ts < 12 * 3600 * 1000) {
-      return res.json({ code: 0, list: c.list, source: 'em-cache', cachedAge: Math.round((Date.now() - c.ts) / 60000) });
+      return res.json({ code: 0, list: c.list, source: 'em-cache', cachedAt: c.ts, cachedAge: Math.round((Date.now() - c.ts) / 60000) });
     }
   } catch (e) { /* 无缓存文件 */ }
   // ③ 回落新浪（无涨跌家数，up/flat/down 置 null，前端显示 --）

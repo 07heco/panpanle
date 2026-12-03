@@ -6,13 +6,13 @@ import { apiJson } from './api';
 type Overview = { total: number; listed?: number; up: number; flat: number; down: number; avg: number;
   buckets: { label: string; count: number; direction: number }[]; source: string; ts: number; dataTs?: number; stale: boolean; complete?: boolean };
 type Region = { code: string; name: string; pct: number | null; count?: number };
-type Response = { code: number; msg?: string; source?: string; cachedAge?: number };
+type Response = { code: number; msg?: string; source?: string; cachedAge?: number; cachedAt?: number };
 const overview = shallowRef<Overview>();
 const regions = shallowRef<Region[]>([]);
 const regionSource = shallowRef('');
 const overviewError = shallowRef('');
 const regionError = shallowRef('');
-const fallingRegions = computed(() => regions.value.slice().reverse());
+const ascendingRegions = computed(() => [...regions.value].sort((a, b) => (a.pct ?? Infinity) - (b.pct ?? Infinity)));
 const refreshing = shallowRef(false);
 const regionView = shallowRef<'ranking' | 'map'>('ranking');
 const largest = computed(() => Math.max(1, ...(overview.value?.buckets.map(bucket => bucket.count) ?? [])));
@@ -51,7 +51,8 @@ async function refresh() {
   if (boards.status === 'fulfilled' && boards.value.code === 0 && boards.value.list.length) {
     regions.value = [...boards.value.list].sort((a, b) => (b.pct ?? -Infinity) - (a.pct ?? -Infinity));
     regionSource.value = ({ eastmoney: '东方财富', sina: '新浪', 'em-cache': '东方财富缓存', 'local-calc': '本地行情计算' } as Record<string, string>)[boards.value.source ?? ''] ?? '';
-    if (boards.value.cachedAge != null) regionSource.value += ` · 缓存 ${boards.value.cachedAge} 分钟`;
+    if (boards.value.cachedAt != null) regionSource.value += ` · 记录于 ${dateTime.format(boards.value.cachedAt)}`;
+    if (boards.value.cachedAge != null) regionSource.value += ` · 已缓存 ${boards.value.cachedAge} 分钟`;
     regionError.value = '';
   } else {
     regionError.value = '地区行情暂不可用。';
@@ -97,7 +98,7 @@ onBeforeUnmount(() => {
     <div class="market-layout" :data-region-view="regionView">
       <div class="market-summary">
         <section class="market-card">
-          <h2>涨跌分布</h2>
+          <h2>全市场个股涨跌分布</h2>
           <p v-if="overviewError" class="market-message" role="status">{{ overviewError }}{{ overview ? ' 下方保留上次结果。' : '' }}</p>
           <p v-else-if="!overview && refreshing" class="market-message" role="status">正在读取行情样本…</p>
           <template v-if="overview">
@@ -134,7 +135,7 @@ onBeforeUnmount(() => {
           <p v-if="regionError" class="market-message" role="status">{{ regionError }}{{ regions.length ? ' 下方保留上次结果。' : '' }}</p>
           <p v-if="regionSource" class="market-message">{{ regionSource }}</p>
           <div v-if="regions.length" class="region-columns">
-            <ol v-for="{label, rows} in [{label: '涨幅榜', rows: regions}, {label: '跌幅榜', rows: fallingRegions}]"
+            <ol v-for="{label, rows} in [{label: '涨跌幅由高到低', rows: regions}, {label: '涨跌幅由低到高', rows: ascendingRegions}]"
               :key="label" class="region-ranking" :aria-label="label">
               <li class="rank-title" aria-hidden="true">{{ label }}</li>
               <li v-for="(region, index) in rows" :key="region.code">
@@ -150,8 +151,10 @@ onBeforeUnmount(() => {
       <section id="market-region-map" class="market-card map-card">
         <header class="map-heading">
           <h2>地区涨跌分布</h2>
-          <p class="market-message">按地域板块成分股加权涨跌幅 · <strong>双击省份进入该地区板块</strong></p>
+          <p class="market-message">地区板块涨跌幅 · <strong>双击省份进入该地区板块</strong></p>
         </header>
+        <p v-if="regionError" class="market-message" role="status">{{ regionError }}{{ regions.length ? ' 下方保留上次结果。' : '' }}</p>
+        <p v-if="regionSource" class="market-message">{{ regionSource }}</p>
         <MarketRegionMap :regions="regions" @open="openRegion" />
       </section>
     </div>
@@ -162,9 +165,10 @@ onBeforeUnmount(() => {
 .market-page {
   --muted: var(--dim);
   --surface: var(--panel2);
-  --gain: #ff6161;
-  --loss: #35d98a;
+  --gain: var(--up);
+  --loss: var(--down);
   width: 100%; flex: 1; min-height: 0; overflow: auto; padding: 16px 18px 20px; font-size: 13px;
+  background: var(--bg);
 }
 body:not(.view-market) .market-page { display: none; }
 .gain { color: var(--gain); }
@@ -172,14 +176,14 @@ body:not(.view-market) .market-page { display: none; }
 .market-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 14px; }
 .market-head h1 { font-size: 23px; white-space: nowrap; }
 .market-message { color: var(--muted); }
-.market-button { margin-left: auto; padding: 4px 12px; border: 1px solid var(--border); border-radius: 5px; color: var(--text); background: var(--surface); cursor: pointer; white-space: nowrap; }
+.market-button { margin-left: auto; padding: 4px 12px; border: 1px solid var(--border); border-radius: 6px; color: var(--text); background: var(--surface); cursor: pointer; white-space: nowrap; }
 .market-button:disabled { opacity: .55; cursor: progress; }
 .market-community { display: none; }
 .market-layout { display: grid; grid-template-columns: minmax(320px, 2fr) minmax(0, 3fr); align-items: start; gap: 14px; }
 .market-summary { min-width: 0; display: grid; gap: 14px; }
 .region-view-switch { display: none; }
-.market-card { padding: 10px 14px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; min-width: 0; }
-.market-card h2 { font-size: 14px; margin-bottom: 10px; }
+.market-card { padding: 10px 14px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 7px; min-width: 0; }
+.market-card h2 { font-size: 14px; line-height: 1.4; margin-bottom: 10px; }
 .map-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
 .map-heading strong { color: var(--yellow); }
 .breadth { display: flex; align-items: stretch; gap: 2px; height: 216px; padding: 16px 0 0; margin: 0; list-style: none; }
@@ -213,7 +217,7 @@ body:not(.view-market) .market-page { display: none; }
 }
 @media (max-width: 760px) {
   .market-page { padding-inline: 10px; }
-  .market-card { padding-inline: 8px; }
+  .market-card { padding-inline: 8px; border-radius: 6px; }
   .region-columns { gap: 10px; }
   .rank-button, .market-button { min-height: 44px; }
   .market-head { align-items: center; gap: 8px; }
