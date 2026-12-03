@@ -25,6 +25,8 @@ button, input, select, textarea { font-family: inherit; }
   outline: 2px solid var(--yellow);
   outline-offset: 2px;
 }
+.is-halted { color: var(--dim); opacity: .72; }
+.halt-tag { display: inline-block; margin-right: 3px; padding: 0 2px; color: #cbd5e1; background: #475569; font-size: 10px; line-height: 1.3; }
 .num, table { font-variant-numeric: tabular-nums; }
 .workspace-heading { color: var(--text); font-size: 23px; line-height: 1.25; }
 #topbar .logo { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; color: var(--yellow); text-decoration: none; }

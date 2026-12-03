@@ -345,7 +345,8 @@ const App = {
       const d = data[secid];
       const cells = cols.map(c => this.wlCell(c, d, secid)).join('');
       const nm = (d.name || '').replace(/"/g, '');
-      return `<tr data-secid="${secid}" data-name="${nm}" class="${secid === this.secid ? 'active' : ''}">${cells}</tr>`;
+      const rowClass = [secid === this.secid ? 'active' : '', d.halted ? 'is-halted' : ''].filter(Boolean).join(' ');
+      return `<tr data-secid="${secid}" data-name="${nm}" class="${rowClass}">${cells}</tr>`;
     }).join('');
     // 固定列宽 + 固定表格总宽：表格元素本身不被替换，横向滚动位置在重绘时自然保持，
     // 也避免手动回写 scrollLeft 打断「栏目跳转」的平滑滚动动画。
@@ -380,8 +381,10 @@ const App = {
     if (c.fmt === 'name') {
       const tag = d.tag ? `<span class="wl-tag" title="标记：${(d.tag || '').replace(/"/g, '')}" style="background:${d.tagColor || '#facc15'}">${tagChar(d.tag)}</span>` : '';
       const remove = d.readonly ? '' : `<span class="wl-x" data-x="${secid}">×</span>`;
-      return `<td class="wl-name wl-name-cell">${tag}${d.name || d.code || secid.split('.')[1] || '--'}${remove}</td>`;
+      const halt = d.halted ? '<span class="halt-tag" title="停牌">停</span>' : '';
+      return `<td class="wl-name wl-name-cell">${halt}${tag}${d.name || d.code || secid.split('.')[1] || '--'}${remove}</td>`;
     }
+    if (d.halted && ['pct', 'price', 'chg', 'volume', 'now', 'turnover', 'amount', 'avg'].includes(c.k)) return '<td class="num na" title="停牌中">--</td>';
     const r = this.wlFmt(c, d);
     return `<td class="num ${r.cls}" title="${r.text}">${r.text}</td>`;
   },
