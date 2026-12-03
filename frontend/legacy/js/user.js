@@ -84,7 +84,7 @@ const UserMod = {
   renderKeepAlive() {
     const mode = PanpanleSession.mode();
     const label = { '24h': '24 小时', '3h': '3 小时', off: '不保持在线' }[mode] || '24 小时';
-    document.getElementById('ah-ka-val').textContent = label + ' ›';
+    document.getElementById('ah-ka-val').textContent = label;
     document.querySelectorAll('#ka-modal .ka-opt').forEach(button => {
       button.setAttribute('aria-pressed', String(button.dataset.v === mode));
     });
@@ -292,11 +292,16 @@ const UserMod = {
     const frozenLabel = this.hideAmounts ? '****' : fmtAmount(frozen);
     $('ah-frozen').textContent = frozen ? '含委托冻结 ' + frozenLabel : '';
     $('ah-cash-note').textContent = frozen ? '委托冻结 ' + frozenLabel : '';
-    $('ah-daypnl-note').textContent = frozen ? '买入委托未成交，不计盈亏' : '';
+    $('ah-daypnl-note').textContent = prev == null ? '无上日快照' : frozen ? '未成交买单不计盈亏' : '';
     setVal('ah-mv', fmtAmount(mv));
-    setVal('ah-daypnl', fmtAmount(dayPnl) + (prev != null ? '' : '（无上日快照）'), cls(dayPnl));
+    setVal('ah-daypnl', fmtAmount(dayPnl), cls(dayPnl));
     setVal('ah-totalpnl', fmtAmount(totalPnl), cls(totalPnl));
     setVal('ah-avail', fmtAmount(cash));
+    const eye = $('ah-eye');
+    if (eye) {
+      eye.setAttribute('aria-label', this.hideAmounts ? '显示资产金额' : '隐藏资产金额');
+      eye.toggleAttribute('data-hidden', Boolean(this.hideAmounts));
+    }
     // 资金账户名：登录后显示用户名
     const acc = $('ah-account');
     if (acc) acc.textContent = this.isLogin() ? this.current() : '未登录';
@@ -318,8 +323,6 @@ const UserMod = {
     if (this.__homeInited) return;
     this.__homeInited = true;
     const $ = id => document.getElementById(id);
-    // 金额隐藏切换（截图里的 👁）
-    const assets = $('ah-assets');
     $('ah-eye').addEventListener('click', () => {
       this.hideAmounts = !this.hideAmounts;
       try { localStorage.setItem('tdx_hide_amounts', this.hideAmounts ? '1' : '0'); } catch (e) {}
@@ -336,13 +339,11 @@ const UserMod = {
     // 持：持仓 → 模拟交易页
     $('ah-hold').addEventListener('click', () => { if (typeof setUserPage === 'function') setUserPage('trade'); });
     // 委托快捷行
-    document.querySelectorAll('.ah-quick-item[data-jump]').forEach(b => b.addEventListener('click', () => {
-      const j = b.dataset.jump;
-      if (j === 'analysis') { void AssetAnalysis.open(); return; }
-      this.jumpOrders(j);
+    document.querySelectorAll('.acct-home [data-jump]').forEach(b => b.addEventListener('click', () => {
+      this.jumpOrders(b.dataset.jump);
     }));
     // 功能宫格 / 菜单列表
-    document.querySelectorAll('.ah-grid-item[data-act], .ah-row[data-act]').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.acct-home [data-act]').forEach(b => b.addEventListener('click', () => {
       const act = b.dataset.act;
       if (act === 'todo') { this.toast('该功能暂未开放，敬请期待'); return; }
       if (act === 'keepalive') return;

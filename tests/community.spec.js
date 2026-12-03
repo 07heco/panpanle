@@ -22,7 +22,7 @@ test('returns respect Beijing Monday, frozen cash and account privacy', async ({
   await page.addInitScript(token => localStorage.setItem('tdx_token', token), owner);
   await useFixedMarket(page);
   await page.goto(appUrl + '/account/');
-  await page.locator('.ah-quick').getByRole('link', { name: /收益排行榜/ }).click();
+  await page.getByRole('region', { name: '账户服务' }).getByRole('link', { name: '收益排行榜' }).click();
   await expect(page).toHaveURL(/\/returns\/$/);
   await expect(page.getByLabel('第 1 名')).toHaveText('🥇');
   await expect(page.getByRole('cell', { name: '101,000.00' })).toBeVisible();

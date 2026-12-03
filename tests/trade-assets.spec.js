@@ -93,7 +93,7 @@ test('asset analysis uses Beijing week boundaries and compares matching benchmar
   await page.addInitScript(token => localStorage.setItem('tdx_token', token), token);
   await page.goto(appUrl + '/?view=user');
   await page.waitForFunction(() => Trade.sync.session?.ready);
-  await page.locator('.ah-grid-item[data-act=analysis]').click();
+  await page.getByRole('region', { name: '账户服务' }).getByRole('button', { name: '资产分析' }).click();
   const dialog = page.getByRole('dialog', { name: '资产分析' });
   await expect(dialog).toBeVisible();
   expect(await dialog.locator('#asset-chart').evaluate(canvas => canvas.clientHeight)).toBeGreaterThan(400);

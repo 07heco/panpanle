@@ -1,6 +1,30 @@
 const { createHash } = require('node:crypto');
 const { test, expect, useFixedMarket } = require('./fixtures');
 
+test('account overview fits both layouts and preserves amount privacy', async ({ page, request, appUrl }) => {
+  const hash = createHash('sha256').update('temporary-only-password').digest('hex');
+  const registration = await request.post(appUrl + '/api/user/register', { data: { user: 'account_layout', hash } });
+  const { token } = await registration.json();
+  await page.addInitScript(value => localStorage.setItem('tdx_token', value), token);
+  await useFixedMarket(page);
+  await page.goto(appUrl + '/account/');
+  const account = page.locator('#panel-account');
+  await expect(account.getByRole('heading', { name: '我的账户' })).toBeVisible();
+  await expect(account.getByRole('button', { name: '资产分析', exact: true })).toHaveCount(1);
+  await expect(account.getByRole('link', { name: '用户资料', exact: true })).toHaveCount(1);
+  await account.getByRole('button', { name: '隐藏资产金额' }).click();
+  await expect(page.locator('#ah-total')).toHaveText('****');
+  await page.reload();
+  await expect(page.locator('#ah-total')).toHaveText('****');
+  await account.getByRole('button', { name: '显示资产金额' }).click();
+  await expect(page.locator('#ah-total')).not.toHaveText('****');
+  for (const width of [320, 390, 820, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => account.locator('.acct-home').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    await expect(account.getByRole('button', { name: '买入', exact: true })).toBeVisible();
+  }
+});
+
 for (const [device, width, height, touch] of [['desktop', 1280, 800, false], ['phone', 390, 844, true]]) {
   test.describe(device, () => {
     test.use({ viewport: { width, height }, hasTouch: touch, isMobile: touch });

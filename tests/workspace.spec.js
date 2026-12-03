@@ -53,7 +53,7 @@ test('account retention modes share the session across pages and expire on sched
     await other.close();
   }
 
-  await page.getByRole('link', { name: '个人资料' }).click();
+  await page.getByRole('link', { name: '用户资料' }).click();
   await page.getByLabel('昵称').fill('留存测试');
   await page.getByRole('button', { name: '保存资料' }).click();
   await expect(page.getByText('个人资料已保存')).toBeVisible();
