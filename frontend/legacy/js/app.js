@@ -2333,6 +2333,15 @@ onTerminalReady(() => {
   const setDrawTools = () => { drawTools.open = !narrowChart.matches; };
   narrowChart.addEventListener('change', setDrawTools);
   setDrawTools();
+  const dayBoards = document.getElementById('dc-board-switch');
+  dayBoards.addEventListener('click', e => {
+    const target = e.target.closest('button[data-board]');
+    if (!target) return;
+    document.querySelector('.dc-tables').dataset.board = target.dataset.board;
+    dayBoards.querySelectorAll('button').forEach(button => {
+      button.setAttribute('aria-pressed', String(button === target));
+    });
+  });
   priceInput.addEventListener('input', () => {
     priceEdited = true;
     updateModalAmount();

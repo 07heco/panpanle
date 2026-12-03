@@ -642,29 +642,34 @@
   <div class="dc-head">
     <div>
       <div class="dc-title">数据中心 <span class="dc-sub">离线批处理结果 · DailyTopN</span></div>
-      <div class="dc-meta" id="dc-meta">加载中…</div>
+      <details class="dc-job"><summary>数据来源</summary><div class="dc-meta" id="dc-meta">加载中…</div></details>
     </div>
     <div class="dc-head-actions">
       <a href="/data-center/" class="dc-btn" id="dc-new-link">新版数据中心</a>
-      <button type="button" id="dc-refresh" aria-label="刷新榜单" class="dc-btn" title="重新读取结果文件">↻ 刷新</button>
+      <a href="/history/" class="dc-btn" id="dc-history-link">历史查询</a>
+      <button type="button" id="dc-refresh" aria-label="刷新榜单" class="dc-btn" title="重新读取结果文件"><svg class="tool-icon" aria-hidden="true"><use href="/icons/navigation.svg#refresh-cw"></use></svg>刷新</button>
     </div>
   </div>
   <div class="dc-dates">
     <button type="button" id="dc-prev" class="dc-btn" title="更早的交易日">‹ 更早</button>
     <div class="dc-date-pick">
-      <button type="button" id="dc-date-btn" class="dc-date-btn" title="打开日历选择交易日">📅 <span id="dc-date-label">--</span> ▾</button>
+      <button type="button" id="dc-date-btn" class="dc-date-btn" title="打开日历选择交易日"><svg class="tool-icon" aria-hidden="true"><use href="/icons/navigation.svg#calendar-days"></use></svg><span id="dc-date-label">--</span></button>
       <div id="dc-calendar" class="dc-calendar hidden"></div>
     </div>
     <button type="button" id="dc-next" class="dc-btn" title="更晚的交易日">更晚 ›</button>
     <span class="dc-hint" id="dc-range"></span>
   </div>
+  <div id="dc-board-switch" role="group" aria-label="日榜类型">
+    <button type="button" data-board="gainers" aria-pressed="true">涨幅榜</button>
+    <button type="button" data-board="losers" aria-pressed="false">跌幅榜</button>
+  </div>
   <div class="dc-stats" id="dc-stats"></div>
-  <div class="dc-tables">
-    <div class="dc-card" role="region" aria-label="涨幅榜">
+  <div class="dc-tables" data-board="gainers">
+    <div class="dc-card" data-board="gainers" role="region" aria-label="涨幅榜">
       <div class="dc-card-h">涨幅榜 <span class="up">TOP 10</span></div>
       <div class="table-wrap"><table class="dc-table" id="dc-top"></table></div>
     </div>
-    <div class="dc-card" role="region" aria-label="跌幅榜">
+    <div class="dc-card" data-board="losers" role="region" aria-label="跌幅榜">
       <div class="dc-card-h">跌幅榜 <span class="down">TOP 10</span></div>
       <div class="table-wrap"><table class="dc-table" id="dc-bottom"></table></div>
     </div>
@@ -673,8 +678,11 @@
 </section>
 
   <div class="hh-card" id="hh-status">
-    <div class="hh-title">历史数据 · 20 年离线查询 <span class="hh-sub">来自本机历史服务 · 按日全A排名 / 个股走势 / 涨停统计</span></div>
+    <div class="hh-title">历史查询</div>
     <div class="hh-tip" id="hh-status-body" role="status">正在连接本机历史服务…</div>
+    <nav class="history-sections" aria-label="历史查询分类">
+      <a href="#hh-main">单日行情</a><a href="#hh-stock">个股走势</a><a href="#hh-sql">涨停统计</a>
+    </nav>
   </div>
 
   <div class="hh-card hidden" id="hh-main">

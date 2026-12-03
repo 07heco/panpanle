@@ -42,6 +42,66 @@ for (const [device, width, height, touch] of [['desktop', 1280, 800, false], ['p
   });
 }
 
+test('both entry points fit selected phone widths and the daily rankings retain their date', async ({ browser, appUrl }) => {
+  for (const width of [360, 390, 430]) {
+    const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+    try {
+      const page = await context.newPage();
+      await useFixedMarket(page);
+      for (const [route, visible] of [
+        ['/', '#quote-board'],
+        ['/terminal/?secid=1.600000', '#chart-stage'],
+        ['/market/', '.market-page'],
+        ['/history/?date=2026-11-27', '#hist-view'],
+        ['/account/', '#panel-login'],
+        ['/?view=user&panel=trade', '#panel-login'],
+        ['/data-center/?date=20251112', '#offline-view'],
+      ]) {
+        await page.goto(appUrl + route);
+        await expect(page.locator(visible)).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth), route).toBe(width);
+      }
+      await expect(page.locator('#dc-date-label')).toHaveText('2025-11-12');
+      const toggle = page.getByRole('group', { name: '日榜类型' });
+      await toggle.getByRole('button', { name: '跌幅榜' }).tap();
+      await expect(page.getByRole('region', { name: '跌幅榜' })).toBeVisible();
+      await expect(page.getByRole('region', { name: '涨幅榜' })).toBeHidden();
+      await expect(page.locator('#dc-date-label')).toHaveText('2025-11-12');
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test('desktop navigation removes the quote grid on other pages and the data center does not request history', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  await page.route('**/api/list?*', route => route.fulfill({ json: {
+    code: 0, total: 1, pagination: { source: 'eastmoney', nextPage: null, complete: true },
+    list: [{ f12: '600000', f13: 1, f14: '样本股', f2: 10 }],
+  } }));
+  const nav = page.getByRole('navigation', { name: '主导航' });
+  await page.goto(appUrl + '/');
+  await expect(page.getByRole('complementary', { name: '证券摘要' })).toBeVisible();
+  await nav.getByRole('link', { name: '我的账户' }).click();
+  await expect(page.locator('#panel-login')).toBeVisible();
+  await expect(page.locator('#quote-board')).toBeHidden();
+  await expect(page.locator('#bottom-toggle')).toBeHidden();
+  await nav.getByRole('link', { name: '行情报价' }).click();
+  const spy = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/hist/')) spy.push(request.url());
+  });
+  await nav.getByRole('link', { name: '数据中心' }).click();
+  await expect(page.locator('#dc-date-label')).not.toHaveText('--');
+  await expect(page.locator('#hh-status')).toBeHidden();
+  await expect(page.locator('#quote-board')).toBeHidden();
+  expect(spy).toEqual([]);
+  const date = await page.locator('#dc-date-label').innerText();
+  await page.locator('#dc-history-link').click();
+  await expect(page).toHaveURL(new RegExp('/history/\\?date=' + date.replaceAll('-', '')));
+  await expect(page.locator('#hh-status')).toBeVisible();
+});
+
 test('navigation icons and links remain usable across both layout boundaries', async ({ page, appUrl }) => {
   await useFixedMarket(page);
   const nav = page.getByRole('navigation', { name: '主导航' });

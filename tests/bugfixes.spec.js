@@ -60,6 +60,48 @@ test('a delayed orderbook preserves the manually entered price', async ({ page, 
   }
 });
 
+test('empty stock history clears the previous chart', async ({ page, appUrl }) => {
+  await historyFixture(page);
+  await page.route('**/api/hist/stock?*', route => {
+    const code = new URL(route.request().url()).searchParams.get('code');
+    return route.fulfill({ json: {
+      code, name: '浦发银行', rows: code === '600000' ? [{ d: day, c: 10, v: 100 }] : [],
+    } });
+  });
+  await page.goto(appUrl + '/history/');
+  const input = page.getByLabel('个股代码或名称');
+  const chart = page.locator('#hh-chart');
+  const drawn = () => chart.evaluate(canvas => {
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    return pixels.some(value => value !== 0);
+  });
+  await input.fill('600000');
+  await input.press('Enter');
+  await expect(page.locator('#hh-stock-info')).toContainText('浦发银行');
+  expect(await drawn()).toBe(true);
+  await input.fill('000002');
+  await input.press('Enter');
+  await expect(page.locator('#hh-stock-info')).toContainText('无数据');
+  expect(await drawn()).toBe(false);
+});
+
+test('a failed daily history query clears the previous trading day', async ({ page, appUrl }) => {
+  const previous = '2026-11-26';
+  await historyFixture(page, [previous, day]);
+  await page.route('**/api/hist/day?*', route => route.fulfill({ json:
+    new URL(route.request().url()).searchParams.get('date') === previous
+      ? { error: '历史服务暂不可用' }
+      : { date: day, sort: 'amt', dir: 'desc', total: 1, rows: [{ code: '600519', name: '贵州茅台', c: 100 }] },
+  }));
+  await page.goto(appUrl + '/history/');
+  const row = page.locator('#hh-table tbody tr[data-code]');
+  await expect(row).toContainText('贵州茅台');
+  await page.locator('#hh-prev').click();
+  await expect(page.locator('#hh-date')).toHaveValue(previous);
+  await expect(page.locator('#hh-info')).toHaveText('历史服务暂不可用');
+  await expect(row).toHaveCount(0, { timeout: 2000 });
+});
+
 async function quoteFixture(page, count) {
   await useFixedMarket(page);
   const list = Array.from({ length: count }, (_, index) => ({
@@ -167,4 +209,36 @@ test('the trading page can start a buy by choosing a stock', async ({ page, requ
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: '买入' })).toBeHidden();
   await expect(page.locator('#btn-buy')).toBeFocused();
+});
+
+test('a slow stock history response cannot replace the most recent query', async ({ page, appUrl }) => {
+  await historyFixture(page);
+  let release;
+  const delay = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/hist/stock?*', async route => {
+    const code = new URL(route.request().url()).searchParams.get('code');
+    if (code === '600519') await delay;
+    await route.fulfill({ json: {
+      code, name: code === '600519' ? '贵州茅台' : '浦发银行', rows: [{ d: day, c: 10, v: 100 }],
+    } }).catch(() => {});
+  });
+  try {
+    await page.goto(appUrl + '/history/');
+    const input = page.getByLabel('个股代码或名称');
+    const status = page.locator('#hh-stock-info');
+    await input.fill('600519');
+    const oldRequest = page.waitForRequest('**/api/hist/stock?code=600519*');
+    await input.press('Enter');
+    await oldRequest;
+    await input.fill('600000');
+    await input.press('Enter');
+    await expect(status).toContainText('浦发银行');
+    const oldResponse = page.waitForResponse('**/api/hist/stock?code=600519*');
+    release();
+    await (await oldResponse).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(status).toContainText('浦发银行', { timeout: 2000 });
+  } finally {
+    release();
+  }
 });
