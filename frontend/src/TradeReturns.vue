@@ -54,7 +54,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="returns-layout" aria-label="模拟盘收益榜">
-    <p v-if="!token" class="notice"><a href="/account/">登录后查看收益榜</a></p>
+    <p v-if="!token" class="notice"><a href="/account/?panel=login&amp;returnTo=%2Freturns%2F">登录后查看收益榜</a></p>
     <template v-else>
       <div class="order-subtabs" role="group" aria-label="榜单">
         <button v-for="option in metrics" :key="option.key" type="button" :class="{ active: metric === option.key }"

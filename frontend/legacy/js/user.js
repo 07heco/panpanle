@@ -84,7 +84,7 @@ const UserMod = {
   renderKeepAlive() {
     const mode = PanpanleSession.mode();
     const label = { '24h': '24 小时', '3h': '3 小时', off: '不保持在线' }[mode] || '24 小时';
-    document.getElementById('ah-ka-val').textContent = label + ' ›';
+    document.getElementById('ah-ka-val').textContent = label;
     document.querySelectorAll('#ka-modal .ka-opt').forEach(button => {
       button.setAttribute('aria-pressed', String(button.dataset.v === mode));
     });
@@ -127,9 +127,7 @@ const UserMod = {
       if (err) return msg($('login-msg'), err, false);
       this.rememberUser();
       this.toast('登录成功，欢迎 ' + this.current());
-      this.afterAuthChange();
-      // 登录成功后自动跳转到用户主界面（账户总览）
-      if (typeof setUserPage === 'function') setUserPage('account');
+      finishSignIn(this.afterAuthChange());
     });
     // 注册（注册成功即登录）
     $('register-submit').addEventListener('click', async () => {
@@ -137,9 +135,7 @@ const UserMod = {
       if (err) return msg($('login-msg'), err, false);
       this.rememberUser();
       this.toast('注册成功并已登录：' + this.current());
-      this.afterAuthChange();
-      // 注册成功后同样自动跳转到用户主界面
-      if (typeof setUserPage === 'function') setUserPage('account');
+      finishSignIn(this.afterAuthChange());
     });
     ['login-user', 'login-pwd'].forEach(id => $(id).addEventListener('keydown', e => {
       if (e.key === 'Enter') $('login-submit').click();
@@ -174,25 +170,19 @@ const UserMod = {
     });
 
     // 排队中委托：撤单 / 重新委托按钮（事件委托，绑定一次）
-    $('orders-table').addEventListener('click', e => {
+    $('orders-table').addEventListener('click', async e => {
       const redoBtn = e.target.closest('button.od-redo');
       if (redoBtn) {
         const o = (Trade.state.pending || []).find(x => x.id === redoBtn.dataset.oid);
         if (!o) { this.toast('委托已不在队列中'); return; }
-        // 切到委托对应个股（弹窗以当前个股为准），再打开下单窗口并预填原价格/数量
-        const go = () => {
-          if (typeof window.openTradeModal === 'function') {
-            window.openTradeModal(o.side, { id: o.id, price: o.price, shares: o.shares });
-          } else this.toast('下单窗口未就绪，请刷新页面');
-        };
-        if (typeof App !== 'undefined' && App.secid !== o.secid && typeof App.selectSymbol === 'function') {
-          Promise.resolve(App.selectSymbol(o.secid, o.name)).then(go);
-        } else go();
+        window.openTradeModal?.(o.side, o);
         return;
       }
       const btn = e.target.closest('button.od-cancel');
-      if (!btn) return;
-      const r = Trade.cancelOrder(btn.dataset.oid);
+      if (!btn || btn.disabled) return;
+      btn.disabled = true;
+      const r = await Trade.submitOrder(state => Trade.cancelInState(state, btn.dataset.oid));
+      btn.disabled = false;
       if (r.err) this.toast(r.err);
       else this.toast('撤单成功，冻结资金 / 持仓已解冻');
     });
@@ -239,12 +229,12 @@ const UserMod = {
     this.syncSession();
     this.syncGates();
     if (typeof App !== 'undefined') App.syncWatchlist(this.isLogin() ? this.token() : '');
-    if (typeof Trade !== 'undefined' && Trade.cloudLoad) {
-      Trade.cloudLoad().then(() => { this.refreshAccount(); this.renderOrders(); });
-    }
+    const ready = Trade.cloudLoad().then(() => { this.refreshAccount(); this.renderOrders(); });
+    if (App.view === 'user' && document.body.dataset.userPage === 'trade' && !this.token()) setUserPage('trade');
     this.refreshAccount();
     this.renderOrders();
     document.dispatchEvent(new Event('panpanle:account-changed'));
+    return ready;
   },
 
   // 顶栏右侧登录态
@@ -260,6 +250,13 @@ const UserMod = {
   // 未登录时，账户/委托/密码页显示遮罩提示
   syncGates() {
     const login = this.isLogin();
+    const trade = document.getElementById('panel-trade');
+    const session = Trade.sync.session;
+    const ready = login && session?.ready && Trade.sync.isCurrent(session);
+    const body = trade.querySelector('.trade-grid');
+    trade.querySelector('.trade-head').classList.toggle('hidden', !ready);
+    body.classList.toggle('hidden', !ready);
+    trade.querySelector('#trade-loading').classList.toggle('hidden', ready);
     document.getElementById('ah-history-open').classList.toggle('hidden', !login);
     ['panel-account', 'panel-orders', 'panel-password', 'panel-profile'].forEach(id => {
       const gate = document.querySelector('#' + id + ' .login-gate');
@@ -295,11 +292,16 @@ const UserMod = {
     const frozenLabel = this.hideAmounts ? '****' : fmtAmount(frozen);
     $('ah-frozen').textContent = frozen ? '含委托冻结 ' + frozenLabel : '';
     $('ah-cash-note').textContent = frozen ? '委托冻结 ' + frozenLabel : '';
-    $('ah-daypnl-note').textContent = frozen ? '买入委托未成交，不计盈亏' : '';
+    $('ah-daypnl-note').textContent = prev == null ? '无上日快照' : frozen ? '未成交买单不计盈亏' : '';
     setVal('ah-mv', fmtAmount(mv));
-    setVal('ah-daypnl', fmtAmount(dayPnl) + (prev != null ? '' : '（无上日快照）'), cls(dayPnl));
+    setVal('ah-daypnl', fmtAmount(dayPnl), cls(dayPnl));
     setVal('ah-totalpnl', fmtAmount(totalPnl), cls(totalPnl));
     setVal('ah-avail', fmtAmount(cash));
+    const eye = $('ah-eye');
+    if (eye) {
+      eye.setAttribute('aria-label', this.hideAmounts ? '显示资产金额' : '隐藏资产金额');
+      eye.toggleAttribute('data-hidden', Boolean(this.hideAmounts));
+    }
     // 资金账户名：登录后显示用户名
     const acc = $('ah-account');
     if (acc) acc.textContent = this.isLogin() ? this.current() : '未登录';
@@ -321,8 +323,6 @@ const UserMod = {
     if (this.__homeInited) return;
     this.__homeInited = true;
     const $ = id => document.getElementById(id);
-    // 金额隐藏切换（截图里的 👁）
-    const assets = $('ah-assets');
     $('ah-eye').addEventListener('click', () => {
       this.hideAmounts = !this.hideAmounts;
       try { localStorage.setItem('tdx_hide_amounts', this.hideAmounts ? '1' : '0'); } catch (e) {}
@@ -339,13 +339,11 @@ const UserMod = {
     // 持：持仓 → 模拟交易页
     $('ah-hold').addEventListener('click', () => { if (typeof setUserPage === 'function') setUserPage('trade'); });
     // 委托快捷行
-    document.querySelectorAll('.ah-quick-item[data-jump]').forEach(b => b.addEventListener('click', () => {
-      const j = b.dataset.jump;
-      if (j === 'analysis') { void AssetAnalysis.open(); return; }
-      this.jumpOrders(j);
+    document.querySelectorAll('.acct-home [data-jump]').forEach(b => b.addEventListener('click', () => {
+      this.jumpOrders(b.dataset.jump);
     }));
     // 功能宫格 / 菜单列表
-    document.querySelectorAll('.ah-grid-item[data-act], .ah-row[data-act]').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.acct-home [data-act]').forEach(b => b.addEventListener('click', () => {
       const act = b.dataset.act;
       if (act === 'todo') { this.toast('该功能暂未开放，敬请期待'); return; }
       if (act === 'keepalive') return;

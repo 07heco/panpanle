@@ -67,10 +67,9 @@ const Trade = {
   },
 
   // 跨日处理：昨日的当日买入份额恢复可卖（T+1）
-  newDay() {
+  newDay(state = this.state) {
     const today = this.todayStr();
-    for (const code in this.state.positions) {
-      const p = this.state.positions[code];
+    for (const p of Object.values(state.positions)) {
       if (p.t1Date && p.t1Date !== today) { p.todayBuy = 0; p.t1Date = null; }
     }
   },
@@ -87,7 +86,8 @@ const Trade = {
 
   // 涨跌停价（按昨收）：ST ±5%、创业板30/科创板68 ±20%、北交所 ±30%、其余主板 ±10%
   limitRange(secid, name, preClose) {
-    if (!preClose || preClose <= 0) return null;
+    preClose = Number(preClose);
+    if (!Number.isFinite(preClose) || preClose <= 0) return null;
     const code = String(secid || '').split('.')[1] || '';
     let pct = 0.10;
     if (/ST/i.test(name || '')) pct = 0.05;
@@ -106,8 +106,8 @@ const Trade = {
   },
 
   // 可卖数量：持仓 − 当日买入（T+1）− 卖出委托冻结
-  sellable(secid) {
-    const p = this.state.positions[secid];
+  sellable(secid, state = this.state) {
+    const p = state.positions[secid];
     if (!p) return 0;
     const locked = p.t1Date === this.todayStr() ? (p.todayBuy || 0) : 0;
     return Math.max(p.shares - locked - (p.frozen || 0), 0);
@@ -176,20 +176,51 @@ const Trade = {
   // 撤单：解冻资金 / 持仓，写入委托记录（状态「已撤单」）
   cancelOrder(id) {
     if (!this.canEdit()) return { err: '模拟盘存档正在同步，请稍后重试' };
-    const o = (this.state.pending || []).find(x => x.id === id);
+    const result = this.cancelInState(this.state, id);
+    if (!result.err) this.commitLocalOrder();
+    return result;
+  },
+
+  cancelInState(state, id) {
+    const o = (state.pending || []).find(x => x.id === id);
     if (!o) return { err: '委托不存在或已成交' };
-    this.state.pending = this.state.pending.filter(x => x.id !== id);
+    state.pending = state.pending.filter(x => x.id !== id);
     if (o.side === 'B') {
-      this.state.cash += o.frozen;
+      state.cash += o.frozen;
     } else {
-      const p = this.state.positions[o.secid];
+      const p = state.positions[o.secid];
       if (p) p.frozen = Math.max((p.frozen || 0) - o.shares, 0);
     }
-    this.state.orders.unshift({ t: o.t, orderId: o.id, side: o.side, secid: o.secid, name: o.name,
+    state.orders.unshift({ t: o.t, orderId: o.id, side: o.side, secid: o.secid, name: o.name,
       price: o.price, shares: o.shares, fee: 0, status: '已撤单' });
-    this.save(); this.render();
-    if (typeof UserMod !== 'undefined') { UserMod.refreshAccount(); UserMod.renderOrders(); }
     return { err: null };
+  },
+
+  commitLocalOrder() {
+    this.save();
+    this.render();
+    if (typeof UserMod !== 'undefined') {
+      UserMod.refreshAccount();
+      UserMod.renderOrders();
+    }
+  },
+
+  async submitOrder(change, originalId) {
+    const session = this.sync.session;
+    if (!UserMod.isLogin() || !this.canEdit() || !session || session.pending || session.saving) {
+      return { err: '模拟盘存档正在同步，请确认登录后重试' };
+    }
+    const draft = structuredClone(this.state);
+    if (originalId) {
+      const original = this.cancelInState(draft, originalId);
+      if (original.err) return original;
+    }
+    const result = change(draft);
+    if (result.err) return result;
+    if (!await this.sync.replace('state', { state: draft })) {
+      return { err: '存档未确认，请检查委托记录后重试' };
+    }
+    return result;
   },
 
   // 初始资产重置：清空持仓 / 委托 / 成交 / 资金曲线，资金恢复到初始值（可自定义）
@@ -225,10 +256,10 @@ const Trade = {
 
   // 买入：提交限价委托，冻结资金后进入队列排队等待撮合；当日买入 T+1 锁定
   // book：{preClose, name}（来自 /api/orderbook，仅用于涨跌停校验）
-  buy(secid, name, price, shares, book) {
+  buy(secid, name, price, shares, book, state = this.state) {
     if (App.isIndexSecid(secid)) return { err: '指数不支持模拟委托，请先选择个股' };
     if (!this.canEdit()) return { err: '模拟盘存档正在同步，请稍后重试' };
-    this.newDay();
+    this.newDay(state);
     if (!isFinite(price) || price <= 0) return { err: '委托价格无效' };
     if (!Number.isSafeInteger(shares) || shares <= 0) return { err: '委托数量无效' };
     // 数量规则：科创板 688 买入 200 股起（可 1 股递增），其余须为 100 股整数倍
@@ -236,46 +267,47 @@ const Trade = {
       if (shares < 200) return { err: '科创板买入须 200 股起' };
     } else if (shares % 100 !== 0) return { err: '数量须为 100 的整数倍' };
     // 涨跌停限制：委托价须在涨跌停区间内
-    const lim = book ? this.limitRange(secid, name, book.preClose) : null;
-    if (lim && (price > lim.up || price < lim.down)) {
+    const lim = this.limitRange(secid, name, book?.f60 ?? book?.preClose);
+    if (!lim) return { err: '暂时无法核对涨跌停，请重试' };
+    if (price > lim.up || price < lim.down) {
       return { err: `委托价超出涨跌停范围（${lim.down.toFixed(2)} ~ ${lim.up.toFixed(2)}，±${Math.round(lim.pct * 100)}%）` };
     }
     // 资金校验并冻结（按委托价 + 预估费用；成交时按实际成交价重新计费，差额自动多退少补）
     const estFee = this.calcFees(price * shares, 'B');
     const frozen = price * shares + estFee.total;
-    if (frozen > this.state.cash) return { err: `资金不足：需 ${fmtAmount(frozen)}（含手续费 ${estFee.total.toFixed(2)} 元）` };
-    this.state.cash -= frozen;   // 冻结：排队期间这笔资金不可再用
+    if (frozen > state.cash) return { err: `资金不足：需 ${fmtAmount(frozen)}（含手续费 ${estFee.total.toFixed(2)} 元）` };
+    state.cash -= frozen;
     const order = {
       id: 'O' + Date.now() + Math.floor(Math.random() * 900 + 100),
       t: Date.now(), side: 'B', secid, name, price, shares, frozen, status: '排队中'
     };
-    this.state.pending.unshift(order);
-    this.save(); this.render();
-    if (typeof UserMod !== 'undefined') UserMod.refreshAccount();
+    state.pending.unshift(order);
+    if (state === this.state) this.commitLocalOrder();
     return { err: null, queued: true, id: order.id };
   },
 
   // 卖出：提交限价委托，冻结持仓（T+1 内不可卖）后进入队列排队等待撮合
-  sell(secid, name, price, shares, book) {
+  sell(secid, name, price, shares, book, state = this.state) {
     if (App.isIndexSecid(secid)) return { err: '指数不支持模拟委托，请先选择个股' };
     if (!this.canEdit()) return { err: '模拟盘存档正在同步，请稍后重试' };
-    this.newDay();
-    const p = this.state.positions[secid];
+    this.newDay(state);
+    const p = state.positions[secid];
     if (!p || p.shares < shares) return { err: '持仓数量不足' };
     if (!isFinite(price) || price <= 0) return { err: '委托价格无效' };
     if (!Number.isSafeInteger(shares) || shares <= 0) return { err: '委托数量无效' };
     // 卖出：须 100 股整数倍，或一次性清仓零股（实盘规则）
     if (shares % 100 !== 0 && shares !== p.shares) return { err: '卖出数量须为 100 的整数倍，或一次性全部卖出' };
     // T+1：当日买入不可卖
-    const canSell = this.sellable(secid);
+    const canSell = this.sellable(secid, state);
     if (shares > canSell) {
       const reason = (p.t1Date === this.todayStr() && p.todayBuy)
         ? `当日买入 ${(p.todayBuy || 0)} 股 T+1 锁定`
         : '存在未成交的卖出委托占用持仓';
       return { err: `可卖数量不足：${reason}，当前可卖 ${canSell} 股` };
     }
-    const lim = book ? this.limitRange(secid, name, book.preClose) : null;
-    if (lim && (price > lim.up || price < lim.down)) {
+    const lim = this.limitRange(secid, name, book?.f60 ?? book?.preClose);
+    if (!lim) return { err: '暂时无法核对涨跌停，请重试' };
+    if (price > lim.up || price < lim.down) {
       return { err: `委托价超出涨跌停范围（${lim.down.toFixed(2)} ~ ${lim.up.toFixed(2)}，±${Math.round(lim.pct * 100)}%）` };
     }
     p.frozen = (p.frozen || 0) + shares;   // 冻结：排队期间这部分持仓不可再卖
@@ -283,9 +315,8 @@ const Trade = {
       id: 'O' + Date.now() + Math.floor(Math.random() * 900 + 100),
       t: Date.now(), side: 'S', secid, name, price, shares, status: '排队中'
     };
-    this.state.pending.unshift(order);
-    this.save(); this.render();
-    if (typeof UserMod !== 'undefined') UserMod.refreshAccount();
+    state.pending.unshift(order);
+    if (state === this.state) this.commitLocalOrder();
     return { err: null, queued: true, id: order.id };
   },
 

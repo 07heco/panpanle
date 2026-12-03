@@ -43,6 +43,10 @@ const HistPage = {
       }
     });
     $('hh-stock-go').addEventListener('click', () => this.searchAndLoad());
+    const stockChart = $('hh-chart');
+    new ResizeObserver(() => {
+      if (this.stockRows) this.draw(this.stockRows);
+    }).observe(stockChart);
     $('hh-stock-q').addEventListener('keydown', e => { if (e.key === 'Enter') this.searchAndLoad(); });
     $('hh-sql-run').addEventListener('click', () => this.runSql());
     $('hh-sql-toggle').addEventListener('click', () => {
@@ -65,10 +69,10 @@ const HistPage = {
     const box = this.$('hh-status');
     box.classList.add('hh-off');
     this.$('hh-status-body').setAttribute('role', 'alert');
+    const reason = String(msg || '').replace(/^历史服务未响应[（(](.*)[）)](?:：.*)?$/, '$1');
     this.$('hh-status-body').innerHTML =
-      '<b>历史服务未响应</b>（' + this.esc(msg) + '）<br>' +
-      '在「模型1」项目目录执行 <span class="hh-code">python .build/serve_hist.py</span> 启动本机历史服务后，点下方按钮重试：' +
-      '<button type="button" id="hh-retry" class="hh-btn" style="margin-left:8px;">重试连接</button>';
+      '<b>历史服务未响应</b>' + (reason ? '（' + this.esc(reason) + '）' : '') + ' ' +
+      '<button type="button" id="hh-retry" class="hh-btn">重试连接</button>';
     const r = this.$('hh-retry');
     if (r) r.addEventListener('click', () => { box.classList.remove('hh-off'); this.$('hh-status-body').textContent = '正在连接本机历史服务…'; this.load(true); });
   },
@@ -126,6 +130,8 @@ const HistPage = {
       history.replaceState(history.state, '', url);
     }
     const request = this.dayRequest = (this.dayRequest || 0) + 1;
+    const rows = $('hh-table').tBodies[0];
+    rows.replaceChildren();
     $('hh-info').textContent = '查询中…';
     fetch('/api/hist/day?' + p.toString()).then(r => r.json()).then(res => {
       if (request !== this.dayRequest) return;
@@ -143,7 +149,7 @@ const HistPage = {
           '<td>' + this.nf(r.tr) + '</td><td>' + this.nf(r.amt, 1) + '</td>' +
           '<td>' + (r.mv == null ? '-' : Math.round(r.mv)) + '</td><td class="dim">' + this.nf(r.qc, 3) + '</td></tr>';
       });
-      $('hh-table').querySelector('tbody').innerHTML = h || '<tr><td colspan="10" class="dim">无匹配记录</td></tr>';
+      rows.innerHTML = h || '<tr><td colspan="10" class="dim">无匹配记录</td></tr>';
       this.markHead();
     }).catch(e => { if (request === this.dayRequest) $('hh-info').textContent = '请求失败：' + e.message; });
   },
@@ -158,22 +164,31 @@ const HistPage = {
 
   // ===== 个股区间走势 =====
   searchAndLoad() {
-    const v = this.$('hh-stock-q').value.trim();
+    const $ = this.$;
+    const v = $('hh-stock-q').value.trim();
     if (!v) return;
-    if (/^\d{6}$/.test(v)) { this.loadStock(v); return; }
+    const request = this.stockRequest = (this.stockRequest || 0) + 1;
+    const range = { from: $('hh-from').value, to: $('hh-to').value };
+    const chart = $('hh-chart');
+    this.stockRows = null;
+    chart.getContext('2d').clearRect(0, 0, chart.width, chart.height);
+    $('hh-stock-info').textContent = '加载中…';
+    if (/^\d{6}$/.test(v)) { this.loadStock(v, range, request); return; }
     fetch('/api/hist/search?q=' + encodeURIComponent(v)).then(r => r.json()).then(res => {
-      if (!res.hits || !res.hits.length) { this.$('hh-stock-info').textContent = '未找到该股票'; return; }
-      this.loadStock(res.hits[0].code);
-    }).catch(e => { this.$('hh-stock-info').textContent = '请求失败：' + e.message; });
+      if (request !== this.stockRequest) return;
+      if (res.error) { $('hh-stock-info').textContent = res.error; return; }
+      if (!res.hits?.length) { $('hh-stock-info').textContent = '未找到该股票'; return; }
+      this.loadStock(res.hits[0].code, range, request);
+    }).catch(e => { if (request === this.stockRequest) $('hh-stock-info').textContent = '请求失败：' + e.message; });
   },
 
-  loadStock(code) {
+  loadStock(code, { from, to }, request) {
     const $ = this.$;
     const p = new URLSearchParams({ code });
-    if ($('hh-from').value) p.set('from', $('hh-from').value);
-    if ($('hh-to').value) p.set('to', $('hh-to').value);
-    $('hh-stock-info').textContent = '加载中…';
+    if (from) p.set('from', from);
+    if (to) p.set('to', to);
     fetch('/api/hist/stock?' + p.toString()).then(r => r.json()).then(res => {
+      if (request !== this.stockRequest) return;
       if (res.error) { $('hh-stock-info').textContent = res.error; return; }
       if (!res.rows?.length) { $('hh-stock-info').textContent = '该区间无数据（未上市或停牌）'; return; }
       // 区间收益：qc 可能有 null（最新一日实时价未对齐）——取首个/最后一个有效 qc，全无则退回不复权收盘
@@ -187,15 +202,25 @@ const HistPage = {
       $('hh-stock-info').innerHTML = '<b>' + this.esc(res.name) + '</b>（' + res.code + '）｜' + res.rows.length +
         ' 个交易日｜区间收益 <b class="' + (last >= first ? 'up' : 'down') + '">' +
         (first > 0 ? ((last / first - 1) * 100).toFixed(1) + '%' : '—') + '</b>' + basis;
-      this.draw(res.rows);
-    }).catch(e => { $('hh-stock-info').textContent = '请求失败：' + e.message; });
+      this.stockRows = res.rows;
+      this.draw(this.stockRows);
+    }).catch(e => { if (request === this.stockRequest) $('hh-stock-info').textContent = '请求失败：' + e.message; });
   },
 
   draw(rows) {
     const cv = this.$('hh-chart'), ctx = cv.getContext('2d');
-    const W = cv.width, H = cv.height, padL = 8, padR = 58, padT = 10, padB = 18;
+    const W = cv.clientWidth, H = cv.clientHeight, padL = 8, padR = 58, padT = 10, padB = 18;
+    if (W <= padL + padR || H < 100) return;
+    const ratio = window.devicePixelRatio || 1;
+    const width = Math.round(W * ratio), height = Math.round(H * ratio);
+    if (cv.width !== width || cv.height !== height) {
+      cv.width = width;
+      cv.height = height;
+    }
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    const px = rows.map(r => r.qc || r.c);
+    const adjusted = !rows.some(row => !Number.isFinite(Number(row.qc)) || !(Number(row.qc) > 0));
+    const px = rows.map(row => adjusted ? Number(row.qc) : Number(row.c));
     const vol = rows.map(r => r.v || 0);
     let mn = Math.min.apply(null, px), mx = Math.max.apply(null, px);
     if (mn === mx) { mn -= 1; mx += 1; }

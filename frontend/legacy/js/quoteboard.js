@@ -76,8 +76,8 @@ const AStockCache = {
 const QuoteBoard = {
   kind: 'quote',            // 'quote' | 'sector' | 'sectorStocks' | 'screener' | 'trade'
   useLightQuotes() {
-    return document.body.classList.contains('vue-terminal') &&
-      (innerWidth <= 720 || (screen.width <= 900 && matchMedia('(hover: none)').matches));
+    return matchMedia('(max-width: 760px)').matches ||
+      (screen.width <= 900 && matchMedia('(hover: none)').matches);
   },
   sectorName: '',
   boardSecids: [],
@@ -86,6 +86,62 @@ const QuoteBoard = {
   init() {
     if (window.__qbInited) return;
     window.__qbInited = true;
+    const summary = document.querySelector('.quote-summary');
+    const summaryName = document.getElementById('quote-summary-name');
+    const summaryCode = document.getElementById('quote-summary-code');
+    const summaryPrice = document.getElementById('quote-summary-price');
+    const summaryChange = document.getElementById('quote-summary-change');
+    const summaryAmount = document.getElementById('quote-summary-amount');
+    const summaryTurnover = document.getElementById('quote-summary-turnover');
+    const desktop = matchMedia('(min-width: 1101px)');
+    let visibleStock;
+    const syncSummary = secid => {
+      if (!desktop.matches || this.kind !== 'quote' || !secid) {
+        summary.hidden = true;
+        return;
+      }
+      const data = wlDerive(this._vbData?.map[secid] || {});
+      const name = data.name || secid.split('.')[1];
+      visibleStock = { secid, name };
+      summaryName.textContent = name;
+      summaryCode.textContent = secid.split('.')[1];
+      for (const [element, field] of [[summaryPrice, 'price'], [summaryChange, 'pct'], [summaryAmount, 'amount'], [summaryTurnover, 'turnover']]) {
+        const column = WL_COLS.find(col => col.k === field);
+        const value = App.wlFmt(column, data);
+        element.textContent = value.text;
+        element.className = value.cls || '';
+      }
+      summary.hidden = false;
+    };
+    const quotes = document.getElementById('qb-table');
+    quotes.addEventListener('pointerover', event => {
+      const row = event.target.closest('tr[data-secid]');
+      if (row && !row.contains(event.relatedTarget)) syncSummary(row.dataset.secid);
+    });
+    const syncDefaultSummary = () => syncSummary(this._vbData?.secids[0]);
+    desktop.addEventListener('change', syncDefaultSummary);
+    this.refreshSummary = () => syncSummary(visibleStock && this._vbData?.map[visibleStock.secid]
+      ? visibleStock.secid : this._vbData?.secids[0]);
+    document.getElementById('quote-summary-open').addEventListener('click', () => {
+      if (visibleStock) enterAnalysis(visibleStock.secid, visibleStock.name);
+    });
+    const fields = document.getElementById('qb-fields');
+    fields.addEventListener('click', () => {
+      const wrap = document.getElementById('qb-wrap');
+      const full = wrap.classList.toggle('quote-all-fields');
+      fields.textContent = full ? '收起字段' : '完整字段';
+      fields.setAttribute('aria-expanded', String(full));
+      wrap.scrollLeft = 0;
+      this._vbCalibrated = false;
+      this.vbRender(true);
+    });
+    document.getElementById('rank-more').addEventListener('click', () => void this.loadRankPages());
+    matchMedia('(max-width: 760px)').addEventListener('change', ({ matches }) => {
+      if (this._vbData) this.applyFreeze(this._vbData.cols, matches ? 2 : 4);
+      this._vbCalibrated = false;
+      this.vbRender(true);
+      this.syncGroup();
+    });
     const backFromRank = () => {
       if (!NavHistory.back()) this.activateTab('quote');
     };
@@ -129,13 +185,18 @@ const QuoteBoard = {
     menu.addEventListener('click', e => {
       const b = e.target.closest('button[data-act]');
       if (!b) return;
+      this.hideMenu(true);
       this.runMenu(b.dataset.act);
-      this.hideMenu();
     });
     document.addEventListener('click', e => {
       if (!e.target.closest('#qb-menu') && !e.target.closest('tr[data-secid]')) this.hideMenu();
     });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') this.hideMenu(); });
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || menu.classList.contains('hidden')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.hideMenu(true);
+    });
 
     // 加入到指定板块 弹窗
     this.bindBoardPicker();
@@ -158,13 +219,15 @@ const QuoteBoard = {
   activateTab(kind) {
     if (kind !== 'rank' && this.kind === 'rank') this.restoreQuoteTable();
     this.kind = kind;
+    this.refreshSummary();
+    document.getElementById('quote-heading').textContent =
+      { rank: '个股排行榜', sector: '板块列表', screener: '选股筛选', trade: '模拟交易' }[kind] || '行情报价';
     if (kind !== 'quote') this.qbGen = (this.qbGen || 0) + 1;   // 切走：终止进行中的全A股加载，防止其完成后覆盖当前视图
     document.querySelectorAll('#qb-tabs button[data-kind]').forEach(b =>
       b.classList.toggle('active', b.dataset.kind === kind));
     document.getElementById('qb-back').classList.add('hidden');
     document.getElementById('qb-board-community').classList.add('hidden');
-    document.getElementById('qb-hint').textContent =
-      '点击 / 双击 / 回车打开 · 右键菜单 · ESC 回退上一步';
+    document.getElementById('qb-hint').textContent = '';
     // 整页视图：选股 / 模拟交易（原底部面板，已上移为顶部标签）
     if (kind === 'screener' || kind === 'trade') {
       this.stopLive();
@@ -215,42 +278,80 @@ const QuoteBoard = {
     document.body.classList.remove('quote-ranking', 'quote-ranking-compact');
   },
 
-  async loadQuoteRank() {
-    const generation = ++this.qbGen;
+  loadQuoteRank() {
+    this.rank = { generation: ++this.qbGen, ids: new Set(), page: 1 };
     const { rankFs: fs, rankFid: fid } = Panels;
-    const table = document.getElementById('qb-table');
-    const hint = document.getElementById('qb-hint');
+    Object.assign(this.rank, { fs: fs || Panels.fsAll, fid });
     this.stopLive();
     this._vbData = null;
     this._qbSort = null;
     document.getElementById('qb-groups').classList.add('hidden');
-    table.textContent = '';
-    hint.textContent = '正在读取排行榜…';
-    const ids = new Set();
+    document.getElementById('qb-wrap').scrollTop = 0;
+    document.getElementById('qb-table').textContent = '';
+    document.getElementById('rank-more').hidden = true;
+    document.getElementById('rank-status').textContent = '正在读取排行榜…';
+    return this.loadRankPages(this.useLightQuotes() ? 1 : 10);
+  },
+
+  async loadRankPages(limit = 1) {
+    const rank = this.rank;
+    if (!rank || !rank.page || rank.loading || rank.generation !== this.qbGen || this.kind !== 'rank') return;
+    const { ids, fs, fid } = rank;
+    const current = () => rank.generation === this.qbGen && this.kind === 'rank';
+    const hint = document.getElementById('rank-status');
+    const more = document.getElementById('rank-more');
     const size = 100;
+    rank.loading = true;
+    more.disabled = true;
+    hint.setAttribute('aria-busy', 'true');
+    let failed = false;
     try {
-      for (let page = 1; page <= (this.useLightQuotes() ? 1 : 10); page++) {
-        const response = await API.list(fs || Panels.fsAll, fid, page, size, 1);
-        if (generation !== this.qbGen || this.kind !== 'rank') return;
-        if (response.code !== 0 || !response.list?.length) {
-          if (page === 1) hint.textContent = response.msg || '暂无排行榜数据';
-          break;
-        }
-        const rows = response.list.filter(row => row.f12 && !ids.has(Panels.toSecid(row)));
-        const newIds = rows.map(row => Panels.toSecid(row));
-        newIds.forEach(id => ids.add(id));
+      for (let count = 0; rank.page && count < limit; count++) {
+        const page = rank.page;
+        const response = await API.list(fs, fid, page, size, 1);
+        if (!current()) return;
+        if (response.code !== 0 || !Array.isArray(response.list)) throw new Error(response.msg || '榜单暂不可用');
+        const rows = response.list.filter(row => {
+          if (!row.f12) return false;
+          const id = Panels.toSecid(row);
+          if (ids.has(id)) return false;
+          ids.add(id);
+          return true;
+        });
         const map = this.basicQuotes(rows);
-        rows.forEach(row => Object.assign(map[Panels.toSecid(row)], { amount: row.f6, turnover: row.f8, volRatio: row.f10 }));
-        if (page === 1) {
+        const newIds = rows.map(row => Panels.toSecid(row));
+        if (!this._vbData && rows.length) {
           const key = { f3: 'pct', f6: 'amount', f8: 'turnover', f10: 'volRatio' }[fid] || 'pct';
           this._qbSort = { k: key, dir: -1 };
           this.renderWideBoard(newIds, map);
-        } else this.appendWideBoard(newIds, map);
-        hint.textContent = `排行榜 · 已显示 ${ids.size} 只`;
-        if (response.list.length < size || ids.size >= response.total) break;
+        } else if (rows.length) this.appendWideBoard(newIds, map);
+        rank.sources ||= new Set();
+        rank.sources.add(response.source || 'eastmoney');
+        rank.partial ||= response.partial || rank.sources.size > 1;
+        rank.stale ||= response.stale;
+        const names = { eastmoney: '东方财富', skeleton: '行情缓存', tencent: '腾讯', sina: '新浪', xueqiu: '雪球', 'tx+xueqiu': '腾讯与雪球', 'sina+xueqiu': '新浪与雪球' };
+        const sources = [...rank.sources].map(source => names[source]).filter(Boolean).join('、');
+        rank.summary = ids.size ? `已显示 ${ids.size} 只${sources ? ' · ' + sources : ''}${rank.partial ? ' · 部分覆盖' : ''}${rank.stale ? ' · 较早缓存' : ''}`
+          : (response.msg || '暂无排行榜数据');
+        hint.textContent = rank.summary;
+        if (Object.hasOwn(response, 'nextPage')) {
+          rank.page = Number.isSafeInteger(response.nextPage) && response.nextPage > page ? response.nextPage : null;
+        } else {
+          rank.page = response.list.length >= size && page * size < response.total ? page + 1 : null;
+        }
       }
-    } catch {
-      if (generation === this.qbGen) hint.textContent = ids.size ? `排行榜 · 已显示 ${ids.size} 只，后续数据暂不可用` : '排行榜读取失败，请重新选择榜单';
+    } catch (error) {
+      if (!current()) return;
+      failed = true;
+      hint.textContent = rank.summary ? rank.summary + ' · 后续数据暂不可用' : error.message;
+    } finally {
+      if (current()) {
+        rank.loading = false;
+        hint.removeAttribute('aria-busy');
+        more.disabled = false;
+        more.hidden = !rank.page;
+        more.textContent = failed ? '重试加载榜单' : '加载更多榜单';
+      }
     }
   },
 
@@ -268,6 +369,7 @@ const QuoteBoard = {
     this.qbSource = null; this.qbFails = 0; this.qbLoading = false;
     this._qbSort = null;               // 重新加载恢复默认代码升序
     this._vbData = null;
+    this.refreshSummary();
     const tb = document.getElementById('qb-table');
     document.getElementById('qb-groups').classList.add('hidden');
     if (this.useLightQuotes()) {
@@ -435,17 +537,20 @@ const QuoteBoard = {
   },
 
   basicQuotes(list) {
-    return Object.fromEntries(list.map(stock => [
-      Panels.toSecid(stock),
-      { code: stock.f12, name: stock.f14, price: stock.f2, pct: stock.f3 },
-    ]));
+    return Object.fromEntries(list.map(stock => {
+      const quote = { code: stock.f12, name: stock.f14, price: stock.f2, pct: stock.f3 };
+      for (const [name, field] of [['amount', 'f6'], ['turnover', 'f8'], ['volRatio', 'f10']]) {
+        if (stock[field] != null && stock[field] !== '-') quote[name] = stock[field];
+      }
+      return [Panels.toSecid(stock), quote];
+    }));
   },
 
   async fetchBasicQuotes(secids) {
     const rows = [];
     for (let start = 0; start < secids.length; start += 50) {
       const batch = secids.slice(start, start + 50);
-      const result = await API.ulist(batch.join(','), 'f2,f3,f12,f13,f14');
+      const result = await API.ulist(batch.join(','), 'f2,f3,f6,f8,f10,f12,f13,f14');
       if (result.code === 0) rows.push(...(result.list || []));
     }
     return this.basicQuotes(rows);
@@ -543,13 +648,14 @@ const QuoteBoard = {
     this._liveBusy = true;
     try {
       const compact = this.useLightQuotes();
-      const j = compact ? await API.ulist(slice.join(',')) : await API.watchlistEx(slice.join(','));
+      const j = compact ? await API.ulist(slice.join(','), 'f2,f3,f6,f8,f10,f12,f13,f14') : await API.watchlistEx(slice.join(','));
       if (!j || j.code !== 0) return;
       const quotes = compact ? this.basicQuotes(j.list || []) : j.map;
       if (!quotes) return;
       if (App.view !== 'quote' || this.kind !== 'quote' || this._vbData !== d) return;   // 期间已切视图 / 重新加载
-      Object.assign(d.map, quotes);
-      this.patchVisibleRows(slice, quotes);
+      for (const id of Object.keys(quotes)) Object.assign(d.map[id] ||= {}, quotes[id]);
+      this.refreshSummary();
+      this.patchVisibleRows(slice.filter(id => quotes[id]), d.map);
     } catch (e) { /* 静默失败，下一轮再试 */ }
     finally { this._liveBusy = false; }
   },
@@ -564,7 +670,9 @@ const QuoteBoard = {
       const id = tr.dataset.secid;
       if (!want.has(id) || !map[id]) return;
       const dd = wlDerive(map[id]);
+      const focus = tr.contains(document.activeElement) && this.rowFocus();
       tr.innerHTML = cols.map(c => this.wideCell(c, dd, id)).join('');
+      if (focus) this.restoreRowFocus(focus);
     });
   },
 
@@ -621,6 +729,8 @@ const QuoteBoard = {
     this._sectorType = type;
     if (this.kind === 'rank') this.restoreQuoteTable();
     this.kind = 'sector';
+    this.refreshSummary();
+    document.getElementById('quote-heading').textContent = '板块列表';
     // 同步子标签高亮（行业 / 概念 / 地区）
     document.querySelectorAll('#qb-subtabs button[data-stype]').forEach(b =>
       b.classList.toggle('active', b.dataset.stype === type));
@@ -719,6 +829,8 @@ const QuoteBoard = {
     }
     if (this.kind === 'rank') this.restoreQuoteTable();
     this.kind = 'sectorStocks';
+    this.refreshSummary();
+    document.getElementById('quote-heading').textContent = name || '地区成分股';
     this.sectorName = name;
     this.stopLive();
     const generation = ++this.qbGen;
@@ -784,12 +896,14 @@ const QuoteBoard = {
   // 关键：5000+ 行 × 139 列若全量渲染 ≈ 70 万单元格，渲染进程必然 OOM；
   //       虚拟滚动后 DOM 行数恒定在 ~34 行，节点数 1.5 万、JS 堆 ~25MB，与数据量无关。
   renderWideBoard(secids, map) {
-    const cols = WL_COLS.filter(c => !['selfDate', 'selfPrice', 'selfReturn'].includes(c.k));
+    const priority = ['code', 'name', 'price', 'pct', 'amount', 'chg', 'turnover'];
+    const fields = WL_COLS.filter(c => !['selfDate', 'selfPrice', 'selfReturn'].includes(c.k));
+    const cols = [...priority.flatMap(key => fields.filter(col => col.k === key)), ...fields.filter(col => !priority.includes(col.k))];
     this._qbCols = cols;
     this._vbData = { secids: secids.slice(), map: map || {}, cols };
     this._vbWin = { start: -1, end: -1 };
     this._vbCalibrated = false;
-    this.applyFreeze(cols, 4);
+    this.applyFreeze(cols, matchMedia('(max-width: 760px)').matches ? 2 : 4);
     const totalW = cols.reduce((s, c) => s + wlColWidth(c), 0);
     const tb = document.getElementById('qb-table');
     tb.style.tableLayout = 'fixed';
@@ -799,6 +913,7 @@ const QuoteBoard = {
     this.buildGroups();
     if (this._qbSort) this.applyQbSort();   // 重新加载后维持用户所选排序
     this.vbRender(true);
+    this.refreshSummary();
     if (this.kind === 'quote') this.startLive();   // 全A股表：开启可见行实时刷新
     else this.stopLive();
   },
@@ -807,11 +922,12 @@ const QuoteBoard = {
   headHtml(cols) {
     const s = this._qbSort;
     return cols.map((c, i) => {
-      const gs = WL_GROUP_START[c.g] === i ? ` data-gstart="${c.g}"` : '';
+      const gs = cols[i - 1]?.g !== c.g ? ` data-gstart="${c.g}"` : '';
       const w = wlColWidth(c);
       const on = s && s.k === c.k;
       const ar = on ? (s.dir === 1 ? ' ▲' : ' ▼') : '';
-      return `<th data-sort="${c.k}" data-g="${c.g}"${gs} class="${on ? 'qb-sorted' : ''}" style="width:${w}px;min-width:${w}px;max-width:${w}px" title="${c.label}（点击排序）">${c.label}${ar}</th>`;
+      const sort = on ? ` aria-sort="${s.dir === 1 ? 'ascending' : 'descending'}"` : '';
+      return `<th scope="col" data-sort="${c.k}" data-g="${c.g}"${gs}${sort} class="${on ? 'qb-sorted' : ''}" style="width:${w}px;min-width:${w}px;max-width:${w}px"><button type="button">${c.label}${ar}</button></th>`;
     }).join('');
   },
 
@@ -894,10 +1010,12 @@ const QuoteBoard = {
     if (!force && start === this._vbWin.start && end === this._vbWin.end) return;
     this._vbWin = { start, end };
     const nCols = d.cols.length;
+    const focus = this.rowFocus();
     body.innerHTML =
       (start > 0 ? `<tr class="vb-pad"><td colspan="${nCols}" style="height:${start * rowH}px;padding:0;border:0"></td></tr>` : '')
       + this.wideRowsHtml(d.secids.slice(start, end), d.map, d.cols)
       + (end < total ? `<tr class="vb-pad"><td colspan="${nCols}" style="height:${(total - end) * rowH}px;padding:0;border:0"></td></tr>` : '');
+    this.restoreRowFocus(focus);
     // 首次渲染后用真实行高校准（nowrap 保证每行等高）
     if (!this._vbCalibrated) {
       const r0 = body.querySelector('tr[data-secid]');
@@ -923,12 +1041,27 @@ const QuoteBoard = {
     tb._vbDelegated = true;
     tb.addEventListener('click', e => {
       const th = e.target.closest('th[data-sort]');
-      if (th && tb.contains(th)) { this.onSortClick(th.dataset.sort); return; }   // 表头排序
+      if (th && tb.contains(th)) {
+        const focused = th.contains(document.activeElement);
+        this.onSortClick(th.dataset.sort);
+        if (focused) tb.querySelector(`th[data-sort="${th.dataset.sort}"] button`)?.focus({ preventScroll: true });
+        return;
+      }
       const tr = e.target.closest('tr[data-secid]');
       if (!tr || !tb.contains(tr)) return;
+      const action = e.target.closest('.quote-row-actions');
+      if (action) {
+        const box = action.getBoundingClientRect();
+        this.showMenu(tr.dataset.secid, tr.dataset.name || '', box.left, box.bottom,
+          { secid: tr.dataset.secid, target: '.quote-row-actions' });
+        return;
+      }
+      if (e.target.closest('a') && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;
+      e.preventDefault();
       enterAnalysis(tr.dataset.secid, tr.dataset.name || '');
     });
     tb.addEventListener('dblclick', e => {
+      if (e.target.closest('.quote-row-actions')) return;
       const tr = e.target.closest('tr[data-secid]');
       if (!tr) return;
       e.preventDefault(); e.stopPropagation();
@@ -938,24 +1071,41 @@ const QuoteBoard = {
       const tr = e.target.closest('tr[data-secid]');
       if (!tr) return;
       e.preventDefault();
-      this.showMenu(tr.dataset.secid, tr.dataset.name || '', e.clientX, e.clientY);
+      this.showMenu(tr.dataset.secid, tr.dataset.name || '', e.clientX, e.clientY, this.rowFocus());
     });
+  },
+
+  rowFocus() {
+    const active = document.activeElement;
+    const row = active?.closest('#qb-vb-body tr[data-secid]');
+    if (!row) return null;
+    const target = active.matches('.quote-row-actions') ? '.quote-row-actions' : '.quote-stock-link';
+    return { secid: row.dataset.secid, target };
+  },
+
+  restoreRowFocus(focus) {
+    if (!focus) return;
+    document.querySelector(`#qb-vb-body tr[data-secid="${CSS.escape(focus.secid)}"] ${focus.target}`)?.focus({ preventScroll: true });
   },
 
   wideRowsHtml(secids, map, cols) {
     return secids.map(secid => {
       const d = wlDerive(map[secid] || {});
       const cells = cols.map(c => this.wideCell(c, d, secid)).join('');
-      const nm = d.name || secid.split('.')[1];
+      const nm = this.escapeCell(d.name || secid.split('.')[1]);
       return `<tr data-secid="${secid}" data-name="${nm}" class="${secid === App.secid ? 'active' : ''}">${cells}</tr>`;
     }).join('');
+  },
+
+  escapeCell(value) {
+    return String(value).replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]);
   },
 
   // 冻结列样式：按实际列宽计算 sticky 偏移，动态注入覆盖静态 CSS
   applyFreeze(cols, n) {
     const lefts = []; let acc = 0;
     for (let i = 0; i < n && i < cols.length; i++) { lefts.push(acc); acc += wlColWidth(cols[i]); }
-    if (n > 0) this.frozenW = acc;
+    this.frozenW = n > 0 ? acc : 162;
     let css = '';
     lefts.forEach((l, i) => {
       css += `#qb-table th:nth-child(${i + 1}),#qb-table td:nth-child(${i + 1}){position:sticky;left:${l}px;z-index:2;background:var(--panel);}`;
@@ -973,7 +1123,11 @@ const QuoteBoard = {
 
   wideCell(c, d, secid) {
     if (c.fmt === 'code') return `<td class="num wl-code-cell">${d.code || secid.split('.')[1]}</td>`;
-    if (c.fmt === 'name') return `<td class="wl-name wl-name-cell">${d.name || d.code || secid.split('.')[1] || '--'}</td>`;
+    if (c.fmt === 'name') {
+      const name = this.escapeCell(d.name || d.code || secid.split('.')[1] || '--');
+      const path = location.pathname === '/' ? '/' : '/terminal/';
+      return `<td class="wl-name wl-name-cell"><a class="quote-stock-link" href="${path}?secid=${encodeURIComponent(secid)}">${name}</a><button type="button" class="quote-row-actions" aria-label="${name}的操作" aria-controls="qb-menu"><svg class="tool-icon" aria-hidden="true"><use href="/icons/navigation.svg#ellipsis"></use></svg></button></td>`;
+    }
     const r = App.wlFmt.call(App, c, d);
     return `<td class="num ${r.cls}" title="${r.text}">${r.text}</td>`;
   },
@@ -1014,16 +1168,22 @@ const QuoteBoard = {
   },
 
   // ===== 右键菜单 =====
-  showMenu(secid, name, x, y) {
+  showMenu(secid, name, x, y, focus) {
     this._menuSecid = secid;
     this._menuName = name;
+    this._menuFocus = focus;
     const menu = document.getElementById('qb-menu');
     menu.classList.remove('hidden');
     const w = menu.offsetWidth || 140, h = menu.offsetHeight || 120;
     menu.style.left = Math.min(x, innerWidth - w - 6) + 'px';
     menu.style.top = Math.min(y, innerHeight - h - 6) + 'px';
+    if (focus) menu.querySelector('button')?.focus({ preventScroll: true });
   },
-  hideMenu() { const m = document.getElementById('qb-menu'); if (m) m.classList.add('hidden'); },
+  hideMenu(restoreFocus = false) {
+    document.getElementById('qb-menu')?.classList.add('hidden');
+    if (restoreFocus) this.restoreRowFocus(this._menuFocus);
+    this._menuFocus = null;
+  },
 
   // ===== 加入到指定板块 弹窗（通达信式：勾选 = 属于该板块，确定时做增删 diff） =====
   openBoardPicker(secid, name) {

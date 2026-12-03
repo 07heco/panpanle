@@ -28,24 +28,28 @@ onMounted(async () => {
     const response = await fetch('/');
     if (!response.ok) throw new Error('行情终端返回 HTTP ' + response.status);
     const source = new DOMParser().parseFromString(await response.text(), 'text/html');
-    const stylesheet = source.querySelector<HTMLLinkElement>('link[rel="stylesheet"]');
+    const stylesheets = [...source.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href]')];
     const scripts = [...source.querySelectorAll('script[src]')].map(script => script.getAttribute('src')!);
-    if (!stylesheet || !scripts.length || !source.getElementById('chart-container')) {
+    if (!stylesheets.length || !scripts.length || !source.getElementById('chart-container')) {
       throw new Error('行情终端模板不完整');
     }
 
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = new URL(stylesheet.getAttribute('href')!, location.origin + '/').href;
-    await new Promise<void>((resolve, reject) => {
+    await Promise.all(stylesheets.map(stylesheet => new Promise<void>((resolve, reject) => {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = new URL(stylesheet.getAttribute('href')!, location.origin + '/').href;
       link.onload = () => resolve();
       link.onerror = () => reject(new Error('无法加载行情终端样式'));
       document.head.append(link);
-    });
+    })));
 
     document.body.classList.add('vue-terminal', 'view-quote');
+    source.querySelector('#main-nav [data-view=quote]')?.setAttribute('href', '/terminal/');
+    source.querySelector('#main-nav [data-view=analysis]')?.setAttribute('href', '/terminal/?view=analysis');
+    source.querySelector('.quote-watch-link')?.setAttribute('href', '/terminal/?view=analysis');
+    source.querySelector('#main-nav [data-view=user]')?.setAttribute('href', '/account/');
     if (market) {
-      source.querySelector('#main-nav button.active')?.classList.remove('active');
+      source.querySelector('#main-nav [data-view=quote]')?.classList.remove('active');
       source.querySelector('#main-nav a[href="/market/"]')?.setAttribute('aria-current', 'page');
     }
     for (const script of source.querySelectorAll('script')) script.remove();

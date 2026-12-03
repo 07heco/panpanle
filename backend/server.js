@@ -1185,8 +1185,9 @@ function sortByFid(fid) {
   const k = SINA_FIELD[fid] || 'f3';
   return (a, b) => (parseFloat(b[k]) || 0) - (parseFloat(a[k]) || 0);
 }
-async function txRank(sortType, offset, count) {
-  const url = `https://proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList?board_code=aStock&sort_type=${sortType}&direct=down&offset=${offset}&count=${count}`;
+async function txRank(sortType, offset, count, po = '1') {
+  const direction = String(po) === '0' ? 'up' : 'down';
+  const url = `https://proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList?board_code=aStock&sort_type=${sortType}&direct=${direction}&offset=${offset}&count=${count}`;
   const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(8000) });
   const j = await res.json();
   const rows = (j.data && j.data.rank_list) || [];
@@ -1321,10 +1322,26 @@ async function fetchSinaNode(node, pn, sort, num, asc) {
   const rows = JSON.parse(text.trim());
   if (!rows || !rows.length) throw new Error('sina node empty');
   return rows.map(r => ({
-    f2: +r.trade, f3: +r.changepercent, f5: +r.volume, f6: +r.amount,
-    f8: +r.turnoverratio, f10: '-', f12: r.code, f13: r.symbol.startsWith('sh') ? 1 : 0,
+    f2: +r.trade, f3: wlxNum(r.changepercent), f5: +r.volume, f6: wlxNum(r.amount),
+    f8: wlxNum(r.turnoverratio), f10: '-', f12: r.code, f13: r.symbol.startsWith('sh') ? 1 : 0,
     f14: r.name, f20: (+r.mktcap || 0) * 1e4, f104: '-', f105: '-', f128: '-'
   }));
+}
+
+async function fetchSinaRanks(fs, fid, po) {
+  const matchesScope = makeScopeFilter(fs);
+  const batches = await Promise.all(sinaNodesFor(fs).map(async node => {
+    const candidates = new Map();
+    const size = 100;
+    for (let page = 1; page <= 4; page++) {
+      const rows = await fetchSinaNode(node, page, SINA_SORT[fid], size, po).catch(() => []);
+      const previous = candidates.size;
+      for (const row of rows) candidates.set(row.f13 + '.' + row.f12, row);
+      if (rows.length < size || candidates.size === previous) break;
+    }
+    return [...candidates.values()];
+  }));
+  return dropDelisted(batches.flat()).filter(row => matchesScope(row) && wlxNum(row[fid]) !== null);
 }
 
 // ===== 北交所榜单：雪球（东财 clist 不可用时的独立数据源）=====
@@ -1702,12 +1719,18 @@ function skeletonSaveFlush() {                                 // 立即落盘�
 app.get('/api/list', async (req, res) => {
   const { fs = QB_FS_ALL, fid = 'f3', pn = '1', pz: requestedSize = '50', po = '1' } = req.query;
   const tracked = fs === QB_FS_ALL && fid === 'f12' && po === '0';
+  const ranked = ['f3', 'f6', 'f8', 'f10'].includes(fid) && !fs.startsWith('m:90') && !fs.startsWith('b:');
   const pageNumber = Number(pn);
-  if (tracked && (!Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > 10000)) {
+  if ((tracked || ranked) && (!Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > 10000)) {
     return res.json({ code: 1, msg: '页码无效', list: [] });
   }
-  const pz = tracked ? Math.min(QB_PAGE_SIZE, Math.max(1, Math.floor(Number(requestedSize) || 50))) : requestedSize;
+  const pz = tracked || ranked ? Math.min(QB_PAGE_SIZE, Math.max(1, Math.floor(Number(requestedSize) || 50))) : requestedSize;
   const pagination = (source, nextPage, complete = false) => tracked ? { pagination: { source, nextPage, complete } } : {};
+  const rankPage = (source, candidates, size) => ({
+    code: 0, source, partial: true, total: candidates.length,
+    list: candidates.slice((pageNumber - 1) * size, pageNumber * size),
+    nextPage: pageNumber * size < candidates.length ? pageNumber + 1 : null,
+  });
   const path = `/api/qt/clist/get?pn=${pn}&pz=${pz}&po=${String(po) === '0' ? 0 : 1}&np=1&fltt=2&invt=2&fid=${fid}&fs=${encodeURIComponent(fs)}&fields=f2,f3,f5,f6,f8,f10,f12,f13,f14,f15,f16,f17,f18,f20,f21,f104,f105,f128,f134,f124`;
   try {
     // 东财板块(涨/跌家数)偶发限流，重试几次以提高 breadth 数据命中率，避免无意义回落到新浪（新浪无涨跌家数）
@@ -1731,6 +1754,8 @@ app.get('/api/list', async (req, res) => {
         const exact = tracked && Number.isSafeInteger(total) && expected > 0 && diff.length === expected;
         const last = pageNumber * pz >= total;
         return res.json({ code: 0, total: j.data.total, list: sortLocal(alive, fid, po),
+          ...(ranked && { nextPage: diff.length === Number(pz) && !last ? pageNumber + 1 : null,
+            partial: !last && diff.length < Number(pz) }),
           ...pagination('eastmoney', exact && !last ? pageNumber + 1 : null, exact && last) });
       }
       return res.json({ code: 0, total: j.data.total, list: sortLocal(diff, fid, po) });
@@ -1766,13 +1791,27 @@ app.get('/api/list', async (req, res) => {
     } catch (e2) { return res.json({ code: 1, msg: e.message + ' / ' + e2.message, list: [] }); }
     // 骨架兜底（优先于榜单回退）：此前东财成功拉全过的 fs，限流时按骨架本地排序分页，保证全量列表不缩水
     const sk = skeletonUsable(fs);
-    if (sk) {
+    if (sk && !(fid === 'f8' && [...sk.rows.values()].some(row => !Number.isFinite(wlxNum(row.f8))))) {
       if (skeletonStale(sk)) skeletonRefreshSweep('stale').catch(() => {});   // 数据停在旧交易日：后台刷新，本次先返回
       if (sk.total && sk.rows.size < sk.total) skeletonBackfill().catch(() => {});   // 有缺口：后台回补
       const need = Math.min(+pz || 50, 300);
-      const page = sortLocal(dropDelisted([...sk.rows.values()]), fid, po).slice((+pn - 1) * need, (+pn) * need);
+      const candidates = sortLocal(dropDelisted([...sk.rows.values()]), fid, po);
+      if (ranked) return res.json({ ...rankPage('skeleton', candidates, need), stale: skeletonStale(sk),
+        partial: !(sk.total && sk.rows.size >= sk.total) });
+      const page = candidates.slice((+pn - 1) * need, (+pn) * need);
       if (page.length) return res.json({ code: 0, source: 'skeleton', stale: skeletonStale(sk), total: sk.rows.size, list: page,
         ...pagination('skeleton', pageNumber * need < sk.rows.size ? pageNumber + 1 : null) });
+    }
+    const bjOnly = fs.split(',').every(part => part.includes('t:81'));
+    if (fid === 'f8' && ranked && !bjOnly) {
+      const markets = fs.split(',').filter(part => !part.includes('t:81')).join(',');
+      const stocks = await fetchSinaRanks(markets, fid, po);
+      const bj = fs.includes('t:81') ? await xqBjRank('f8', 1, 100, po).catch(() => []) : [];
+      const candidates = sortLocal([...new Map(stocks.concat(dropDelisted(bj))
+        .filter(row => wlxNum(row.f8) !== null).map(row => [row.f13 + '.' + row.f12, row])).values()], fid, po);
+      if (!candidates.length) return res.json({ code: 1, msg: '备用数据源暂无换手率榜', list: [] });
+      const source = bj.length ? (stocks.length ? 'sina+xueqiu' : 'xueqiu') : 'sina';
+      return res.json(rankPage(source, candidates, pz));
     }
     // 北交所：雪球独立源（腾讯榜单不含北交所，东财 clist 不可用）
     if (fs.includes('t:81')) {
@@ -1780,10 +1819,11 @@ app.get('/api/list', async (req, res) => {
       const mixed = parts.length > 1;   // 混合榜（沪深+北交所）与纯北交所榜分开处理
       try {
         if (!mixed) {
-          const list = await xqBjRank(fid, +pn, Math.min(+pz || 50, 100), po);
-          const alive = dropDelisted(list);
-          if (alive.length) return res.json({ code: 0, source: 'xueqiu', total: alive.length, list: sortLocal(alive, fid, po) });
-          return res.json({ code: 0, source: 'xueqiu', total: 0, msg: '北交所榜单暂无数据', list: [] });
+          const size = Math.min(+pz || 50, 100);
+          const list = await xqBjRank(fid, +pn, size, po);
+          const alive = dropDelisted(list).filter(row => fid !== 'f8' || Number.isFinite(wlxNum(row.f8)));
+          return res.json({ code: 0, source: 'xueqiu', total: alive.length, list: sortLocal(alive, fid, po),
+            ...(ranked && { nextPage: list.length >= size ? pageNumber + 1 : null, partial: list.length !== alive.length }) });
         }
         // 混合榜回退：腾讯沪深榜 + 雪球北交所榜合并后本地重排（东财临时限流时保证三市同榜）
         const subFs = parts.filter(p => !p.includes('t:81')).join(',');
@@ -1793,16 +1833,27 @@ app.get('/api/list', async (req, res) => {
         let raw = [];
         for (let i = 0; i < 4; i++) {
           let batch = [];
-          try { batch = await txRank(sort, i * 100, 100); } catch (err) { break; }
+          try { batch = await txRank(sort, i * 100, 100, po); } catch (err) { break; }
           raw = raw.concat(batch.filter(pass));
           if (batch.length < 100) break;
         }
         let bj = [];
         try { bj = await xqBjRank(fid, 1, 100, po); } catch (e) { /* 北交所拉取失败则退化沪深榜 */ }
-        const list = sortLocal(dropDelisted(raw.concat(bj)), fid, po);
+        let mainlandSource = 'tencent';
+        if (ranked && !dropDelisted(raw).length && fid !== 'f10') {
+          raw = await fetchSinaRanks(subFs, fid, po);
+          mainlandSource = 'sina';
+        }
+        const list = sortLocal(dropDelisted([...new Map(raw.concat(bj).map(row => [row.f13 + '.' + row.f12, row])).values()]), fid, po);
+        if (ranked) {
+          if (!list.length) return res.json({ code: 1, msg: '备用数据源暂无榜单', list: [] });
+          const source = !raw.length ? 'xueqiu' : !bj.length ? mainlandSource
+            : mainlandSource === 'sina' ? 'sina+xueqiu' : 'tx+xueqiu';
+          return res.json(rankPage(source, list, need));
+        }
         const start = (+pn - 1) * need;
         const page = list.slice(start, start + need);
-        return res.json({ code: 0, source: 'tx+xueqiu', total: list.length, list: page,
+        return res.json({ code: 0, source: 'tx+xueqiu', partial: true, total: list.length, list: page,
           ...pagination('tx+xueqiu', start + need < list.length ? pageNumber + 1 : null) });
       } catch (e2) { return res.json({ code: 1, msg: '北交所: ' + e2.message, list: [] }); }
     }
@@ -1817,28 +1868,36 @@ app.get('/api/list', async (req, res) => {
       let raw = [], list = [];
       for (let i = 0; i < maxPages; i++) {
         let batch = [];
-        try { batch = await txRank(sort, i * per, per); }
+        try { batch = await txRank(sort, i * per, per, po); }
         catch (err) { break; }                                 // 单页失败不整体报废
         raw = raw.concat(batch);
         list = dropDelisted(raw.filter(pass));                 // 榜单兜底同样剔除退市股
-        if (list.length >= need) break;                        // 本地还要重排，先攒够再看
         if (batch.length < per) break;
       }
       // 腾讯只认涨幅/成交额/量比三种排序，其他列本地排序
-      list = sortLocal(list, fid, po);
+      list = sortLocal([...new Map(list.map(row => [row.f13 + '.' + row.f12, row])).values()], fid, po);
+      const total = list.length;
+      if (ranked && total) return res.json(rankPage('tencent', list, need));
       const start = (+pn - 1) * need;
       list = list.slice(start, start + need);
-      if (list.length) return res.json({ code: 0, source: 'tencent', total: list.length, list });
+      if (total) return res.json({ code: 0, source: 'tencent', partial: true, total, list });
       throw new Error('榜单无数据');
     } catch (e2) {
       // 腾讯榜也覆盖不到（典型是科创板）→ 新浪分市场节点
+      if (ranked && fid !== 'f10') {
+        const rows = await fetchSinaRanks(fs, fid, po);
+        if (rows.length) {
+          const candidates = new Map(rows.map(row => [row.f13 + '.' + row.f12, row]));
+          return res.json(rankPage('sina', sortLocal([...candidates.values()], fid, po), pz));
+        }
+      }
       try {
         const nodes = sinaNodesFor(fs);
         const num = Math.min(+pz || 50, 80);
-        if (nodes.length) {
+        if (!ranked && nodes.length) {
           const lists = await Promise.all(nodes.map(n => fetchSinaNode(n, +pn, SINA_SORT[fid], num, po)));
           const list = sortLocal(dropDelisted([].concat(...lists)), fid, po).slice(0, num);
-          if (list.length) return res.json({ code: 0, source: 'sina', total: list.length, list });
+          if (list.length && fid !== 'f10') return res.json({ code: 0, source: 'sina', partial: true, total: list.length, list });
         }
       } catch (e3) { /* 继续降级 */ }
       res.json({ code: 1, msg: e.message + ' / ' + e2.message, list: [] });
@@ -1860,7 +1919,8 @@ app.get('/api/ulist', async (req, res) => {
       const t = await fetchTencent(secids.split(',').map(toTxSymbol));
       const list = secids.split(',').filter(s => t[s.split('.')[1]]).map(s => {
         const d = t[s.split('.')[1]];
-        return { f2: d.price, f3: d.pct, f12: s.split('.')[1], f13: s.startsWith('1.') ? 1 : 0, f14: d.name };
+        return { f2: d.price, f3: d.pct, f6: d.amount, f8: d.turnover, f10: d.volRatio,
+          f12: s.split('.')[1], f13: s.startsWith('1.') ? 1 : 0, f14: d.name };
       });
       if (!list.length) throw new Error('tx data empty');
       res.json({ code: 0, source: 'tencent', list });
@@ -2559,7 +2619,7 @@ app.get('/api/sectors', async (req, res) => {
     const cache = JSON.parse(fs.readFileSync(SECTORS_CACHE_FILE, 'utf8'));
     const c = cache[type];
     if (c && c.list && c.list.length && Date.now() - c.ts < 12 * 3600 * 1000) {
-      return res.json({ code: 0, list: c.list, source: 'em-cache', cachedAge: Math.round((Date.now() - c.ts) / 60000) });
+      return res.json({ code: 0, list: c.list, source: 'em-cache', cachedAt: c.ts, cachedAge: Math.round((Date.now() - c.ts) / 60000) });
     }
   } catch (e) { /* 无缓存文件 */ }
   // ③ 回落新浪（无涨跌家数，up/flat/down 置 null，前端显示 --）

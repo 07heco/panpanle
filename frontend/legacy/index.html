@@ -2,25 +2,33 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>盘盘乐</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="css/style.css?v=20261202a">
+<link rel="stylesheet" href="css/style.css?v=responsive-ui">
+<link rel="stylesheet" href="css/workspace.css?v=responsive-ui">
 <script src="vendor/klinecharts.min.js"></script>
 </head>
 <body class="view-quote">
 
 <header id="topbar">
-  <div class="logo">⚡ 盘盘乐</div>
-  <nav id="main-nav">
-    <button type="button" data-view="quote" class="active">行情报价</button>
-    <a href="/market/">市场概览</a>
-    <button type="button" data-view="analysis">个股分析</button>
-    <button type="button" data-view="hist">历史查询</button>
-    <button type="button" data-view="user">用户</button>
+  <a class="logo" href="/terminal/">
+    <img src="/assets/panpanle.ico" width="28" height="28" alt="">
+    <span>盘盘乐</span>
+  </a>
+  <nav id="main-nav" aria-label="主导航">
+    <a href="/" data-view="quote" class="active" aria-label="行情报价"><svg aria-hidden="true"><use href="/icons/navigation.svg#candlestick-chart"></use></svg><span>行情<span class="nav-detail">报价</span></span></a>
+    <a href="/market/" aria-label="市场概览"><svg aria-hidden="true"><use href="/icons/navigation.svg#globe"></use></svg><span>市场<span class="nav-detail">概览</span></span></a>
+    <a href="/?view=user&amp;panel=trade" class="nav-trading" aria-label="模拟交易"><svg aria-hidden="true"><use href="/icons/navigation.svg#arrow-left-right"></use></svg><span><span class="nav-detail">模拟</span>交易</span></a>
+    <a href="/data-center/" data-path="/data-center/" aria-label="数据中心"><svg aria-hidden="true"><use href="/icons/navigation.svg#database"></use></svg><span>数据<span class="nav-detail">中心</span></span></a>
+    <a href="/?view=user" data-view="user" aria-label="我的账户"><svg aria-hidden="true"><use href="/icons/navigation.svg#user-round"></use></svg><span><span class="nav-detail">我的</span>账户</span></a>
+    <a class="nav-extra" href="/?view=analysis" data-view="analysis"><svg aria-hidden="true"><use href="/icons/navigation.svg#chart-line"></use></svg><span>个股分析</span></a>
+    <a class="nav-extra" href="/history/" data-path="/history/"><svg aria-hidden="true"><use href="/icons/navigation.svg#history"></use></svg><span>历史查询</span></a>
+    <a class="nav-extra" href="/community/" data-path="/community/"><svg aria-hidden="true"><use href="/icons/navigation.svg#message-circle"></use></svg><span>社区</span></a>
   </nav>
   <div id="index-ticker"></div>
   <div class="search-wrap">
-    <input id="search-input" placeholder="搜索代码/名称，如 600519 或 茅台" autocomplete="off" name="stock-search" data-guard readonly>
+    <input id="search-input" aria-label="搜索股票名称或代码" placeholder="搜索股票名称或代码" autocomplete="off" name="stock-search" data-guard readonly>
     <div id="search-list" class="hidden"></div>
   </div>
 </header>
@@ -63,6 +71,8 @@
         <button data-klt="103">月K</button>
         <button data-klt="104">年K</button>
       </div>
+      <details class="draw-disclosure" open>
+        <summary>画线工具</summary>
       <div id="draw-tools">
         <span class="tip" id="dbl-hint" title="在日K图上左键或右键双击任意一根K线，进入该交易日的分时图；按 ESC 或点返回按钮回到K线">💡 双击日K看该日分时</span>
         <span class="tip">画线:</span>
@@ -105,6 +115,7 @@
         </select>
         <button id="overlay-clear">清除</button>
       </div>
+      </details>
     </div>
     <!-- 指标参数总控栏：折叠开关 / 指标徽标 / 状态 / 重置。
          具体的参数与线条颜色控件已分布到四个指标窗格顶部（见 #pane-param-layer） -->
@@ -156,6 +167,13 @@
       </div>
       <div class="sb-list" id="sb-list"></div>
     </div>
+    <div class="stock-actions">
+      <button type="button" id="stock-back"><svg class="tool-icon" aria-hidden="true"><use href="/icons/navigation.svg#chevron-left"></use></svg>返回</button>
+    </div>
+    <div class="stock-actions stock-operations">
+      <button type="button" id="stock-watch">加入自选</button>
+      <button type="button" id="stock-buy" class="trade-btn buy">模拟买入</button>
+    </div>
 
   </section>
 
@@ -171,17 +189,20 @@
 
 <!-- 行情报价主界面：默认 landing 页（通达信式）。点击个股进入「个股分析」(原 K线界面) -->
 <div id="quote-board">
+  <h1 id="quote-heading" class="workspace-heading">行情报价</h1>
   <div id="qb-tabs">
     <div class="qb-tabs-left">
       <button type="button" data-kind="quote" class="active">全A股</button>
       <button type="button" id="qb-rank" data-kind="rank">个股排行榜</button>
       <button type="button" data-kind="sector">板块</button>
       <button type="button" data-kind="screener">选股</button>
+      <a class="quote-watch-link" href="/?view=analysis">自选</a>
     </div>
     <div class="qb-tabs-right">
+      <button type="button" id="qb-fields" aria-controls="qb-table" aria-expanded="false">完整字段</button>
       <button type="button" id="qb-back" class="hidden">← 返回板块列表</button>
       <a id="qb-board-community" class="hidden" href="/community/">板块讨论</a>
-      <span id="qb-hint" class="qb-hint">点击 / 双击 / 回车打开 · 右键菜单 · ESC 回退上一步</span>
+      <span id="qb-hint" class="qb-hint" role="status"></span>
     </div>
   </div>
   <!-- 板块界面内部分类：行业 / 概念 / 地区（一分为三） -->
@@ -192,6 +213,17 @@
   </div>
   <div id="qb-groups" class="qb-groups hidden"></div>
   <div class="table-wrap" id="qb-wrap"><table id="qb-table"></table></div>
+  <aside class="quote-summary" aria-label="证券摘要" hidden>
+    <h2>证券摘要</h2>
+    <div class="quote-summary-body">
+      <strong id="quote-summary-name"></strong>
+      <span id="quote-summary-code"></span>
+      <p id="quote-summary-price"></p>
+      <p id="quote-summary-change"></p>
+      <dl><div><dt>成交额</dt><dd id="quote-summary-amount"></dd></div><div><dt>换手率</dt><dd id="quote-summary-turnover"></dd></div></dl>
+      <button type="button" id="quote-summary-open">打开个股 ›</button>
+    </div>
+  </aside>
 
   <!-- 条件选股：整页视图（由顶部「选股」标签控制） -->
   <div id="panel-screener" class="panel-page hidden">
@@ -218,58 +250,59 @@
   <!-- 账户总览（券商风格首页）：资产卡 / 买卖撤持 / 委托快捷 / 功能宫格 / 菜单列表 -->
   <div id="panel-account" class="panel-page hidden">
     <div class="acct-home">
+      <h1 class="workspace-heading">我的账户</h1>
       <div class="ah-broker">
-        <div class="ah-logo">盘</div>
-        <div class="ah-broker-info">
-          <div class="ah-broker-name">盘盘乐 · 模拟券商</div>
-          <div class="ah-broker-acc">资金账户 <span id="ah-account">--</span></div>
-        </div>
+        <span class="ah-icon-tile"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#wallet"></use></svg></span>
+        <div class="ah-broker-info"><div class="ah-broker-name">盘盘乐 · 模拟券商</div><div class="ah-broker-acc">资金账户 <span id="ah-account">--</span></div></div>
         <button type="button" id="ah-switch" class="ah-switch">切换账户</button>
       </div>
-
-      <div class="ah-assets" id="ah-assets">
-        <div class="ah-asset"><div class="ah-label">资产 <button type="button" id="ah-eye" title="隐藏 / 显示金额">👁</button></div><div class="ah-val" id="ah-total">--</div><div class="ah-note" id="ah-frozen"></div></div>
-        <div class="ah-asset"><div class="ah-label">可用资金</div><div class="ah-val" id="ah-cash">--</div><div class="ah-note" id="ah-cash-note"></div></div>
-        <div class="ah-asset"><div class="ah-label">参考市值</div><div class="ah-val" id="ah-mv">--</div></div>
-        <div class="ah-asset"><div class="ah-label">当日盈亏</div><div class="ah-val" id="ah-daypnl">--</div><div class="ah-note" id="ah-daypnl-note"></div></div>
-        <div class="ah-asset"><div class="ah-label">盈亏</div><div class="ah-val" id="ah-totalpnl">--</div></div>
-        <div class="ah-asset"><div class="ah-label">可取</div><div class="ah-val" id="ah-avail">--</div></div>
+      <dl class="ah-assets" id="ah-assets" aria-label="账户资产">
+          <div class="ah-asset"><dt class="ah-label">总资产 <button type="button" id="ah-eye" aria-label="隐藏资产金额"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#eye"></use></svg><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#eye-off"></use></svg></button></dt><dd class="ah-val" id="ah-total">--</dd><dd class="ah-note" id="ah-frozen"></dd></div>
+          <div class="ah-asset"><dt class="ah-label">可用资金</dt><dd class="ah-val" id="ah-cash">--</dd><dd class="ah-note" id="ah-cash-note"></dd></div>
+          <div class="ah-asset"><dt class="ah-label">参考市值</dt><dd class="ah-val" id="ah-mv">--</dd></div>
+          <div class="ah-asset"><dt class="ah-label">当日盈亏</dt><dd class="ah-val" id="ah-daypnl">--</dd><dd class="ah-note" id="ah-daypnl-note"></dd></div>
+          <div class="ah-asset"><dt class="ah-label">累计盈亏</dt><dd class="ah-val" id="ah-totalpnl">--</dd></div>
+          <div class="ah-asset"><dt class="ah-label">可取资金</dt><dd class="ah-val" id="ah-avail">--</dd></div>
+      </dl>
+      <section aria-labelledby="ah-trade-heading">
+        <div class="ah-heading"><h2 id="ah-trade-heading">交易操作</h2><button class="ah-section-link" type="button" data-act="trade">模拟交易<svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#chevron-right"></use></svg></button></div>
+        <div class="ah-actions">
+          <button type="button" class="ah-shortcut" id="ah-buy"><span class="ah-icon-tile"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#arrow-down-left"></use></svg></span><span>买入</span></button>
+          <button type="button" class="ah-shortcut" id="ah-sell"><span class="ah-icon-tile"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#arrow-up-right"></use></svg></span><span>卖出</span></button>
+          <button type="button" class="ah-shortcut" id="ah-cancel"><span class="ah-icon-tile"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#circle-x"></use></svg></span><span>撤单</span></button>
+          <button type="button" class="ah-shortcut" id="ah-hold"><span class="ah-icon-tile"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#briefcase-business"></use></svg></span><span>持仓</span></button>
+        </div>
+      </section>
+      <div class="ah-sections">
+        <section class="ah-section" aria-labelledby="ah-orders-heading">
+          <div class="ah-heading"><h2 id="ah-orders-heading">委托与成交</h2><button class="ah-section-link" type="button" data-act="orders">委托信息<svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#chevron-right"></use></svg></button></div>
+          <div class="ah-quick">
+          <button type="button" class="ah-shortcut" data-jump="todayOrders"><span class="ah-icon-tile"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#clipboard-list"></use></svg></span><span>当日委托</span></button>
+          <button type="button" class="ah-shortcut" data-jump="todayTrades"><span class="ah-icon-tile"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#circle-check"></use></svg></span><span>当日成交</span></button>
+          <button type="button" class="ah-shortcut" data-jump="histOrders"><span class="ah-icon-tile"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#file-clock"></use></svg></span><span>历史委托</span></button>
+          <button type="button" class="ah-shortcut" data-jump="histTrades"><span class="ah-icon-tile"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#calendar-check"></use></svg></span><span>历史成交</span></button>
+          </div>
+        </section>
+        <section class="ah-section" aria-labelledby="ah-services-heading">
+          <div class="ah-heading"><h2 id="ah-services-heading">账户服务</h2></div>
+          <div class="ah-quick">
+          <button type="button" class="ah-shortcut" data-act="analysis"><span class="ah-icon-tile"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#chart-no-axes-combined"></use></svg></span><span>资产分析</span></button>
+          <a class="ah-shortcut" href="/returns/"><span class="ah-icon-tile"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#trophy"></use></svg></span><span>收益排行榜</span></a>
+          <a class="ah-shortcut" href="/community/"><span class="ah-icon-tile"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#messages-square"></use></svg></span><span>社区</span></a>
+          <a class="ah-shortcut" href="/account/?panel=profile"><span class="ah-icon-tile"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#contact-round"></use></svg></span><span>用户资料</span></a>
+          </div>
+        </section>
       </div>
-
-      <div class="ah-actions">
-        <button id="ah-buy" type="button" class="ah-btn buy"><span class="ah-big">买</span><span class="ah-sub">买入</span></button>
-        <button id="ah-sell" type="button" class="ah-btn sell"><span class="ah-big">卖</span><span class="ah-sub">卖出</span></button>
-        <button id="ah-cancel" type="button" class="ah-btn cancel"><span class="ah-big">撤</span><span class="ah-sub">撤单</span></button>
-        <button id="ah-hold" type="button" class="ah-btn hold"><span class="ah-big">持</span><span class="ah-sub">持仓</span></button>
-      </div>
-
-      <div class="ah-quick">
-        <button type="button" class="ah-quick-item" data-jump="todayOrders"><span class="ah-ico i-red">今</span><span>当日委托</span></button>
-        <button type="button" class="ah-quick-item" data-jump="todayTrades"><span class="ah-ico i-teal">今</span><span>当日成交</span></button>
-        <button type="button" class="ah-quick-item" data-jump="histOrders"><span class="ah-ico i-yellow">历</span><span>历史委托</span></button>
-        <button type="button" class="ah-quick-item" data-jump="histTrades"><span class="ah-ico i-yellow">历</span><span>历史成交</span></button>
-        <button type="button" class="ah-quick-item" data-jump="analysis"><span class="ah-ico i-blue">📈</span><span>资产分析</span></button>
-        <a class="ah-quick-item" href="/returns/"><span class="ah-ico i-yellow">🏆</span><span>收益排行榜</span></a>
-        <a class="ah-quick-item" href="/community/"><span class="ah-ico i-teal">💬</span><span>社区</span></a>
-        <a class="ah-quick-item" href="/account/?panel=profile"><span class="ah-ico i-blue">👤</span><span>用户资料</span></a>
-      </div>
-
-      <div class="ah-grid">
-        <button type="button" class="ah-grid-item" data-act="trade"><span class="ah-gico">🧾</span><div class="ah-gtxt"><b>模拟交易</b><i>买入卖出 · 实时结算</i></div></button>
-        <button type="button" class="ah-grid-item" data-act="analysis"><span class="ah-gico">📊</span><div class="ah-gtxt"><b>资产分析</b><i>盈亏走势 · 多角度分析</i></div></button>
-        <button type="button" class="ah-grid-item" data-act="orders"><span class="ah-gico">📋</span><div class="ah-gtxt"><b>委托信息</b><i>当日 / 历史委托成交</i></div></button>
-        <button type="button" class="ah-grid-item" data-act="login"><span class="ah-gico">👤</span><div class="ah-gtxt"><b>用户登录</b><i>服务端账户 · 安全存储</i></div></button>
-      </div>
-
-      <div class="ah-list">
-        <button type="button" class="ah-row" data-act="login"><span class="ah-row-ico">🔐</span><span class="ah-row-txt">用户登录 / 切换账户</span><span class="ah-row-arrow">›</span></button>
-        <button type="button" class="ah-row" data-act="password"><span class="ah-row-ico">🔑</span><span class="ah-row-txt">修改密码</span><span class="ah-row-arrow">›</span></button>
-        <a class="ah-row" href="/account/?panel=profile">个人资料</a>
-        <a class="ah-row" href="/returns/">收益排行榜</a>
-        <button type="button" class="ah-row" data-act="keepalive"><span class="ah-row-ico">⏱</span><span class="ah-row-txt">保持在线时间</span><span class="ah-row-end" id="ah-ka-val">24 小时 ›</span></button>
-        <button type="button" class="ah-row" data-act="reset"><span class="ah-row-ico">♻️</span><span class="ah-row-txt">初始资产重置</span><span class="ah-row-arrow">›</span></button>
-        <button id="ah-history-open" type="button" class="ah-row hidden"><span class="ah-row-txt">模拟盘存档历史</span><span class="ah-row-arrow">›</span></button>
-      </div>
+      <section class="ah-section" aria-labelledby="ah-settings-heading">
+        <div class="ah-heading"><h2 id="ah-settings-heading">账户设置</h2></div>
+        <div class="ah-settings">
+          <button type="button" class="ah-row" data-act="login"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#log-in"></use></svg><span class="ah-row-txt">用户登录 / 切换账户</span><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#chevron-right"></use></svg></button>
+          <button type="button" class="ah-row" data-act="password"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#key-round"></use></svg><span class="ah-row-txt">修改密码</span><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#chevron-right"></use></svg></button>
+          <button type="button" class="ah-row" data-act="keepalive"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#timer"></use></svg><span class="ah-row-txt">保持在线时间</span><span class="ah-row-end" id="ah-ka-val">24 小时</span><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#chevron-right"></use></svg></button>
+          <button type="button" class="ah-row" data-act="reset"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#rotate-ccw"></use></svg><span class="ah-row-txt">初始资产重置</span><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#chevron-right"></use></svg></button>
+          <button type="button" class="ah-row" id="ah-history-open"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#archive"></use></svg><span class="ah-row-txt">模拟盘存档历史</span><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#chevron-right"></use></svg></button>
+        </div>
+      </section>
 
       <!-- 初始资产重置确认面板：可自定义初始资金，确认后清空持仓 / 委托 / 成交 -->
       <div id="ah-reset-box" class="ah-reset-box hidden">
@@ -302,6 +335,12 @@
 
   <!-- 模拟交易 -->
   <div id="panel-trade" class="panel-page hidden">
+    <p id="trade-loading" role="status">正在读取模拟盘存档…</p>
+    <div class="trade-page-heading">
+      <h1 class="workspace-heading">模拟交易</h1>
+      <a href="/?view=user&amp;panel=orders">委托信息</a>
+      <a href="/returns/">收益排行</a>
+    </div>
     <div class="trade-head">
       <span>总资产 <b id="acc-total"></b></span>
       <span>可用资金 <b id="acc-cash"></b></span>
@@ -311,15 +350,16 @@
       <button id="btn-sell" class="trade-btn sell">卖出</button>
     </div>
     <div class="trade-grid">
-      <div><div class="panel-title">持仓</div><div class="table-wrap"><table id="position-table"></table></div></div>
-      <div><div class="panel-title">资金曲线</div><canvas id="equity-canvas"></canvas></div>
-      <div><div class="panel-title">成交记录</div><div class="table-wrap"><table id="trade-log"></table></div></div>
+      <div id="trade-positions"><div class="panel-title">持仓</div><div class="table-wrap"><table id="position-table"></table></div></div>
+      <div id="trade-equity"><div class="panel-title">资金曲线</div><canvas id="equity-canvas"></canvas></div>
+      <div id="trade-records"><div class="panel-title">成交记录</div><div class="table-wrap"><table id="trade-log"></table></div></div>
     </div>
   </div>
 
   <!-- 委托信息：当日委托 / 当日成交 / 历史委托 / 历史成交 -->
   <div id="panel-orders" class="panel-page hidden">
     <div class="login-gate hidden"><div class="gate-box">请先在「用户登录」页登录后查看委托信息<button type="button" class="gate-go-login">前往登录</button></div></div>
+    <h1 class="workspace-heading order-heading">委托信息</h1>
     <div class="order-subtabs" id="order-subtabs">
       <button type="button" data-opage="todayOrders" class="active">当日委托</button>
       <button type="button" data-opage="todayTrades">当日成交</button>
@@ -356,7 +396,7 @@
     <div class="tx-login">
       <div class="txl-title">交易登录</div>
       <div class="txl-broker">
-        <span class="ah-logo txl-logo">盘</span>
+        <span class="txl-logo">盘</span>
         <span class="txl-broker-name">盘盘乐<em>(模拟交易)</em></span>
       </div>
       <div class="txl-form" id="login-form-box">
@@ -366,12 +406,12 @@
         </div>
         <div class="txl-row">
           <span class="txl-ico">🔒</span>
-          <input id="login-pwd" type="password" name="password" autocomplete="current-password" placeholder="交易密码（至少 6 位）">
-          <span class="txl-eye" id="login-eye" title="显示 / 隐藏密码">👁</span>
+          <input id="login-pwd" aria-label="交易密码" type="password" name="password" autocomplete="current-password" placeholder="交易密码（至少 6 位）">
+          <button type="button" class="txl-eye" id="login-eye" aria-label="显示或隐藏密码" title="显示 / 隐藏密码">◉</button>
         </div>
         <div class="txl-aux">
           <label class="txl-remember"><input type="checkbox" id="login-remember" checked> 记住账号</label>
-          <span class="txl-forgot" id="login-forgot">忘记密码？</span>
+          <button type="button" class="txl-forgot" id="login-forgot">忘记密码？</button>
         </div>
         <button id="login-submit" type="button" class="txl-login-btn">登 录</button>
         <button id="register-submit" type="button" class="txl-reg-btn">免费注册新账号</button>
@@ -409,6 +449,10 @@
       <button data-fid="f8">换手率榜</button>
       <button data-fid="f10">量比榜</button>
     </div>
+    <div id="rank-progress">
+      <span id="rank-status" role="status"></span>
+      <button id="rank-more" type="button" aria-controls="qb-table" hidden>加载更多榜单</button>
+    </div>
     <div id="rank-wide-host"></div>
     <div class="table-wrap" id="rank-simple-wrap"><table id="rank-table"></table></div>
   </div>
@@ -416,8 +460,9 @@
 
 <!-- 下单弹窗 -->
 <div id="trade-modal" class="hidden">
-  <div class="modal-box">
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1">
     <div class="modal-title" id="modal-title">买入</div>
+    <div class="order-entry">
     <div class="modal-row"><span>股票</span><b id="modal-symbol"></b></div>
     <form class="modal-row hidden" id="modal-code-row">
       <label for="modal-code">改代码</label>
@@ -426,13 +471,14 @@
     <div id="modal-code-list" class="hidden" aria-label="可委托股票"></div>
     <div class="modal-row"><span>交易时段</span><b id="modal-session" class="num">--</b></div>
     <div class="modal-row"><span>涨跌停</span><b id="modal-limits">--</b></div>
-    <div class="modal-row"><span>价格</span><input id="modal-price" type="number" step="0.01"></div>
-    <div class="modal-row"><span>数量(股)</span><input id="modal-shares" type="number" step="100" value="100"></div>
-    <div id="modal-book" class="modal-book"></div>
+    <div class="modal-row"><label for="modal-price">价格</label><input id="modal-price" type="number" step="0.01"></div>
+    <div class="modal-row"><label for="modal-shares">数量(股)</label><input id="modal-shares" type="number" step="100" value="100"></div>
     <div class="modal-row"><span>预计金额</span><b id="modal-amount"></b></div>
     <div class="modal-row"><span>费用预估</span><b id="modal-fee">--</b></div>
     <div class="modal-row"><span id="modal-avail-label">可用资金</span><b id="modal-avail"></b></div>
-    <div id="modal-msg" class="modal-msg hidden"></div>
+    <div id="modal-msg" class="modal-msg hidden" role="status"></div>
+    </div>
+    <div class="order-reference"><h3>五档盘口</h3><div id="modal-book" class="modal-book"></div></div>
     <div class="modal-btns">
       <button id="modal-confirm" class="trade-btn buy">确认下单</button>
       <button id="modal-cancel">取消</button>
@@ -597,29 +643,34 @@
   <div class="dc-head">
     <div>
       <div class="dc-title">数据中心 <span class="dc-sub">离线批处理结果 · DailyTopN</span></div>
-      <div class="dc-meta" id="dc-meta">加载中…</div>
+      <details class="dc-job"><summary>数据来源</summary><div class="dc-meta" id="dc-meta">加载中…</div></details>
     </div>
     <div class="dc-head-actions">
       <a href="/data-center/" class="dc-btn" id="dc-new-link">新版数据中心</a>
-      <button type="button" id="dc-refresh" aria-label="刷新榜单" class="dc-btn" title="重新读取结果文件">↻ 刷新</button>
+      <a href="/history/" class="dc-btn" id="dc-history-link">历史查询</a>
+      <button type="button" id="dc-refresh" aria-label="刷新榜单" class="dc-btn" title="重新读取结果文件"><svg class="tool-icon" aria-hidden="true"><use href="/icons/navigation.svg#refresh-cw"></use></svg>刷新</button>
     </div>
   </div>
   <div class="dc-dates">
     <button type="button" id="dc-prev" class="dc-btn" title="更早的交易日">‹ 更早</button>
     <div class="dc-date-pick">
-      <button type="button" id="dc-date-btn" class="dc-date-btn" title="打开日历选择交易日">📅 <span id="dc-date-label">--</span> ▾</button>
+      <button type="button" id="dc-date-btn" class="dc-date-btn" title="打开日历选择交易日"><svg class="tool-icon" aria-hidden="true"><use href="/icons/navigation.svg#calendar-days"></use></svg><span id="dc-date-label">--</span></button>
       <div id="dc-calendar" class="dc-calendar hidden"></div>
     </div>
     <button type="button" id="dc-next" class="dc-btn" title="更晚的交易日">更晚 ›</button>
     <span class="dc-hint" id="dc-range"></span>
   </div>
+  <div id="dc-board-switch" role="group" aria-label="日榜类型">
+    <button type="button" data-board="gainers" aria-pressed="true">涨幅榜</button>
+    <button type="button" data-board="losers" aria-pressed="false">跌幅榜</button>
+  </div>
   <div class="dc-stats" id="dc-stats"></div>
-  <div class="dc-tables">
-    <div class="dc-card" role="region" aria-label="涨幅榜">
+  <div class="dc-tables" data-board="gainers">
+    <div class="dc-card" data-board="gainers" role="region" aria-label="涨幅榜">
       <div class="dc-card-h">涨幅榜 <span class="up">TOP 10</span></div>
       <div class="table-wrap"><table class="dc-table" id="dc-top"></table></div>
     </div>
-    <div class="dc-card" role="region" aria-label="跌幅榜">
+    <div class="dc-card" data-board="losers" role="region" aria-label="跌幅榜">
       <div class="dc-card-h">跌幅榜 <span class="down">TOP 10</span></div>
       <div class="table-wrap"><table class="dc-table" id="dc-bottom"></table></div>
     </div>
@@ -628,8 +679,11 @@
 </section>
 
   <div class="hh-card" id="hh-status">
-    <div class="hh-title">历史数据 · 20 年离线查询 <span class="hh-sub">来自本机历史服务 · 按日全A排名 / 个股走势 / 涨停统计</span></div>
+    <div class="hh-title">历史查询</div>
     <div class="hh-tip" id="hh-status-body" role="status">正在连接本机历史服务…</div>
+    <nav class="history-sections" aria-label="历史查询分类">
+      <a href="#hh-main">单日行情</a><a href="#hh-stock">个股走势</a><a href="#hh-sql">涨停统计</a>
+    </nav>
   </div>
 
   <div class="hh-card hidden" id="hh-main">

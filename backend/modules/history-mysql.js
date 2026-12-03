@@ -78,7 +78,7 @@ module.exports = function mountMysqlHistory(app, uri) {
     const sortBy = SORT_FIELDS.has(sort) ? sort : 'amt';
     const direction = dir === 'asc' ? 'asc' : 'desc';
     const limit = typeof top === 'string' && /^\d+$/.test(top)
-      ? Math.max(1, Math.min(500, Number(top))) : 50;
+      ? Math.max(1, Math.min(1000, Number(top))) : 50;
     const minChange = minimum(min_chg, '最低涨跌幅');
     const minAmount = minimum(min_amt, '最低成交额', 0);
     const industry = typeof ind === 'string' && ind.trim() ? ind.trim() : null;

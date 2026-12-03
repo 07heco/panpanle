@@ -17,7 +17,8 @@ test('market overview counts valid samples and keeps cached results through a re
   await page.goto(appUrl + '/market/');
   await expect(page.getByText(/有效样本 6 \/ 8 只/)).toBeVisible();
   await expect(page.getByText(/较早缓存/)).toBeVisible();
-  await expect(page.getByText('地区行情暂不可用。')).toBeVisible();
+  await expect(page.locator('#market-region-ranking').getByText('地区行情暂不可用。')).toBeVisible();
+  await expect(page.locator('#market-region-map').getByText('地区行情暂不可用。')).toBeVisible();
   await page.route('**/api/market/overview', route => route.fulfill({ status: 503 }));
   await page.getByRole('button', { name: '刷新行情' }).click();
   await expect(page.getByText(/保留上次结果/)).toBeVisible();
@@ -62,18 +63,58 @@ test('desktop map and ranking share data and open the quote board', async ({ pag
   await expect(page.getByRole('heading', { name: '地区涨跌榜' })).toBeVisible();
 });
 
+test('Eastmoney cached board names map to the same provinces and values as the ranking', async ({ page, appUrl }) => {
+  await mockRegions(page);
+  await page.route('**/api/sectors?type=region', route => route.fulfill({ json: {
+    code: 0, source: 'em-cache', cachedAge: 477, cachedAt: Date.parse('2026-12-03T03:59:50Z'),
+    list: [
+      { code: 'BK0163', name: '青海板块', pct: 1.93 },
+      { code: 'BK0153', name: '广东板块', pct: -1 },
+      { code: 'BK0146', name: '黑龙江', pct: 0 },
+      { code: 'BK0176', name: '海南板块', pct: null },
+    ],
+  } }));
+  await page.goto(appUrl + '/market/');
+  const map = page.locator('#market-region-map');
+  const ranking = page.locator('#market-region-ranking');
+  const cached = /东方财富缓存 · 记录于 2026\/12\/3 11:59:50 · 已缓存 477 分钟/;
+  await expect(map.getByRole('button', { name: '青海省' }).locator('title')).toHaveText('青海省 1.93%');
+  await expect(map.getByRole('button', { name: '广东省' }).locator('title')).toHaveText('广东省 -1.00%');
+  await expect(map.getByRole('button', { name: '黑龙江省' }).locator('title')).toHaveText('黑龙江省 0.00%');
+  await expect(map.getByRole('button', { name: '海南省' }).locator('title')).toHaveText('海南省 暂无行情');
+  await expect(map.getByRole('img', { name: '台湾省' }).locator('title')).toHaveText('台湾省 暂无行情');
+  await expect(map.getByRole('button', { name: '黑龙江省' })).toHaveAttribute('fill', '#444c59');
+  await expect(map.getByRole('button', { name: '海南省' })).toHaveAttribute('fill', '#293546');
+  const ascending = ranking.getByRole('list', { name: '涨跌幅由低到高' }).getByRole('button');
+  await expect(ascending.first()).toHaveText(/广东板块\s*-1.00%/);
+  await expect(ascending.last()).toHaveText(/海南板块\s*—/);
+  await expect(ranking.getByText(cached)).toBeVisible();
+  await expect(map.getByText(cached)).toBeVisible();
+  await map.getByRole('button', { name: '广东省' }).dblclick();
+  await expect(page).toHaveURL(/region=BK0153/);
+});
+
 test('phone opens a region from the ranking without double tapping', async ({ browser, appUrl }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
     const page = await context.newPage();
     await mockRegions(page);
     await page.goto(appUrl + '/market/');
-    await page.getByRole('list', { name: '跌幅榜' }).getByRole('button', { name: '广东 -1.00%' }).tap();
+    const map = page.getByRole('heading', { name: '地区涨跌分布' });
+    const ranking = page.getByRole('heading', { name: '地区涨跌榜' });
+    await expect(ranking).toBeVisible();
+    await expect(map).toBeHidden();
+    await page.getByRole('button', { name: '地图', exact: true }).tap();
+    await expect(map).toBeVisible();
+    await expect(ranking).toBeHidden();
+    await expect(page.locator('#market-region-map').getByText('东方财富缓存 · 已缓存 2 分钟')).toBeVisible();
+    await page.getByRole('button', { name: '地区榜', exact: true }).tap();
+    await page.getByRole('list', { name: '涨跌幅由低到高' }).getByRole('button', { name: '广东 -1.00%' }).tap();
     await expect(page).toHaveURL(/region=BK0123/);
     await expect(page.locator('#qb-hint')).toContainText('广东');
     await expect(page.locator('#qb-table th[data-sort="amount"]')).toBeAttached();
     await page.getByRole('button', { name: /返回市场概览/ }).tap();
-    await expect(page.getByText('东方财富缓存 · 缓存 2 分钟')).toBeVisible();
+    await expect(page.locator('#market-region-ranking').getByText('东方财富缓存 · 已缓存 2 分钟')).toBeVisible();
   } finally {
     await context.close();
   }
@@ -111,16 +152,16 @@ test('preserves unpriced constituents and distinguishes empty, failed and partia
     ],
   } }));
   await page.goto(appUrl + '/market/');
-  await page.getByRole('list', { name: '涨幅榜' }).getByRole('button', { name: /新疆/ }).click();
+  await page.getByRole('list', { name: '涨跌幅由高到低' }).getByRole('button', { name: /新疆/ }).click();
   await expect(page.locator('#qb-table tr[data-secid="1.600075"]').getByText('新疆样本')).toBeVisible();
   await expect(page.getByText(/部分报价暂缺/)).toBeVisible();
   await page.getByRole('button', { name: /返回市场概览/ }).click();
-  await page.getByRole('list', { name: '涨幅榜' }).getByRole('button', { name: /宁夏/ }).click();
+  await page.getByRole('list', { name: '涨跌幅由高到低' }).getByRole('button', { name: /宁夏/ }).click();
   await expect(page.getByText(/成分股加载失败/)).toBeVisible();
   await page.getByRole('button', { name: /返回市场概览/ }).click();
-  await page.getByRole('list', { name: '涨幅榜' }).getByRole('button', { name: /青海/ }).click();
+  await page.getByRole('list', { name: '涨跌幅由高到低' }).getByRole('button', { name: /青海/ }).click();
   await expect(page.getByText(/暂无成分股/)).toBeVisible();
   await page.getByRole('button', { name: /返回市场概览/ }).click();
-  await page.getByRole('list', { name: '涨幅榜' }).getByRole('button', { name: /甘肃/ }).click();
+  await page.getByRole('list', { name: '涨跌幅由高到低' }).getByRole('button', { name: /甘肃/ }).click();
   await expect(page.getByText(/名单部分加载/)).toBeVisible();
 });
