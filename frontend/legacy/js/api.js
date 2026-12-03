@@ -1,6 +1,6 @@
 // API 封装：全部走本地代理，避免跨域
-async function jget(url) {
-  const r = await fetch(url);
+async function jget(url, options) {
+  const r = await fetch(url, options);
   return r.json();
 }
 const API = {
@@ -9,9 +9,9 @@ const API = {
   trends: secid => jget(`/api/trends?secid=${secid}`),
   // 历史某日的分时（5 分钟粒度，可回溯到 2020-01）
   minline: (secid, date) => jget(`/api/minline?secid=${secid}&date=${date}`),
-  quote: secid => jget(`/api/quote?secid=${secid}`),
-  orderbook: secid => jget(`/api/orderbook?secid=${secid}`),
-  details: secid => jget(`/api/details?secid=${secid}&pos=-500`),
+  quote: (secid, options) => jget(`/api/quote?secid=${secid}`, options),
+  orderbook: (secid, options) => jget(`/api/orderbook?secid=${secid}`, options),
+  details: (secid, options) => jget(`/api/details?secid=${secid}&pos=-500`, options),
   list: (fs, fid, pn = 1, pz = 50, po = 1) => jget(`/api/list?fs=${encodeURIComponent(fs)}&fid=${fid}&pn=${pn}&pz=${pz}&po=${po}`),
   ulist: (secids, fields) => jget(`/api/ulist?secids=${secids}${fields ? '&fields=' + encodeURIComponent(fields) : ''}`),
   quotes: secids => jget(`/api/quotes?secids=${secids}`),

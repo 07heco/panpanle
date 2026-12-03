@@ -450,19 +450,30 @@ const App = {
 
   // ===== 选中股票：头部摘要 + 盘口 + 图表 =====
   async selectSymbol(secid, name) {
+    const selection = this.symbolSelection = (this.symbolSelection || 0) + 1;
     // 分析页内直接换股（板块卡片/分时排行等路径）也是一步导航，供 ESC 回退；
     // enterAnalysis 已压过栈，用 _suppress 避免同一次跳转记两步；
     // 主界面（表格铺满）里单击浏览不压栈，避免 ESC 回退到图表态
     if (this.view && this.view !== 'quote' && !this.wlExpanded && this.secid && this.secid !== secid) NavHistory.push();
+    if (this.secid !== secid) {
+      ChartMod.symbolName = name || '';
+      document.getElementById('symbol-head').textContent = (name || secid.split('.')[1]) + ' · 正在读取报价…';
+      document.getElementById('orderbook').textContent = '正在读取盘口…';
+      this.detailsMessage('正在读取逐笔成交…');
+      document.getElementById('sb-list').replaceChildren();
+      document.getElementById('sb-count').textContent = '';
+    }
     this.secid = secid;
     document.getElementById('stock-community').href = '/community/?secid=' + encodeURIComponent(secid);
     // 换股时清空板块缓存与各组展开状态，避免短暂显示上一只股票的板块
     this.sbData = [];
     this.sbExpanded.groups = {};
     name && (ChartMod.symbolName = name);
-    const j = await Promise.all([this.renderSymbolHead(), ChartMod.load(secid, name)]);
-    if (secid !== this.secid) return;
-    const kj = j[1];
+    this.renderSymbolHead();
+    this.refreshOrderbook();
+    this.refreshDetails();
+    const kj = await ChartMod.load(secid, name);
+    if (selection !== this.symbolSelection || secid !== this.secid) return;
     // 北交所旧代码自动迁移（如 430047 → 920047），同步更新自选股
     if (kj && kj.migrated && kj.symbol) {
       const newSecid = secid.split('.')[0] + '.' + kj.symbol;
@@ -476,18 +487,63 @@ const App = {
       }
       this.renderSymbolHead();
       this.refreshOrderbook();
+      this.refreshDetails();
     }
     this.renderWatchlist();
-    this.refreshOrderbook();
-    this.refreshDetails();
     if (this.view !== 'quote') this.renderStockBoards();
+  },
+
+  showStockRetry(element, message, label, retry) {
+    if (element.querySelector('.stock-retry')) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'stock-retry';
+    button.textContent = label;
+    button.addEventListener('click', async () => {
+      button.setAttribute('aria-busy', 'true');
+      if (button.dataset.loading) return;
+      button.dataset.loading = 'true';
+      try { await retry(); }
+      finally {
+        delete button.dataset.loading;
+        button.removeAttribute('aria-busy');
+      }
+    });
+    element.replaceChildren(document.createTextNode(message), button);
+  },
+
+  detailsMessage(message) {
+    const table = document.getElementById('details-table');
+    table.replaceChildren();
+    const cell = table.createTBody().insertRow().insertCell();
+    cell.textContent = message;
+    return cell;
+  },
+
+  async fetchSelectedStock(kind) {
+    const { secid, symbolSelection } = this;
+    const pending = this.stockRequests ||= {};
+    const previous = pending[kind];
+    if (previous?.secid === secid && previous.symbolSelection === symbolSelection) return;
+    const request = { secid, symbolSelection };
+    pending[kind] = request;
+    try {
+      const result = await API[kind](secid, { signal: AbortSignal.timeout(25000) }).catch(() => null);
+      if (this.secid === secid && this.symbolSelection === symbolSelection) return result;
+    } finally {
+      if (pending[kind] === request) delete pending[kind];
+    }
   },
 
   async renderSymbolHead() {
     const secid = this.secid;
-    const j = await API.quote(secid);
-    if (secid !== this.secid) return;
-    if (j.code !== 0 || !j.data) return;
+    const j = await this.fetchSelectedStock('quote');
+    if (j === undefined) return;
+    if (j?.code !== 0 || !j.data || j.data.f43 == null || j.data.f43 === '-') {
+      this.showStockRetry(document.getElementById('symbol-head'),
+        (ChartMod.symbolName || secid.split('.')[1]) + ' · 报价暂不可用', '重试报价', () => this.renderSymbolHead());
+      return;
+    }
     const d = j.data;
     const price = d.f43, pct = d.f170, chg = d.f169;
     document.getElementById('symbol-head').innerHTML = `
@@ -506,10 +562,12 @@ const App = {
   },
 
   async refreshOrderbook() {
-    const secid = this.secid;
-    const j = await API.orderbook(secid);
-    if (secid !== this.secid) return;
-    if (j.code !== 0 || !j.data) return;
+    const j = await this.fetchSelectedStock('orderbook');
+    if (j === undefined) return;
+    if (j?.code !== 0 || !j.data || j.data.f43 == null || j.data.f43 === '-') {
+      this.showStockRetry(document.getElementById('orderbook'), '盘口暂不可用', '重试盘口', () => this.refreshOrderbook());
+      return;
+    }
     const d = j.data;
     const price = d.f43, pct = d.f170;
     const row = (label, p, v) => {
@@ -536,10 +594,19 @@ const App = {
   },
 
   async refreshDetails() {
-    const secid = this.secid;
-    const j = await API.details(secid);
-    if (secid !== this.secid) return;
-    if (j.code !== 0) return;
+    const j = await this.fetchSelectedStock('details');
+    if (j === undefined) return;
+    if (j?.code !== 0 || !Array.isArray(j.list)) {
+      const table = document.getElementById('details-table');
+      if (!table.querySelector('.stock-retry')) {
+        this.showStockRetry(this.detailsMessage(''), '逐笔成交暂不可用', '重试逐笔成交', () => this.refreshDetails());
+      }
+      return;
+    }
+    if (!j.list.length) {
+      this.detailsMessage('暂无逐笔成交');
+      return;
+    }
     const rows = j.list.slice(-80).reverse().map(t => {
       const c = t.flag === 2 ? 'up' : t.flag === 1 ? 'down' : 'flat';
       return `<tr><td class="num">${t.time.slice(-8)}</td>
@@ -822,12 +889,16 @@ const NavHistory = {
   _suppress: false,    // enterAnalysis 内部联动的 selectSymbol 不重复压栈
   snap() {
     const qb = typeof QuoteBoard !== 'undefined' ? QuoteBoard : {};
+    const wrap = document.getElementById('qb-wrap');
     return {
       view: App.view || 'quote',
       kind: qb.kind || 'quote',
       sectorType: qb._sectorType || 'industry',
       sectorBk: qb.sectorBk || '',
       sectorName: qb.sectorName || '',
+      quoteScroll: App.view === 'quote' && ['quote', 'rank', 'sectorStocks'].includes(qb.kind)
+        ? { top: wrap.scrollTop, left: wrap.scrollLeft } : null,
+      quoteFocus: App.view === 'quote' ? qb.rowFocus?.() : null,
       secid: App.secid || '',
       name: (typeof ChartMod !== 'undefined' && ChartMod.symbolName) || '',
       mode: (typeof ChartMod !== 'undefined' && ChartMod.mode) || 'kline',
@@ -875,7 +946,14 @@ const NavHistory = {
         setView(s.view);
       } else {
         setView('quote');
-        if (s.kind === 'sectorStocks' && s.sectorBk) {
+        if (QuoteBoard.kind === s.kind && s.quoteScroll &&
+            (s.kind !== 'sectorStocks' || s.sectorBk === QuoteBoard.sectorBk)) {
+          const wrap = document.getElementById('qb-wrap');
+          wrap.scrollTop = s.quoteScroll.top;
+          wrap.scrollLeft = s.quoteScroll.left;
+          QuoteBoard.vbRender(true);
+          QuoteBoard.restoreRowFocus(s.quoteFocus);
+        } else if (s.kind === 'sectorStocks' && s.sectorBk) {
           QuoteBoard.openSector(s.sectorBk, s.sectorName);
         } else {
           QuoteBoard.activateTab(s.kind || 'quote');
@@ -899,6 +977,7 @@ function pushLandingSnapshot() {
 }
 
 function enterAnalysis(secid, name, opts) {
+  const focusBack = App.view === 'quote' && QuoteBoard.rowFocus();
   if (App.wlExpanded) pushLandingSnapshot();   // 主界面 → 图表：ESC 回退回到主界面
   else NavHistory.push();                      // 记录跳转前状态，供 ESC 回退
   NavHistory._suppress = true;
@@ -910,6 +989,7 @@ function enterAnalysis(secid, name, opts) {
     setView('analysis');
     if (opts && opts.trends) ChartMod.showMode('trends');
     App.selectSymbol(secid, name);
+    if (focusBack) document.getElementById('stock-back')?.focus({ preventScroll: true });
   } finally { NavHistory._suppress = false; }
 }
 

@@ -189,17 +189,20 @@
 
 <!-- 行情报价主界面：默认 landing 页（通达信式）。点击个股进入「个股分析」(原 K线界面) -->
 <div id="quote-board">
+  <h1 id="quote-heading" class="workspace-heading">行情报价</h1>
   <div id="qb-tabs">
     <div class="qb-tabs-left">
       <button type="button" data-kind="quote" class="active">全A股</button>
       <button type="button" id="qb-rank" data-kind="rank">个股排行榜</button>
       <button type="button" data-kind="sector">板块</button>
       <button type="button" data-kind="screener">选股</button>
+      <a class="quote-watch-link" href="/?view=analysis">自选</a>
     </div>
     <div class="qb-tabs-right">
+      <button type="button" id="qb-fields" aria-controls="qb-table" aria-expanded="false">完整字段</button>
       <button type="button" id="qb-back" class="hidden">← 返回板块列表</button>
       <a id="qb-board-community" class="hidden" href="/community/">板块讨论</a>
-      <span id="qb-hint" class="qb-hint">点击 / 双击 / 回车打开 · 右键菜单 · ESC 回退上一步</span>
+      <span id="qb-hint" class="qb-hint" role="status"></span>
     </div>
   </div>
   <!-- 板块界面内部分类：行业 / 概念 / 地区（一分为三） -->
@@ -210,6 +213,17 @@
   </div>
   <div id="qb-groups" class="qb-groups hidden"></div>
   <div class="table-wrap" id="qb-wrap"><table id="qb-table"></table></div>
+  <aside class="quote-summary" aria-label="证券摘要" hidden>
+    <h2>证券摘要</h2>
+    <div class="quote-summary-body">
+      <strong id="quote-summary-name"></strong>
+      <span id="quote-summary-code"></span>
+      <p id="quote-summary-price"></p>
+      <p id="quote-summary-change"></p>
+      <dl><div><dt>成交额</dt><dd id="quote-summary-amount"></dd></div><div><dt>换手率</dt><dd id="quote-summary-turnover"></dd></div></dl>
+      <button type="button" id="quote-summary-open">打开个股 ›</button>
+    </div>
+  </aside>
 
   <!-- 条件选股：整页视图（由顶部「选股」标签控制） -->
   <div id="panel-screener" class="panel-page hidden">
@@ -426,6 +440,10 @@
       <button data-fid="f6">成交额榜</button>
       <button data-fid="f8">换手率榜</button>
       <button data-fid="f10">量比榜</button>
+    </div>
+    <div id="rank-progress">
+      <span id="rank-status" role="status"></span>
+      <button id="rank-more" type="button" aria-controls="qb-table" hidden>加载更多榜单</button>
     </div>
     <div id="rank-wide-host"></div>
     <div class="table-wrap" id="rank-simple-wrap"><table id="rank-table"></table></div>

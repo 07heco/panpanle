@@ -37,6 +37,59 @@ test('market overview can leave for quotes without hiding the application', asyn
   await expect(page.locator('#quote-board')).toBeVisible();
 });
 
+async function quoteFixture(page, count) {
+  await useFixedMarket(page);
+  const list = Array.from({ length: count }, (_, index) => ({
+    f12: String(600000 + index), f13: 1, f14: '测试股票' + index, f2: 10 + index, f3: 1, f6: 100000,
+  }));
+  await page.route('**/api/list?*', route => route.fulfill({ json: {
+    code: 0, total: list.length, list, pagination: { source: 'eastmoney', nextPage: null, complete: true },
+  } }));
+}
+
+test('phone users can read complete quote columns after horizontal scrolling', async ({ browser, appUrl }) => {
+  const context = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
+  try {
+    const page = await context.newPage();
+    await quoteFixture(page, 4);
+    await page.goto(appUrl + '/terminal/');
+    await expect(page.locator('#qb-table tr[data-secid]').first()).toBeVisible();
+    await page.locator('#qb-fields').tap();
+    const wrap = page.locator('#qb-wrap');
+    await wrap.evaluate(element => { element.scrollLeft = 480; });
+    const uncovered = await wrap.evaluate(element => {
+      const box = element.getBoundingClientRect();
+      const y = element.querySelector('thead').getBoundingClientRect().top + 12;
+      const names = new Set();
+      for (let x = box.left + 12; x < box.right - 12; x += 12) {
+        const header = document.elementFromPoint(x, y)?.closest('#qb-table th');
+        if (header && !['code', 'name', 'price', 'pct'].includes(header.dataset.sort)) names.add(header.textContent);
+      }
+      return [...names];
+    });
+    expect(uncovered.length).toBeGreaterThanOrEqual(2);
+  } finally {
+    await context.close();
+  }
+});
+
+test('returning from a stock restores quote sorting and scroll position', async ({ page, appUrl }) => {
+  await quoteFixture(page, 100);
+  await page.goto(appUrl + '/terminal/');
+  await expect(page.locator('#qb-table tr[data-secid]').first()).toBeVisible();
+  const wrap = page.locator('#qb-wrap');
+  const sort = page.locator('#qb-table th[data-sort=price]');
+  await sort.click();
+  await wrap.evaluate(element => { element.scrollTop = 760; });
+  const row = page.locator('#qb-table tr[data-secid="1.600071"] [class~="wl-name-cell"]');
+  await expect(row).toBeInViewport();
+  const top = await wrap.evaluate(element => element.scrollTop);
+  await row.click();
+  await page.locator('#stock-back').click();
+  await expect(sort).toHaveClass(/qb-sorted/, { timeout: 3000 });
+  await expect.poll(() => wrap.evaluate(element => element.scrollTop)).toBe(top);
+});
+
 test('browser back and forward restore the selected main navigation views', async ({ page, appUrl }) => {
   await useFixedMarket(page);
   await page.goto(appUrl + '/market/');

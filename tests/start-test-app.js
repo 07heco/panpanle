@@ -26,6 +26,7 @@ global.fetch = async (input, options) => {
   if (board && url.hostname === 'vip.stock.finance.sina.com.cn') {
     if (url.pathname.endsWith('.getHQNodeStockCount')) return Response.json(String(board.total ?? board.rows.length));
     if (url.pathname.endsWith('.getHQNodeData')) {
+      if (board.sort && url.searchParams.get('sort') !== board.sort) return new Response('unexpected sort', { status: 400 });
       const page = Number(url.searchParams.get('page'));
       if (page === board.failPage) return new Response('unavailable', { status: 503 });
       const size = Number(url.searchParams.get('num'));

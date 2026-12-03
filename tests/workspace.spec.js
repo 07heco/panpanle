@@ -135,6 +135,13 @@ test('Vue terminal reuses virtual scroll and existing watchlist and chart settin
   await page.goto(appUrl + '/terminal/');
   const rows = page.locator('#qb-vb-body tr[data-secid]');
   await expect(rows.first()).toBeVisible();
+  const summary = page.getByRole('complementary', { name: '证券摘要' });
+  await expect(summary).toBeVisible();
+  const toolbar = await page.locator('#qb-groups').boundingBox();
+  const summaryBox = await summary.boundingBox();
+  expect(summaryBox.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height - 1);
+  await rows.nth(1).locator('td').nth(1).hover();
+  await expect(summary).toContainText(await rows.nth(1).getAttribute('data-name'));
   expect(await rows.count()).toBeLessThan(100);
   await page.locator('#qb-table th[data-sort="price"]').click();
   await expect(rows.first()).toHaveAttribute('data-secid', ids.at(-1));
@@ -178,7 +185,12 @@ test.describe('phone viewport', () => {
     await expect(page.getByRole('button', { name: /已显示 200 只/ })).toBeVisible();
     expect(snapshots).toBe(0);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    await table.locator('tbody tr[data-secid] td.wl-name-cell').first().tap();
+    await expect(table.locator('thead th[data-sort="amount"]')).toBeVisible();
+    await expect(table.locator('thead th[data-sort="bid1"]')).toBeHidden();
+    await page.getByRole('button', { name: '完整字段', exact: true }).tap();
+    await expect(table.locator('thead th[data-sort="bid1"]')).toBeVisible();
+    await page.getByRole('button', { name: '收起字段', exact: true }).tap();
+    await table.locator('tbody tr[data-secid] .quote-stock-link').first().tap();
     await expect(page.locator('#chart-stage')).toBeVisible();
     await expect.poll(() => page.evaluate(() => ChartMod.lastKline?.length)).toBe(candles.length);
     await expect.poll(() => page.evaluate(() => QuoteBoard._liveTimer)).toBeNull();
@@ -191,7 +203,7 @@ test.describe('phone viewport', () => {
       list: [{ f12: '600519', f13: 1, f14: '贵州茅台', f2: 1500, f3: 1 }],
     } }));
     await page.goto(appUrl + '/terminal/');
-    const stock = page.getByRole('cell', { name: '贵州茅台', exact: true });
+    const stock = page.getByRole('link', { name: '贵州茅台', exact: true });
     await stock.tap();
     await expect(page.locator('#chart-stage')).toBeVisible();
     await page.locator('#period-tabs [data-klt="102"]').tap({ timeout: 4000 });
@@ -218,7 +230,7 @@ test.describe('phone viewport', () => {
     const table = page.locator('#qb-table');
     await expect(table.locator('thead th[data-sort="amount"]')).toBeAttached();
     await expect(table.getByRole('cell', { name: '18.00', exact: true })).toBeVisible();
-    await table.getByRole('cell', { name: '板块个股', exact: true }).tap();
+    await table.getByRole('link', { name: '板块个股', exact: true }).tap();
     await expect(page.locator('#chart-stage')).toBeVisible();
   });
 });
