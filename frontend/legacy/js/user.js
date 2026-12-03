@@ -170,25 +170,19 @@ const UserMod = {
     });
 
     // 排队中委托：撤单 / 重新委托按钮（事件委托，绑定一次）
-    $('orders-table').addEventListener('click', e => {
+    $('orders-table').addEventListener('click', async e => {
       const redoBtn = e.target.closest('button.od-redo');
       if (redoBtn) {
         const o = (Trade.state.pending || []).find(x => x.id === redoBtn.dataset.oid);
         if (!o) { this.toast('委托已不在队列中'); return; }
-        // 切到委托对应个股（弹窗以当前个股为准），再打开下单窗口并预填原价格/数量
-        const go = () => {
-          if (typeof window.openTradeModal === 'function') {
-            window.openTradeModal(o.side, { id: o.id, price: o.price, shares: o.shares });
-          } else this.toast('下单窗口未就绪，请刷新页面');
-        };
-        if (typeof App !== 'undefined' && App.secid !== o.secid && typeof App.selectSymbol === 'function') {
-          Promise.resolve(App.selectSymbol(o.secid, o.name)).then(go);
-        } else go();
+        window.openTradeModal?.(o.side, o);
         return;
       }
       const btn = e.target.closest('button.od-cancel');
-      if (!btn) return;
-      const r = Trade.cancelOrder(btn.dataset.oid);
+      if (!btn || btn.disabled) return;
+      btn.disabled = true;
+      const r = await Trade.submitOrder(state => Trade.cancelInState(state, btn.dataset.oid));
+      btn.disabled = false;
       if (r.err) this.toast(r.err);
       else this.toast('撤单成功，冻结资金 / 持仓已解冻');
     });
@@ -256,6 +250,13 @@ const UserMod = {
   // 未登录时，账户/委托/密码页显示遮罩提示
   syncGates() {
     const login = this.isLogin();
+    const trade = document.getElementById('panel-trade');
+    const session = Trade.sync.session;
+    const ready = login && session?.ready && Trade.sync.isCurrent(session);
+    const body = trade.querySelector('.trade-grid');
+    trade.querySelector('.trade-head').classList.toggle('hidden', !ready);
+    body.classList.toggle('hidden', !ready);
+    trade.querySelector('#trade-loading').classList.toggle('hidden', ready);
     document.getElementById('ah-history-open').classList.toggle('hidden', !login);
     ['panel-account', 'panel-orders', 'panel-password', 'panel-profile'].forEach(id => {
       const gate = document.querySelector('#' + id + ' .login-gate');

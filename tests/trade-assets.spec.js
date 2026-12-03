@@ -14,8 +14,9 @@ test('classic order confirmation accepts one order per dialog and keeps account 
   await page.goto(appUrl + '/?view=user&panel=trade');
   await page.waitForFunction(() => Trade.sync.session?.ready);
   await page.locator('#btn-buy').click();
-  await expect(page.getByText('指数不支持模拟委托，请先选择个股', { exact: true })).toBeVisible();
-  await expect(page.locator('#modal-price')).toBeHidden();
+  await expect(page.locator('#modal-symbol')).toHaveText('请选择股票');
+  await expect(page.locator('#modal-confirm')).toBeDisabled();
+  await page.locator('#modal-cancel').click();
 
   await page.evaluate(() => App.selectSymbol('1.600000', '样本股票'));
   expect(await page.evaluate(() => Trade.todayStr())).toBe('2026-11-30');
@@ -40,14 +41,15 @@ test('classic order confirmation accepts one order per dialog and keeps account 
     button.click();
     button.click();
   });
-  expect(await page.evaluate(() => Trade.state.pending.length)).toBe(1);
+  await expect.poll(() => page.evaluate(() => Trade.state.pending.length)).toBe(1);
   expect(await page.evaluate(() => Trade.totalAssets())).toBe(1000000);
   expect(await page.evaluate(() => Trade.frozenCash())).toBeCloseTo(1005.01);
   await page.clock.fastForward(3000);
   await page.locator('#btn-buy').click();
+  await expect(page.locator('#modal-price')).toHaveValue('10');
   await page.locator('#modal-shares').fill('200');
   await page.locator('#modal-confirm').click();
-  expect(await page.evaluate(() => Trade.state.pending.length)).toBe(2);
+  await expect.poll(() => page.evaluate(() => Trade.state.pending.length)).toBe(2);
   await page.clock.fastForward(3000);
   await page.evaluate(() => {
     Trade.cancelOrder(Trade.state.pending[0].id);
@@ -61,6 +63,7 @@ test('classic order confirmation accepts one order per dialog and keeps account 
   await expect(page.locator('#modal-price')).toHaveValue('10');
   await page.locator('#modal-shares').fill('100');
   await page.locator('#modal-confirm').click();
+  await expect(page.locator('#modal-msg')).toContainText('委托已提交');
   await page.clock.fastForward(3000);
   await expect(page.locator('#position-table')).toContainText('冻结 100 股');
   expect(await page.evaluate(() => typeof Trade === 'undefined' ? NaN : Trade.totalAssets())).toBeCloseTo(999994.99);

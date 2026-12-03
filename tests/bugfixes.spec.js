@@ -37,6 +37,29 @@ test('market overview can leave for quotes without hiding the application', asyn
   await expect(page.locator('#quote-board')).toBeVisible();
 });
 
+test('a delayed orderbook preserves the manually entered price', async ({ page, request, appUrl }) => {
+  await useFixedMarket(page);
+  let release;
+  const delay = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/orderbook?*', async route => {
+    await delay;
+    await route.fulfill({ json: orderbook }).catch(() => {});
+  });
+  try {
+    await page.goto(appUrl + '/terminal/?secid=1.600519');
+    await page.locator('#stock-buy').click();
+    await signIn(page, request, appUrl, 'bugfix_manual_price');
+    const price = page.getByLabel('价格', { exact: true });
+    await expect(price).toBeVisible();
+    await price.fill('9.70');
+    release();
+    await expect(page.locator('#modal-book')).toContainText('卖1');
+    await expect(price).toHaveValue('9.70', { timeout: 2000 });
+  } finally {
+    release();
+  }
+});
+
 async function quoteFixture(page, count) {
   await useFixedMarket(page);
   const list = Array.from({ length: count }, (_, index) => ({
@@ -119,4 +142,29 @@ test('community sign-in and its return button preserve the selected stock', asyn
   await signIn(page, request, appUrl, 'bugfix_community');
   await expect(page).toHaveURL(stockCommunity);
   await expect(page.getByRole('button', { name: '个股社区', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('the trading page can start a buy by choosing a stock', async ({ page, request, appUrl }) => {
+  await useFixedMarket(page);
+  await page.route('**/api/search?*', route => route.fulfill({ json: {
+    code: 0, list: [{ secid: '1.600519', name: '贵州茅台' }],
+  } }));
+  await page.route('**/api/orderbook?*', route => route.fulfill({ json: orderbook }));
+  await page.goto(appUrl + '/account/');
+  await signIn(page, request, appUrl, 'bugfix_choose_stock');
+  await expect(page.locator('#panel-account')).toBeVisible();
+  await page.getByRole('link', { name: '模拟交易' }).click();
+  await page.locator('#btn-buy').click();
+  const code = page.locator('#modal-code');
+  await expect(code).toBeVisible({ timeout: 3500 });
+  await expect(page.locator('#modal-confirm')).toBeDisabled();
+  await code.fill('600519');
+  await page.locator('#modal-code-list').getByRole('button', { name: '600519 贵州茅台' }).press('Enter');
+  await expect(page.locator('#modal-symbol')).toContainText('600519');
+  await expect(page.getByLabel('价格', { exact: true })).toHaveValue('10');
+  await expect(page.locator('#modal-confirm')).toBeEnabled();
+  await expect(page.getByLabel('价格', { exact: true })).toBeFocused({ timeout: 1500 });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: '买入' })).toBeHidden();
+  await expect(page.locator('#btn-buy')).toBeFocused();
 });

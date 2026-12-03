@@ -179,3 +179,103 @@ test('a poll cannot invalidate a pending order book response for the same stock'
     releaseSecond();
   }
 });
+
+test('the trade entry requires login before exposing account values', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  await page.goto(appUrl + '/?view=user&panel=trade');
+  await expect(page.locator('#panel-login')).toBeVisible();
+  await expect(page.locator('#acc-total')).toBeHidden();
+});
+
+test('a pending or missing previous close cannot bypass order validation', async ({ page, request, appUrl }) => {
+  const hash = createHash('sha256').update('limit-regression').digest('hex');
+  const account = await (await request.post(appUrl + '/api/user/register', {
+    data: { user: 'limit_regression', hash },
+  })).json();
+  expect(account.code).toBe(0);
+  await page.addInitScript(token => localStorage.setItem('tdx_token', token), account.token);
+  await useFixedMarket(page);
+  let releaseBook;
+  const pendingBook = new Promise(resolve => { releaseBook = resolve; });
+  let hasPreviousClose = false;
+  await page.route('**/api/orderbook?*', async route => {
+    await pendingBook;
+    await route.fulfill({ json: { code: 0, data: { f43: 10, f39: 10, f60: '-' } } }).catch(() => {});
+  });
+  await page.route('**/api/quote?*', route => route.fulfill({ json: { code: 0, data: {
+    f43: 10, f60: hasPreviousClose ? 10 : null,
+  } } }));
+  try {
+    await page.goto(appUrl + '/terminal/?secid=1.600519');
+    await page.waitForFunction(() => typeof Trade !== 'undefined' && Trade.sync.session?.ready);
+    await page.locator('#stock-buy').click();
+    const price = page.locator('#modal-price');
+    const confirm = page.locator('#modal-confirm');
+    await price.fill('20');
+    await expect(confirm).toBeDisabled({ timeout: 1500 });
+    releaseBook();
+    const retry = page.getByRole('button', { name: '重试涨跌停' });
+    await expect(retry).toBeVisible();
+    await expect(confirm).toBeDisabled();
+    hasPreviousClose = true;
+    await retry.click();
+    await expect(page.locator('#modal-limits')).toContainText('上限 11.00 / 下限 9.00');
+    await expect(price).toHaveValue('20');
+    await confirm.click();
+    await expect(page.locator('#modal-msg')).toContainText('超出涨跌停');
+    const result = await (await request.post(appUrl + '/api/trade/getstate', {
+      data: { token: account.token, versioned: true },
+    })).json();
+    expect(result.state?.pending ?? []).toHaveLength(0);
+  } finally {
+    releaseBook();
+  }
+});
+
+test('order feedback reflects server writes and failed reorders preserve the original', async ({ page, request, appUrl }) => {
+  const user = 'interface_order';
+  const hash = createHash('sha256').update('only-for-regression').digest('hex');
+  const account = await (await request.post(appUrl + '/api/user/register', { data: { user, hash } })).json();
+  expect(account.code).toBe(0);
+  const getState = async () => (await (await request.post(appUrl + '/api/trade/getstate', {
+    data: { token: account.token, versioned: true },
+  })).json()).state;
+  await page.addInitScript(token => localStorage.setItem('tdx_token', token), account.token);
+  await useFixedMarket(page);
+  await page.route('**/api/orderbook?*', route => route.fulfill({ json: {
+    code: 0, data: { f43: 10, f39: 10, f19: 10, f60: 10 },
+  } }));
+  let fail = true;
+  await page.route('**/api/trade/state', route => fail ? route.fulfill({ status: 503, json: { code: 1 } }) : route.fallback());
+  await page.goto(appUrl + '/terminal/?secid=1.600519');
+  await page.waitForFunction(() => typeof Trade !== 'undefined' && Trade.sync.session?.ready);
+  await page.locator('#stock-buy').click();
+  const price = page.locator('#modal-price');
+  const confirm = page.locator('#modal-confirm');
+  const status = page.locator('#modal-msg');
+  await expect(price).toHaveValue('10');
+  await price.fill('20');
+  await confirm.click();
+  await expect(status).toContainText('超出涨跌停');
+  await price.fill('10');
+  await confirm.click();
+  await expect(status).toContainText('未确认');
+  expect((await getState())?.pending || []).toHaveLength(0);
+  fail = false;
+  await confirm.click();
+  await expect(status).toContainText('委托已提交');
+  const original = (await getState()).pending[0];
+  await page.goto(appUrl + '/?view=user&panel=orders');
+  await page.getByRole('button', { name: '重新委托' }).click();
+  await expect(price).toHaveValue('10');
+  await price.fill('0');
+  await confirm.click();
+  await expect(status).toContainText('委托价格无效');
+  expect((await getState()).pending[0].id).toBe(original.id);
+  await price.fill('9.5');
+  await confirm.click();
+  await expect(status).toContainText('委托已提交');
+  const updated = await getState();
+  expect(updated.pending.map(order => order.price)).toEqual([9.5]);
+  expect(updated.orders).toEqual(expect.arrayContaining([expect.objectContaining({ orderId: original.id, status: '已撤单' })]));
+});

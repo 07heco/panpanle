@@ -334,6 +334,12 @@
 
   <!-- 模拟交易 -->
   <div id="panel-trade" class="panel-page hidden">
+    <p id="trade-loading" role="status">正在读取模拟盘存档…</p>
+    <div class="trade-page-heading">
+      <h1 class="workspace-heading">模拟交易</h1>
+      <a href="/?view=user&amp;panel=orders">委托信息</a>
+      <a href="/returns/">收益排行</a>
+    </div>
     <div class="trade-head">
       <span>总资产 <b id="acc-total"></b></span>
       <span>可用资金 <b id="acc-cash"></b></span>
@@ -343,15 +349,16 @@
       <button id="btn-sell" class="trade-btn sell">卖出</button>
     </div>
     <div class="trade-grid">
-      <div><div class="panel-title">持仓</div><div class="table-wrap"><table id="position-table"></table></div></div>
-      <div><div class="panel-title">资金曲线</div><canvas id="equity-canvas"></canvas></div>
-      <div><div class="panel-title">成交记录</div><div class="table-wrap"><table id="trade-log"></table></div></div>
+      <div id="trade-positions"><div class="panel-title">持仓</div><div class="table-wrap"><table id="position-table"></table></div></div>
+      <div id="trade-equity"><div class="panel-title">资金曲线</div><canvas id="equity-canvas"></canvas></div>
+      <div id="trade-records"><div class="panel-title">成交记录</div><div class="table-wrap"><table id="trade-log"></table></div></div>
     </div>
   </div>
 
   <!-- 委托信息：当日委托 / 当日成交 / 历史委托 / 历史成交 -->
   <div id="panel-orders" class="panel-page hidden">
     <div class="login-gate hidden"><div class="gate-box">请先在「用户登录」页登录后查看委托信息<button type="button" class="gate-go-login">前往登录</button></div></div>
+    <h1 class="workspace-heading order-heading">委托信息</h1>
     <div class="order-subtabs" id="order-subtabs">
       <button type="button" data-opage="todayOrders" class="active">当日委托</button>
       <button type="button" data-opage="todayTrades">当日成交</button>
@@ -452,8 +459,9 @@
 
 <!-- 下单弹窗 -->
 <div id="trade-modal" class="hidden">
-  <div class="modal-box">
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1">
     <div class="modal-title" id="modal-title">买入</div>
+    <div class="order-entry">
     <div class="modal-row"><span>股票</span><b id="modal-symbol"></b></div>
     <form class="modal-row hidden" id="modal-code-row">
       <label for="modal-code">改代码</label>
@@ -462,13 +470,14 @@
     <div id="modal-code-list" class="hidden" aria-label="可委托股票"></div>
     <div class="modal-row"><span>交易时段</span><b id="modal-session" class="num">--</b></div>
     <div class="modal-row"><span>涨跌停</span><b id="modal-limits">--</b></div>
-    <div class="modal-row"><span>价格</span><input id="modal-price" type="number" step="0.01"></div>
-    <div class="modal-row"><span>数量(股)</span><input id="modal-shares" type="number" step="100" value="100"></div>
-    <div id="modal-book" class="modal-book"></div>
+    <div class="modal-row"><label for="modal-price">价格</label><input id="modal-price" type="number" step="0.01"></div>
+    <div class="modal-row"><label for="modal-shares">数量(股)</label><input id="modal-shares" type="number" step="100" value="100"></div>
     <div class="modal-row"><span>预计金额</span><b id="modal-amount"></b></div>
     <div class="modal-row"><span>费用预估</span><b id="modal-fee">--</b></div>
     <div class="modal-row"><span id="modal-avail-label">可用资金</span><b id="modal-avail"></b></div>
-    <div id="modal-msg" class="modal-msg hidden"></div>
+    <div id="modal-msg" class="modal-msg hidden" role="status"></div>
+    </div>
+    <div class="order-reference"><h3>五档盘口</h3><div id="modal-book" class="modal-book"></div></div>
     <div class="modal-btns">
       <button id="modal-confirm" class="trade-btn buy">确认下单</button>
       <button id="modal-cancel">取消</button>

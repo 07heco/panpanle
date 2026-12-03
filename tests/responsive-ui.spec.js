@@ -1,4 +1,46 @@
+const { createHash } = require('node:crypto');
 const { test, expect, useFixedMarket } = require('./fixtures');
+
+for (const [device, width, height, touch] of [['desktop', 1280, 800, false], ['phone', 390, 844, true]]) {
+  test.describe(device, () => {
+    test.use({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+
+    test('sign-in resumes the selected stock order and cancellation returns its funds', async ({ page, request, appUrl }) => {
+      const user = 'responsive_' + device;
+      const password = 'temporary-only-password';
+      const hash = createHash('sha256').update(password).digest('hex');
+      const registration = await request.post(appUrl + '/api/user/register', { data: { user, hash } });
+      expect(await registration.json()).toMatchObject({ code: 0 });
+      await useFixedMarket(page);
+      await page.route('**/api/orderbook?*', route => route.fulfill({ json: {
+        code: 0, data: { f43: 10, f39: 10, f19: 10, f60: 10 },
+      } }));
+      await page.clock.install({ time: new Date('2026-11-29T16:01:00Z') });
+      await page.goto(appUrl + '/terminal/?secid=1.600000');
+      await page.getByRole('button', { name: '模拟买入' }).click();
+      await page.getByLabel('账号', { exact: true }).fill(user);
+      await page.getByLabel('交易密码', { exact: true }).fill(password);
+      await page.locator('#login-submit').click();
+      const dialog = page.getByRole('dialog', { name: '买入' });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.locator('#modal-symbol')).toContainText('600000');
+      await expect(dialog.getByLabel('价格')).toHaveValue('10');
+      await dialog.getByRole('button', { name: '确认买入' }).click();
+      await expect(dialog.getByRole('status')).toContainText('委托已提交');
+      await expect.poll(() => page.evaluate(() => Trade.frozenCash())).toBeCloseTo(1005.01);
+      await expect.poll(() => page.evaluate(() => !Trade.sync.session.saving && !Trade.sync.session.pending)).toBe(true);
+      await page.clock.fastForward(3000);
+      await expect(dialog).toBeHidden();
+      await page.goto(appUrl + '/?view=user&panel=orders');
+      const order = page.locator('#orders-table tr').filter({ hasText: '600000' });
+      await expect(order).toContainText('排队中');
+      await order.getByRole('button', { name: '撤单', exact: true }).click();
+      await expect(order).toContainText('已撤单');
+      await expect.poll(() => page.evaluate(() => Trade.frozenCash())).toBe(0);
+      expect(await page.evaluate(() => Trade.totalAssets())).toBe(1000000);
+    });
+  });
+}
 
 test('navigation icons and links remain usable across both layout boundaries', async ({ page, appUrl }) => {
   await useFixedMarket(page);
