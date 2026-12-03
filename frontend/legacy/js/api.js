@@ -21,7 +21,10 @@ const API = {
   indices: () => jget('/api/indices'),
   stockBoards: secid => jget(`/api/stock-boards?secid=${secid}`),
   sectors: (type = 'industry') => jget(`/api/sectors?type=${type}`),
-  sectorStocks: node => jget(`/api/sector-stocks?node=${encodeURIComponent(node)}`)
+  sectorStocks: node => jget(`/api/sector-stocks?node=${encodeURIComponent(node)}`),
+  recentGet: token => fetch('/api/recent/get', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) }).then(r => r.json()),
+  recentAdd: (token, secid, name) => fetch('/api/recent/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, secid, name }) }).then(r => r.json()),
+  recentDel: (token, secid) => fetch('/api/recent/del', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, secid }) }).then(r => r.json())
 };
 
 // 数字格式化工具

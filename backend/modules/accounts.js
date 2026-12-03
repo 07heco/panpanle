@@ -3,6 +3,7 @@ const path = require('node:path');
 const { mountAccountState, readJson, writeJson } = require('./account-state');
 const { mountCommunity } = require('./community');
 const { tradePerformance } = require('./trade-performance');
+const { mountRecent } = require('./recent');
 
 module.exports = function mountAccounts(app, root) {
   // ===== 服务端账户体系：注册 / 登录 / 会话 / 改密 =====
@@ -82,6 +83,7 @@ module.exports = function mountAccounts(app, root) {
   });
 
   const loadTrade = mountAccountState(app, ACC_DIR, checkToken, () => Object.keys(accounts));
+  mountRecent(app, ACC_DIR, checkToken);
   mountCommunity(app, ACC_DIR, checkToken, accounts, saveAccounts);
   app.post('/api/user/rank/list', (req, res) => {
     const me = checkToken(req);

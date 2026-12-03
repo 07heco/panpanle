@@ -28,6 +28,7 @@ const WlBoards = (function () {
       ch.addEventListener('click', () => App.switchBoard(ch.dataset.id));
       ch.addEventListener('contextmenu', e => {
         e.preventDefault(); e.stopPropagation();
+        if (boards.find(b => b.id === ch.dataset.id)?.kind === 'recent') return;
         openBoardMenu(ch.dataset.id, e.clientX, e.clientY);
       });
     });

@@ -228,7 +228,11 @@ const UserMod = {
     AssetAnalysis.close();
     this.syncSession();
     this.syncGates();
-    if (typeof App !== 'undefined') App.syncWatchlist(this.isLogin() ? this.token() : '');
+    if (typeof App !== 'undefined') {
+      const token = this.isLogin() ? this.token() : '';
+      App.syncWatchlist(token);
+      void App.syncRecent(token);
+    }
     const ready = Trade.cloudLoad().then(() => { this.refreshAccount(); this.renderOrders(); });
     if (App.view === 'user' && document.body.dataset.userPage === 'trade' && !this.token()) setUserPage('trade');
     this.refreshAccount();

@@ -43,6 +43,8 @@ const App = {
   wlMode: 'brief',     // 左侧自选股显示模式：hidden 隐藏 / brief 简略 / expanded 展开
   wlNormalW: 244,      // 左侧自选股常规宽度（用于「⤢展开/收起」还原）
   quoteTimer: null,
+  recentItems: [],
+  recentReady: false,
 
   // ===== 板块（自选股分组） =====
   // 数据结构：tdx_boards = [{id, name, stocks:[{s,n,t,c}]}]（t=标记文字 c=标记颜色）
@@ -61,17 +63,39 @@ const App = {
     }
     return this.boardsSync.refresh();
   },
+  async syncRecent(token) {
+    this.recentReady = false;
+    this.recentItems = [];
+    if (!token) {
+      if (typeof WlBoards !== 'undefined') WlBoards.renderChips();
+      return;
+    }
+    try {
+      const result = await API.recentGet(token);
+      if (result.code === 0 && UserMod.token() === token) this.recentItems = Array.isArray(result.list) ? result.list : [];
+    } catch (e) { /* 最近浏览失败不影响行情和自选 */ }
+    if (UserMod.token() === token) {
+      this.recentReady = true;
+      if (typeof WlBoards !== 'undefined') WlBoards.renderChips();
+    }
+  },
   getBoards() {
-    if (this.boardsSync.session || (typeof UserMod !== 'undefined' && UserMod.token())) return structuredClone(this.accountBoards);
+    if (this.boardsSync.session || (typeof UserMod !== 'undefined' && UserMod.token())) {
+      const boards = structuredClone(this.accountBoards);
+      if (!boards.length) boards.push({ id: 'default', name: '自选股', stocks: [] });
+      if (this.recentReady) boards.push({ id: '__recent', name: '最近浏览', kind: 'recent', stocks: structuredClone(this.recentItems).map(x => ({ s: x.s, n: x.n })) });
+      return boards;
+    }
     try { return JSON.parse(localStorage.getItem('tdx_boards')); } catch (e) { return null; }
   },
   saveBoards(arr) {
+    const persistent = arr.filter(board => board.kind !== 'recent');
     if (this.boardsSync.session || (typeof UserMod !== 'undefined' && UserMod.token())) {
-      if (this.boardsSync.save(arr)) this.accountBoards = arr;
+      if (this.boardsSync.save(persistent)) this.accountBoards = persistent;
       else this.boardsSync.notify('自选股正在同步，请稍后重试');
       return;
     }
-    localStorage.setItem('tdx_boards', JSON.stringify(arr));
+    localStorage.setItem('tdx_boards', JSON.stringify(persistent));
   },
   getCurBoard() { return localStorage.getItem('tdx_cur_board') || 'default'; },
   setCurBoard(id) { localStorage.setItem('tdx_cur_board', id); },
@@ -85,7 +109,8 @@ const App = {
       this.saveBoards(boards);
     }
     if (!boards.length) boards = [{ id: 'default', name: '自选股', stocks: [] }];
-    if (!boards.find(b => b.id === this.getCurBoard())) this.setCurBoard(boards[0].id);
+    const selected = this.getCurBoard();
+    if (!boards.find(b => b.id === selected) && !(selected === '__recent' && this.recentReady)) this.setCurBoard(boards[0].id);
     return boards;
   },
   curBoard() {
@@ -98,7 +123,7 @@ const App = {
   saveWatchlist(list) {
     const boards = this.ensureBoards();
     const b = boards.find(x => x.id === this.getCurBoard());
-    if (!b) return;
+    if (!b || b.kind === 'recent') return;
     const oldMap = {}; b.stocks.forEach(x => oldMap[x.s] = x);
     b.stocks = list.map(s => oldMap[s] || { s: String(s) });
     this.saveBoards(boards);
@@ -109,7 +134,7 @@ const App = {
     if (/^1\.000\d{3}$/.test(String(secid || '')) || /^0\.399\d{3}$/.test(String(secid || ''))) return;
     const boards = this.ensureBoards();
     const b = boards.find(x => x.id === this.getCurBoard());
-    if (!b) return;
+    if (!b || b.kind === 'recent') return;
     if (!b.stocks.find(x => x.s === secid)) {
       b.stocks.unshift({ s: secid, n: name });
       if (b.stocks.length > 80) b.stocks.pop();
@@ -127,6 +152,17 @@ const App = {
     const boards = this.ensureBoards();
     const b = boards.find(x => x.id === this.getCurBoard());
     if (!b) return;
+    if (b.kind === 'recent') {
+      const token = UserMod.token();
+      void API.recentDel(token, secid).then(result => {
+        if (result.code === 0 && UserMod.token() === token) {
+          this.recentItems = Array.isArray(result.list) ? result.list : [];
+          this.renderWatchlist();
+          if (typeof WlBoards !== 'undefined') WlBoards.renderChips();
+        }
+      }).catch(() => {});
+      return;
+    }
     b.stocks = b.stocks.filter(x => x.s !== secid);
     this.saveBoards(boards);
     this.renderWatchlist();
@@ -137,7 +173,7 @@ const App = {
     const boards = this.ensureBoards();
     const src = boards.find(x => x.id === this.getCurBoard());
     const dst = boards.find(x => x.id === targetId);
-    if (!src || !dst || src.id === dst.id) return;
+    if (!src || !dst || src.kind === 'recent' || dst.kind === 'recent' || src.id === dst.id) return;
     if (!dst.stocks.find(x => x.s === secid)) dst.stocks.unshift({ s: secid, n: name });
     if (removeFromSource) src.stocks = src.stocks.filter(x => x.s !== secid);
     this.saveBoards(boards);
@@ -147,14 +183,14 @@ const App = {
   setStockTag(secid, tag, color) {
     const boards = this.ensureBoards();
     const b = boards.find(x => x.id === this.getCurBoard());
-    if (!b) return;
+    if (!b || b.kind === 'recent') return;
     const st = b.stocks.find(x => x.s === secid);
     if (st) { st.t = tag || ''; st.c = color || ''; this.saveBoards(boards); this.renderWatchlist(); }
   },
   reorderCurrentBoard(secids) {
     const boards = this.ensureBoards();
     const b = boards.find(x => x.id === this.getCurBoard());
-    if (!b) return;
+    if (!b || b.kind === 'recent') return;
     const map = {}; b.stocks.forEach(x => map[x.s] = x);
     b.stocks = secids.map(s => map[s]).filter(Boolean);
     this.saveBoards(boards);
@@ -171,13 +207,13 @@ const App = {
   renameBoard(id, name) {
     const boards = this.ensureBoards();
     const b = boards.find(x => x.id === id);
-    if (b) { b.name = (name || b.name).trim() || b.name; this.saveBoards(boards); if (typeof WlBoards !== 'undefined') WlBoards.renderChips(); }
+    if (b && b.kind !== 'recent') { b.name = (name || b.name).trim() || b.name; this.saveBoards(boards); if (typeof WlBoards !== 'undefined') WlBoards.renderChips(); }
   },
   deleteBoard(id) {
     const boards = this.ensureBoards();
     if (boards.length <= 1) return false;
     const idx = boards.findIndex(x => x.id === id);
-    if (idx < 0) return false;
+    if (idx < 0 || boards[idx].kind === 'recent') return false;
     boards.splice(idx, 1);
     this.saveBoards(boards);
     if (this.getCurBoard() === id) this.setCurBoard(boards[0].id);
@@ -189,6 +225,19 @@ const App = {
     this.setCurBoard(id);
     this.renderWatchlist();
     if (typeof WlBoards !== 'undefined') WlBoards.renderChips();
+  },
+
+  async recordRecent(secid, name) {
+    if (typeof UserMod === 'undefined' || !UserMod.token || !UserMod.token() || this.isIndexSecid(secid)) return;
+    const token = UserMod.token();
+    try {
+      const result = await API.recentAdd(token, secid, name);
+      if (result.code === 0 && UserMod.token() === token) {
+        this.recentItems = Array.isArray(result.list) ? result.list : [];
+        this.recentReady = true;
+        if (typeof WlBoards !== 'undefined') WlBoards.renderChips();
+      }
+    } catch (e) { /* 最近浏览失败不影响切股 */ }
   },
 
   // 本地「自选日 / 自选价 / 自选收益」记录：首次见到该股时按当日现价建档，之后固定不变
@@ -420,6 +469,7 @@ const App = {
 
   addToWatchlist(secid, name) {
     if (this.isIndexSecid(secid)) { this.renderWatchlist(); return; }
+    if (this.curBoard().kind === 'recent') { this.renderWatchlist(); return; }
     const list = this.getWatchlist();
     if (!list.includes(secid)) {
       list.unshift(secid);
@@ -451,6 +501,7 @@ const App = {
   // ===== 选中股票：头部摘要 + 盘口 + 图表 =====
   async selectSymbol(secid, name) {
     const selection = this.symbolSelection = (this.symbolSelection || 0) + 1;
+    void this.recordRecent(secid, name);
     // 分析页内直接换股（板块卡片/分时排行等路径）也是一步导航，供 ESC 回退；
     // enterAnalysis 已压过栈，用 _suppress 避免同一次跳转记两步；
     // 主界面（表格铺满）里单击浏览不压栈，避免 ESC 回退到图表态
