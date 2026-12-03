@@ -84,12 +84,18 @@ const App = {
       const boards = structuredClone(this.accountBoards);
       if (!boards.length) boards.push({ id: 'default', name: '自选股', stocks: [] });
       if (this.recentReady) boards.push({ id: '__recent', name: '最近浏览', kind: 'recent', stocks: structuredClone(this.recentItems).map(x => ({ s: x.s, n: x.n })) });
+      const positions = typeof Trade !== 'undefined' ? Trade.state?.positions || {} : {};
+      const stocks = Object.entries(positions)
+        .filter(([, position]) => (position.shares || 0) > 0)
+        .sort((a, b) => (b[1].mktValue || 0) - (a[1].mktValue || 0))
+        .map(([s, position]) => ({ s, n: position.name || s.split('.')[1] }));
+      if (stocks.length) boards.push({ id: '__positions', name: '持仓', kind: 'positions', stocks });
       return boards;
     }
     try { return JSON.parse(localStorage.getItem('tdx_boards')); } catch (e) { return null; }
   },
   saveBoards(arr) {
-    const persistent = arr.filter(board => board.kind !== 'recent');
+    const persistent = arr.filter(board => !['recent', 'positions'].includes(board.kind));
     if (this.boardsSync.session || (typeof UserMod !== 'undefined' && UserMod.token())) {
       if (this.boardsSync.save(persistent)) this.accountBoards = persistent;
       else this.boardsSync.notify('自选股正在同步，请稍后重试');
@@ -123,7 +129,7 @@ const App = {
   saveWatchlist(list) {
     const boards = this.ensureBoards();
     const b = boards.find(x => x.id === this.getCurBoard());
-    if (!b || b.kind === 'recent') return;
+    if (!b || ['recent', 'positions'].includes(b.kind)) return;
     const oldMap = {}; b.stocks.forEach(x => oldMap[x.s] = x);
     b.stocks = list.map(s => oldMap[s] || { s: String(s) });
     this.saveBoards(boards);
@@ -134,7 +140,7 @@ const App = {
     if (/^1\.000\d{3}$/.test(String(secid || '')) || /^0\.399\d{3}$/.test(String(secid || ''))) return;
     const boards = this.ensureBoards();
     const b = boards.find(x => x.id === this.getCurBoard());
-    if (!b || b.kind === 'recent') return;
+    if (!b || ['recent', 'positions'].includes(b.kind)) return;
     if (!b.stocks.find(x => x.s === secid)) {
       b.stocks.unshift({ s: secid, n: name });
       if (b.stocks.length > 80) b.stocks.pop();
@@ -173,7 +179,7 @@ const App = {
     const boards = this.ensureBoards();
     const src = boards.find(x => x.id === this.getCurBoard());
     const dst = boards.find(x => x.id === targetId);
-    if (!src || !dst || src.kind === 'recent' || dst.kind === 'recent' || src.id === dst.id) return;
+    if (!src || !dst || ['recent', 'positions'].includes(src.kind) || ['recent', 'positions'].includes(dst.kind) || src.id === dst.id) return;
     if (!dst.stocks.find(x => x.s === secid)) dst.stocks.unshift({ s: secid, n: name });
     if (removeFromSource) src.stocks = src.stocks.filter(x => x.s !== secid);
     this.saveBoards(boards);
@@ -183,14 +189,14 @@ const App = {
   setStockTag(secid, tag, color) {
     const boards = this.ensureBoards();
     const b = boards.find(x => x.id === this.getCurBoard());
-    if (!b || b.kind === 'recent') return;
+    if (!b || ['recent', 'positions'].includes(b.kind)) return;
     const st = b.stocks.find(x => x.s === secid);
     if (st) { st.t = tag || ''; st.c = color || ''; this.saveBoards(boards); this.renderWatchlist(); }
   },
   reorderCurrentBoard(secids) {
     const boards = this.ensureBoards();
     const b = boards.find(x => x.id === this.getCurBoard());
-    if (!b || b.kind === 'recent') return;
+    if (!b || ['recent', 'positions'].includes(b.kind)) return;
     const map = {}; b.stocks.forEach(x => map[x.s] = x);
     b.stocks = secids.map(s => map[s]).filter(Boolean);
     this.saveBoards(boards);
@@ -207,13 +213,13 @@ const App = {
   renameBoard(id, name) {
     const boards = this.ensureBoards();
     const b = boards.find(x => x.id === id);
-    if (b && b.kind !== 'recent') { b.name = (name || b.name).trim() || b.name; this.saveBoards(boards); if (typeof WlBoards !== 'undefined') WlBoards.renderChips(); }
+    if (b && !['recent', 'positions'].includes(b.kind)) { b.name = (name || b.name).trim() || b.name; this.saveBoards(boards); if (typeof WlBoards !== 'undefined') WlBoards.renderChips(); }
   },
   deleteBoard(id) {
     const boards = this.ensureBoards();
     if (boards.length <= 1) return false;
     const idx = boards.findIndex(x => x.id === id);
-    if (idx < 0 || boards[idx].kind === 'recent') return false;
+    if (idx < 0 || ['recent', 'positions'].includes(boards[idx].kind)) return false;
     boards.splice(idx, 1);
     this.saveBoards(boards);
     if (this.getCurBoard() === id) this.setCurBoard(boards[0].id);
@@ -292,6 +298,14 @@ const App = {
     // 合并本地自选记录与派生列（含板块内个股标记 / 本地名称）
     const board = this.curBoard();
     const stockMap = {}; board.stocks.forEach(x => stockMap[x.s] = x);
+    const positions = board.kind === 'positions' && typeof Trade !== 'undefined' ? Trade.state?.positions || {} : {};
+    const holdDate = secid => {
+      const first = (Trade.state?.trades || []).filter(t => t.secid === secid && t.side === 'B' && Number.isFinite(t.t))
+        .reduce((min, t) => Math.min(min, t.t), Infinity);
+      return Number.isFinite(first)
+        ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(first).replace(/\//g, '')
+        : null;
+    };
     const data = {};
     list.forEach(secid => {
       const d = wlDerive(map[secid] || {});
@@ -304,6 +318,13 @@ const App = {
       const entry = stockMap[secid];
       if (entry) { d.tag = entry.t || ''; d.tagColor = entry.c || ''; d.sname = entry.n || ''; }
       d.name = d.name || d.sname || secid.split('.')[1];
+      if (board.kind === 'positions') {
+        const position = positions[secid] || {};
+        d.holdDate = holdDate(secid);
+        d.holdCost = Number.isFinite(position.cost) ? position.cost : null;
+        d.holdReturn = d.price > 0 && d.holdCost > 0 ? (d.price / d.holdCost - 1) * 100 : null;
+        d.readonly = true;
+      }
       data[secid] = d;
     });
 
@@ -358,7 +379,8 @@ const App = {
     if (c.fmt === 'code') return `<td class="num wl-code-cell">${d.code || secid.split('.')[1]}</td>`;
     if (c.fmt === 'name') {
       const tag = d.tag ? `<span class="wl-tag" title="标记：${(d.tag || '').replace(/"/g, '')}" style="background:${d.tagColor || '#facc15'}">${tagChar(d.tag)}</span>` : '';
-      return `<td class="wl-name wl-name-cell">${tag}${d.name || d.code || secid.split('.')[1] || '--'}<span class="wl-x" data-x="${secid}">×</span></td>`;
+      const remove = d.readonly ? '' : `<span class="wl-x" data-x="${secid}">×</span>`;
+      return `<td class="wl-name wl-name-cell">${tag}${d.name || d.code || secid.split('.')[1] || '--'}${remove}</td>`;
     }
     const r = this.wlFmt(c, d);
     return `<td class="num ${r.cls}" title="${r.text}">${r.text}</td>`;
@@ -469,7 +491,7 @@ const App = {
 
   addToWatchlist(secid, name) {
     if (this.isIndexSecid(secid)) { this.renderWatchlist(); return; }
-    if (this.curBoard().kind === 'recent') { this.renderWatchlist(); return; }
+    if (['recent', 'positions'].includes(this.curBoard().kind)) { this.renderWatchlist(); return; }
     const list = this.getWatchlist();
     if (!list.includes(secid)) {
       list.unshift(secid);

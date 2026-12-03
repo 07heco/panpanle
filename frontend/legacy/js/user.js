@@ -233,7 +233,10 @@ const UserMod = {
       App.syncWatchlist(token);
       void App.syncRecent(token);
     }
-    const ready = Trade.cloudLoad().then(() => { this.refreshAccount(); this.renderOrders(); });
+    const ready = Trade.cloudLoad().then(() => {
+      this.refreshAccount(); this.renderOrders();
+      if (typeof WlBoards !== 'undefined') WlBoards.renderChips();
+    });
     if (App.view === 'user' && document.body.dataset.userPage === 'trade' && !this.token()) setUserPage('trade');
     this.refreshAccount();
     this.renderOrders();

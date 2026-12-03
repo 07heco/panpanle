@@ -171,6 +171,9 @@ const WL_COLS = [
   { k: 'selfDate',    label: '自选日',       g: 'profile', fmt: 'date' },
   { k: 'selfPrice',   label: '自选价',       g: 'profile', fmt: 'num' },
   { k: 'selfReturn',  label: '自选收益%',    g: 'profile', fmt: 'pct' },
+  { k: 'holdDate',    label: '持股日',       g: 'profile', fmt: 'date' },
+  { k: 'holdCost',    label: '成本价',       g: 'profile', fmt: 'num' },
+  { k: 'holdReturn',  label: '持仓收益%',    g: 'profile', fmt: 'pct' },
   { k: 'note',        label: '说明',         g: 'profile', fmt: 'text', na: 1 }
 ];
 

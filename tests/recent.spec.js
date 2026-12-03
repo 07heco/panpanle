@@ -42,3 +42,36 @@ test('logged-in terminal exposes recent browsing as a read-only board', async ({
   await expect(page.locator('#watchlist-table')).toContainText('页面样本股');
   await expect(page.locator('#board-chips button:visible', { hasText: '最近浏览' })).toHaveClass(/active/);
 });
+
+test('positions board sorts by market value and shows derived holding fields without persisting it', async ({ page, request, appUrl }) => {
+  const token = await register(request, appUrl, 'positions_board_user');
+  await request.post(appUrl + '/api/trade/state', { data: { token, state: {
+    cash: 97000, capital: 100000,
+    positions: {
+      '0.100001': { name: '低市值股', shares: 100, cost: 8, price: 9, mktValue: 900 },
+      '1.600001': { name: '高市值股', shares: 100, cost: 10, price: 12, mktValue: 1200 },
+    },
+    orders: [], pending: [], equity: [], intraday: [],
+    trades: [
+      { t: Date.parse('2026-11-20T02:00:00Z'), side: 'B', secid: '0.100001', price: 8, shares: 100 },
+      { t: Date.parse('2026-11-24T02:00:00Z'), side: 'B', secid: '1.600001', price: 10, shares: 100 },
+    ],
+  } } });
+  await page.addInitScript(value => localStorage.setItem('tdx_token', value), token);
+  await page.route('**/api/watchlist-ex?*', route => route.fulfill({ json: { code: 0, map: {
+    '1.600001': { code: '600001', name: '高市值股', price: 12, prevClose: 10, pct: 20 },
+    '0.100001': { code: '100001', name: '低市值股', price: 9, prevClose: 10, pct: -10 },
+  } } }));
+  await page.goto(appUrl + '/terminal/?view=analysis&secid=1.600001');
+  const board = page.locator('#board-chips button:visible', { hasText: '持仓' });
+  await expect(board).toBeVisible();
+  await board.click();
+  const rows = page.locator('#watchlist-table tbody tr[data-secid]');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toHaveAttribute('data-secid', '1.600001');
+  await expect(rows.first()).toContainText('高市值股');
+  await expect(rows.first()).toContainText('12.00');
+  await expect(rows.first()).toContainText('20.00%');
+  await expect(rows.locator('.wl-x')).toHaveCount(0);
+  await expect(board).toHaveCount(1);
+});

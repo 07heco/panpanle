@@ -1192,7 +1192,7 @@ const QuoteBoard = {
     const dlg = document.getElementById('qb-board-dialog');
     if (!dlg) return;
     const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
-    const boards = App.ensureBoards().filter(b => b.kind !== 'recent');
+    const boards = App.ensureBoards().filter(b => !['recent', 'positions'].includes(b.kind));
     const code = String(secid).split('.')[1] || secid;
     document.getElementById('qb-bd-stock').textContent = `${name || code}（${code}）`;
     const list = document.getElementById('qb-bd-list');
