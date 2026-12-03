@@ -1,33 +1,38 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ElButton, ElInput } from 'element-plus';
 import 'element-plus/es/components/button/style/css';
 import 'element-plus/es/components/input/style/css';
 import { hashPassword } from '../password-hash.mjs';
 import WorkspaceHeader from './WorkspaceHeader.vue';
+import AccountProfile from './AccountProfile.vue';
 import { errorMessage, postJson } from './api';
 
 type Result = { code: number; msg?: string; user?: string; token?: string };
-type Position = { name?: string; shares: number; mktValue?: number };
+type Position = { name?: string; shares: number; mktValue?: number; price?: number; frozen?: number };
 type Entry = { t?: number; name?: string; secid?: string; side?: string; price?: number; shares?: number; status?: string; frozen?: number };
 type State = { cash: number; positions?: Record<string, Position>; orders?: Entry[]; pending?: Entry[]; trades?: Entry[] };
+type Performance = { day: number | null; week: number | null; all: number | null; total: number; frozen: number; marketValue: number };
 const user = ref('');
 const username = ref(localStorage.getItem('tdx_remember_user') ?? '');
 const remember = ref(true);
 const password = ref('');
 const newPassword = ref('');
 const changeOpen = ref(false);
+const profileOpen = ref(false);
 const pending = ref(false);
 const error = ref('');
 const message = ref('');
 const state = ref<State | null>(null);
+const performance = ref<Performance>();
 const tokenKey = 'tdx_token';
 const cash = (value: number) => value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const marketValue = computed(() => Object.values(state.value?.positions ?? {}).reduce((total, position) => total + (position.mktValue || 0), 0));
+const positionValue = (position: Position) => position.mktValue ?? (position.price ?? 0) * position.shares;
+const marketValue = computed(() => Object.values(state.value?.positions ?? {}).reduce((total, position) => total + positionValue(position), 0));
 const frozen = computed(() => (state.value?.pending ?? []).reduce((total, order) => total + (order.side === 'B' ? order.frozen || 0 : 0), 0));
 const orders = computed(() => [...(state.value?.pending ?? []), ...(state.value?.orders ?? [])]);
 const symbolName = (entry: Entry) => entry.name || entry.secid || '—';
-const timeLabel = (t?: number) => t ? new Date(t).toLocaleString('zh-CN') : '—';
+const timeLabel = (t?: number) => t ? new Date(t).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '—';
 
 async function run(work: () => Promise<void>) {
   if (pending.value) return;
@@ -47,6 +52,7 @@ async function loadAccount() {
   const token = localStorage.getItem(tokenKey);
   if (!token) return;
   const session = await postJson<Result>('/api/user/session', { token });
+  if (token !== localStorage.getItem(tokenKey)) return;
   if (session.code !== 0) {
     localStorage.removeItem(tokenKey);
     user.value = '';
@@ -54,8 +60,11 @@ async function loadAccount() {
     return;
   }
   user.value = session.user ?? '';
-  const saved = check(await postJson<Result & { state?: State; notice?: string }>('/api/trade/getstate', { token, versioned: true }));
+  const saved = check(await postJson<Result & { state?: State; notice?: string; performance?: Performance }>(
+    '/api/trade/getstate', { token, versioned: true, performance: true }));
+  if (token !== localStorage.getItem(tokenKey)) return;
   state.value = saved.state ?? null;
+  performance.value = saved.performance;
   if (saved.notice) message.value = saved.notice;
 }
 
@@ -82,6 +91,7 @@ function signOut() {
     user.value = '';
     state.value = null;
     changeOpen.value = false;
+    profileOpen.value = false;
     password.value = '';
     newPassword.value = '';
   });
@@ -99,7 +109,19 @@ function changePassword() {
   });
 }
 
-onMounted(() => run(loadAccount));
+function sessionChanged(event: StorageEvent) {
+  if (event.key !== null && event.key !== tokenKey) return;
+  user.value = '';
+  state.value = null;
+  profileOpen.value = changeOpen.value = false;
+  error.value = message.value = '';
+  void loadAccount().catch(cause => { error.value = errorMessage(cause); });
+}
+onMounted(() => {
+  void run(loadAccount);
+  window.addEventListener('storage', sessionChanged);
+});
+onBeforeUnmount(() => window.removeEventListener('storage', sessionChanged));
 </script>
 
 <template>
@@ -126,8 +148,12 @@ onMounted(() => run(loadAccount));
         <a href="/?view=user&panel=trade">打开模拟交易</a>
         <ElButton :disabled="pending" @click="run(loadAccount)">刷新</ElButton>
         <ElButton :disabled="pending" @click="changeOpen = !changeOpen">修改密码</ElButton>
+        <ElButton :disabled="pending" @click="profileOpen = !profileOpen">个人资料</ElButton>
+        <a href="/community/">社区</a>
+        <a href="/returns/">模拟盘收益榜</a>
         <ElButton :disabled="pending" @click="signOut">退出</ElButton>
       </div>
+      <AccountProfile v-if="profileOpen" :key="user" />
       <form v-if="changeOpen" class="form-panel" @submit.prevent="changePassword">
         <label>原密码 <ElInput v-model="password" aria-label="原密码" type="password" autocomplete="current-password" /></label>
         <label>新密码 <ElInput v-model="newPassword" aria-label="新密码" type="password" autocomplete="new-password" /></label>
@@ -137,9 +163,11 @@ onMounted(() => run(loadAccount));
       <template v-if="state">
         <dl class="stats">
           <div><dt>可用资金</dt><dd>{{ cash(state.cash) }}</dd></div>
-          <div><dt>冻结资金</dt><dd>{{ cash(frozen) }}</dd></div>
-          <div><dt>持仓市值</dt><dd>{{ cash(marketValue) }}</dd></div>
-          <div><dt>总资产</dt><dd>{{ cash(state.cash + frozen + marketValue) }}</dd></div>
+          <div><dt>冻结资金</dt><dd>{{ cash(performance?.frozen ?? frozen) }}</dd></div>
+          <div><dt>持仓市值</dt><dd>{{ cash(performance?.marketValue ?? marketValue) }}</dd></div>
+          <div><dt>总资产</dt><dd>{{ cash(performance?.total ?? state.cash + frozen + marketValue) }}</dd></div>
+          <div><dt>日收益率</dt><dd>{{ performance?.day != null ? performance.day.toFixed(2) + '%' : '—' }}</dd></div>
+          <div><dt>周收益率</dt><dd>{{ performance?.week != null ? performance.week.toFixed(2) + '%' : '—' }}</dd></div>
         </dl>
         <section class="workspace-table">
           <h2>持仓</h2>
@@ -148,7 +176,9 @@ onMounted(() => run(loadAccount));
               <thead><tr><th scope="col">证券</th><th scope="col">股数</th><th scope="col">市值</th></tr></thead>
               <tbody>
                 <tr v-for="(position, secid) in state.positions" :key="secid">
-                  <td>{{ position.name || secid }}</td><td>{{ position.shares }}</td><td>{{ cash(position.mktValue || 0) }}</td>
+                  <td>{{ position.name || secid }}</td>
+                  <td>{{ position.shares }} <span v-if="position.frozen">（冻结 {{ position.frozen }} 股）</span></td>
+                  <td>{{ cash(positionValue(position)) }}</td>
                 </tr>
                 <tr v-if="!Object.keys(state.positions ?? {}).length"><td colspan="3">暂无持仓</td></tr>
               </tbody>

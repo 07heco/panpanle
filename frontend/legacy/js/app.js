@@ -5,7 +5,7 @@
     if (!b) {
       b = document.createElement('div');
       b.id = 'err-banner';
-      b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:999;background:#7f1d1d;color:#fff;padding:6px 12px;font-size:12px;';
+      b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:999;background:#7f1d1d;color:#fff;padding:6px 12px;font-size:12px;pointer-events:none;';
       (document.body || document.documentElement).appendChild(b);
     }
     b.textContent = '⚠ 脚本错误: ' + msg;
@@ -415,7 +415,7 @@ const App = {
   // 指数不是个股：沪市指数 1.000xxx（上证指数/科创50…）、深市指数 0.399xxx（深证成指/创业板指…）
   // 这类代码一律不允许写入板块，避免双击指数条被误加入自选
   isIndexSecid(secid) {
-    return /^1\.000\d{3}$/.test(String(secid || '')) || /^0\.399\d{3}$/.test(String(secid || ''));
+    return /^(?:1\.000|0\.(?:399|899))\d{3}$/.test(String(secid || ''));
   },
 
   addToWatchlist(secid, name) {
@@ -455,6 +455,7 @@ const App = {
     // 主界面（表格铺满）里单击浏览不压栈，避免 ESC 回退到图表态
     if (this.view && this.view !== 'quote' && !this.wlExpanded && this.secid && this.secid !== secid) NavHistory.push();
     this.secid = secid;
+    document.getElementById('stock-community').href = '/community/?secid=' + encodeURIComponent(secid);
     // 换股时清空板块缓存与各组展开状态，避免短暂显示上一只股票的板块
     this.sbData = [];
     this.sbExpanded.groups = {};
@@ -466,6 +467,7 @@ const App = {
     if (kj && kj.migrated && kj.symbol) {
       const newSecid = secid.split('.')[0] + '.' + kj.symbol;
       this.secid = newSecid;
+      document.getElementById('stock-community').href = '/community/?secid=' + encodeURIComponent(newSecid);
       ChartMod.secid = newSecid;
       const wl = this.getWatchlist();
       if (wl.includes(secid)) {
@@ -685,7 +687,8 @@ let userPage = 'account';   // 用户模块当前子页（默认：账户总览�
 // 用户模块子页 → 面板 id 映射
 const USER_PANELS = {
   account: 'panel-account', trade: 'panel-trade', orders: 'panel-orders',
-  password: 'panel-password', login: 'panel-login'
+  password: 'panel-password', login: 'panel-login', profile: 'panel-profile',
+  community: 'panel-community', returns: 'panel-profit-rank'
 };
 
 // 用户模块子页切换：顶部标签按钮已删除，各子页由账户总览首页下钻进入
@@ -721,8 +724,12 @@ function setView(v) {
   document.body.classList.toggle('view-offline', v === 'offline');
   document.body.classList.toggle('view-hist', v === 'hist');
   document.body.classList.toggle('view-user', v === 'user');
+  document.body.classList.toggle('view-market', v === 'market');
   document.querySelectorAll('#main-nav button[data-view]').forEach(b =>
     b.classList.toggle('active', b.dataset.view === v));
+  const marketNav = document.querySelector('#main-nav a[href="/market/"]');
+  if (v === 'market') marketNav?.setAttribute('aria-current', 'page');
+  else marketNav?.removeAttribute('aria-current');
   // 进入个股分析：图表容器刚从 display:none 恢复，需要重算尺寸与参数行定位
   if (v === 'analysis') {
     requestAnimationFrame(() => { try { ChartMod.stageResized(); } catch (e) {} });
@@ -730,7 +737,7 @@ function setView(v) {
   // 进入用户模块：按当前子页重绘（画布可见后尺寸才正确）
   if (v === 'user') setUserPage(userPage);
   // 进入数据中心：读取离线批处理结果（首次加载后复用缓存，点刷新才重读）
-  if (v === 'offline' && typeof OfflinePage !== 'undefined') {
+  if ((v === 'offline' || v === 'hist') && typeof OfflinePage !== 'undefined') {
     try { OfflinePage.render(); } catch (e) { /* 结果文件缺失时页面自会提示 */ }
   }
   // 进入历史查询：连接本机历史服务（首次后缓存，切回不重复拉元数据）
@@ -797,8 +804,8 @@ const NavHistory = {
       } else if (s.view === 'user') {
         setView('user');
         if (s.userPage) setUserPage(s.userPage);
-      } else if (s.view === 'offline') {
-        setView('offline');
+      } else if (s.view === 'offline' || s.view === 'hist' || s.view === 'market') {
+        setView(s.view);
       } else {
         setView('quote');
         if (s.kind === 'sectorStocks' && s.sectorBk) {
@@ -1191,6 +1198,10 @@ function openRank(fid, fs) {
     Panels.sortDir = -1;
     document.querySelectorAll('#rank-sort button[data-fid]').forEach(b => b.classList.toggle('active', b.dataset.fid === fid));
   }
+  if (App.view === 'quote' && QuoteBoard.kind === 'rank') {
+    QuoteBoard.loadQuoteRank();
+    return;
+  }
   // 排行榜作为底部面板的一个标签页（不透明、可拖动调节高度）
   showBottomPage('rank');
   Panels.loadRank();
@@ -1326,6 +1337,7 @@ function initKeypad() {
   if (window.__keypadInited) return;   // 防止重复绑定导致按键被记两次
   window.__keypadInited = true;
   document.addEventListener('keydown', e => {
+    if (document.getElementById('asset-analysis').open) return;
     const tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable) return;
     if (e.ctrlKey || e.altKey || e.metaKey) return;
@@ -1398,16 +1410,23 @@ onTerminalReady(() => {
   safe('自选股初始化', () => {
     App.ensureBoards();
     const _def = App.curBoard();
-    if (!_def.stocks.length && !localStorage.getItem('tdx_watchlist')) {
+    if (!UserMod.token() && !_def.stocks.length && !localStorage.getItem('tdx_watchlist')) {
       _def.stocks = ['1.600519', '0.000001', '1.601318', '0.300750', '1.688981', '0.000858'].map(s => ({ s }));
       App.saveBoards(App.ensureBoards());
     }
   });
 
   // 默认进入「行情报价」主界面；?secid=... 深链则直开个股分析
-  safe('视图初始化', () => setView('quote'));
+  safe('视图初始化', () => setView(location.pathname.split('/')[1] === 'market' ? 'market' : 'quote'));
   safe('深链/预载', () => {
     const q = new URLSearchParams(location.search);
+    const route = location.pathname.split('/')[1];
+    if (route === 'community' || route === 'returns') {
+      setView('user');
+      NavHistory.push();
+      setUserPage(route);
+      return;
+    }
     const qSecid = q.get('secid');
     if (qSecid && /^\d{1,2}\.\d{6}$/.test(qSecid)) {
       enterAnalysis(qSecid, q.get('name') || '');
@@ -1415,10 +1434,12 @@ onTerminalReady(() => {
       // 预载上证指数，保证首次进入「个股分析」即有数据（停留在行情报价）
       App.selectSymbol('1.000001', '上证指数');
       if (q.get('view') === 'offline') setView('offline');
-      if (q.get('view') === 'hist') setView('hist');
-      if (q.get('view') === 'user') {
+      if (q.get('view') === 'hist' || ['history', 'data-center'].includes(location.pathname.split('/')[1])) setView('hist');
+      if (q.get('view') === 'user' || location.pathname.split('/')[1] === 'account') {
         setView('user');
-        if (q.get('panel') === 'trade') setUserPage('trade');
+        const panel = q.get('panel');
+        if (Object.hasOwn(USER_PANELS, panel)) setUserPage(panel);
+        else if (location.pathname.split('/')[1] === 'account' && !UserMod.token()) setUserPage('login');
       }
     }
   });
@@ -1851,7 +1872,26 @@ onTerminalReady(() => {
 
   // 用户模块子页「‹ 返回」按钮：回到账户总览
   document.getElementById('user-back-btn').addEventListener('click', () => {
-    if (typeof NavHistory !== 'undefined') NavHistory.push();
+    if (userPage === 'community') {
+      const params = new URLSearchParams(location.search);
+      const previous = document.referrer ? new URL(document.referrer) : null;
+      const secid = params.get('secid');
+      if (previous?.origin === location.origin && previous.pathname === '/terminal/' && previous.searchParams.has('region')) {
+        location.assign(previous.pathname + previous.search);
+        return;
+      }
+      if (secid && /^\d{1,2}\.\d{6}$/.test(secid)) {
+        location.assign('/terminal/?secid=' + encodeURIComponent(secid));
+        return;
+      }
+      const scope = params.get('scope');
+      const key = params.get('key');
+      if ((scope === 'industry' || scope === 'region') && key) {
+        location.assign('/terminal/?' + new URLSearchParams({ sector: key, sectorType: scope, name: params.get('name') || key }));
+        return;
+      }
+    }
+    if (userPage !== 'community' && userPage !== 'returns') NavHistory.push();
     setUserPage('account');
   });
 
@@ -1860,8 +1900,7 @@ onTerminalReady(() => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('#rank-scope button[data-fs]').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      Panels.rankFs = btn.dataset.fs;
-      Panels.loadRank();
+      openRank(null, btn.dataset.fs);
     });
   });
 
@@ -1870,10 +1909,7 @@ onTerminalReady(() => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('#rank-sort button').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      Panels.rankFid = btn.dataset.fid;
-      Panels.sortKey = btn.dataset.fid;
-      Panels.sortDir = -1;
-      Panels.loadRank();
+      openRank(btn.dataset.fid);
     });
   });
   setInterval(() => {
@@ -1889,7 +1925,14 @@ onTerminalReady(() => {
   let modalSide = 'B';
   let modalBook = null;   // 盘口快照 {asks, bids, preClose}
   let activeReorder = null; // 重新委托：原委托 {id, price, shares}，提交新单时先撤旧单
+  let modalCloseTimer;
+  let modalRequest = 0;
   const modal = document.getElementById('trade-modal');
+  const codeForm = document.getElementById('modal-code-row');
+  const codeInput = document.getElementById('modal-code');
+  const codeList = document.getElementById('modal-code-list');
+  let codeRequest = 0;
+  let codeTimer;
   function showMsg(text, ok) {
     const el = document.getElementById('modal-msg');
     el.textContent = text;
@@ -1913,15 +1956,33 @@ onTerminalReady(() => {
         + bids.map(b => row(b[2], b[0], b[1], 'down')).join('')
       : '<div class="mb-empty">盘口暂无数据（按最新价撮合）</div>';
   }
-  async function openModal(side, reorder) {
+  async function openModal(side, reorder, stock) {
+    clearTimeout(modalCloseTimer);
+    const request = ++modalRequest;
+    const secid = reorder?.secid || stock?.secid || App.secid;
+    if (App.isIndexSecid(secid)) {
+      UserMod.toast('指数不支持模拟委托，请先选择个股');
+      return;
+    }
+    const name = reorder?.name || stock?.name || ChartMod.symbolName || secid.split('.')[1];
+    clearTimeout(codeTimer);
+    ++codeRequest;
+    codeForm.classList.toggle('hidden', side !== 'B' || !!reorder);
+    codeList.classList.add('hidden');
+    codeList.replaceChildren();
+    codeInput.value = '';
+    if (stock) document.getElementById('modal-price').value = '';
     modalSide = side;
     modalBook = null;
     activeReorder = reorder || null;
     document.getElementById('modal-title').textContent = side === 'B' ? '买入' : '卖出';
     const confirmBtn = document.getElementById('modal-confirm');
+    confirmBtn.disabled = false;
     confirmBtn.textContent = '确认' + (side === 'B' ? '买入' : '卖出');
     confirmBtn.className = 'trade-btn ' + (side === 'B' ? 'buy' : 'sell');
-    document.getElementById('modal-symbol').textContent = `${ChartMod.symbolName || ''} (${App.secid.split('.')[1]})`;
+    document.getElementById('modal-symbol').textContent = `${name} (${secid.split('.')[1]})`;
+    modal.dataset.secid = secid;
+    modal.dataset.name = name;
     showMsg('', true);
     document.getElementById('modal-msg').classList.add('hidden');
     // 交易时段 / 涨跌停 / 盘口五档 / 默认价（买入=卖一价、卖出=买一价，与实盘下单界面一致）
@@ -1937,10 +1998,11 @@ onTerminalReady(() => {
     updateModalAmount();
     modal.classList.remove('hidden');
     try {
-      const j = await API.orderbook(App.secid);
+      const j = await API.orderbook(secid);
+      if (request !== modalRequest || modal.classList.contains('hidden') || confirmBtn.disabled) return;
       if (j.code === 0 && j.data) {
         modalBook = j.data;
-        const lim = Trade.limitRange(App.secid, ChartMod.symbolName, j.data.f60);
+        const lim = Trade.limitRange(secid, name, j.data.f60);
         document.getElementById('modal-limits').textContent = lim
           ? `上限 ${lim.up.toFixed(2)} / 下限 ${lim.down.toFixed(2)}（±${Math.round(lim.pct * 100)}%）` : '--';
         renderModalBook();
@@ -1952,10 +2014,11 @@ onTerminalReady(() => {
       }
     } catch (e) { /* 盘口拉取失败：按最新价撮合 */ }
     try {
-      const q = await API.quote(App.secid);
+      const q = await API.quote(secid);
+      if (request !== modalRequest || modal.classList.contains('hidden') || confirmBtn.disabled) return;
       if (!modalBook && q.code === 0 && q.data && q.data.f43) {
         if (!activeReorder) document.getElementById('modal-price').value = q.data.f43;
-        const lim = Trade.limitRange(App.secid, ChartMod.symbolName, q.data.f60);
+        const lim = Trade.limitRange(secid, name, q.data.f60);
         document.getElementById('modal-limits').textContent = lim
           ? `上限 ${lim.up.toFixed(2)} / 下限 ${lim.down.toFixed(2)}（±${Math.round(lim.pct * 100)}%）` : '--';
       }
@@ -1974,16 +2037,49 @@ onTerminalReady(() => {
       document.getElementById('modal-fee').textContent = amount > 0
         ? `佣金+过户费 ${fee.toFixed(2)} 元，合计需 ${fmtAmount(amount + fee)}` : '--';
     } else {
-      const pos = Trade.state.positions[App.secid];
-      const canSell = Trade.sellable(App.secid);
+      const pos = Trade.state.positions[modal.dataset.secid];
+      const canSell = Trade.sellable(modal.dataset.secid);
       document.getElementById('modal-avail-label').textContent = '可卖持仓（T+1）';
       document.getElementById('modal-avail').textContent = pos
-        ? `${canSell} 股${(pos.todayBuy || 0) ? `（含今日买入 ${(pos.todayBuy || 0)} 股锁定）` : ''}` : '0 股（无持仓）';
+        ? `${canSell} 股${pos.todayBuy ? `（当日买入锁定 ${pos.todayBuy} 股）` : ''}${pos.frozen ? `（委托冻结 ${pos.frozen} 股）` : ''}` : '0 股（无持仓）';
       const fee = amount > 0 ? Trade.calcFees(amount, 'S').total : 0;
       document.getElementById('modal-fee').textContent = amount > 0
         ? `费用 ${fee.toFixed(2)} 元，预计到手 ${fmtAmount(amount - fee)}` : '--';
     }
   }
+  async function searchOrderStock() {
+    const query = codeInput.value.trim();
+    const request = ++codeRequest;
+    const modalVersion = modalRequest;
+    codeList.replaceChildren();
+    codeList.classList.add('hidden');
+    if (!query) return;
+    const result = await API.search(query).catch(() => null);
+    if (request !== codeRequest || modalVersion !== modalRequest || modal.classList.contains('hidden') ||
+        document.getElementById('modal-confirm').disabled) return;
+    for (const stock of result?.list || []) {
+      if (!/^\d{1,2}\.\d{6}$/.test(stock.secid) || App.isIndexSecid(stock.secid)) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = stock.secid.split('.')[1] + ' ' + stock.name;
+      button.addEventListener('click', () => void openModal('B', null, stock));
+      codeList.append(button);
+    }
+    if (!codeList.childElementCount) codeList.textContent = '未找到可委托股票';
+    codeList.classList.remove('hidden');
+  }
+
+  codeInput.addEventListener('input', () => {
+    ++codeRequest;
+    codeList.classList.add('hidden');
+    clearTimeout(codeTimer);
+    codeTimer = setTimeout(searchOrderStock, 220);
+  });
+  codeForm.addEventListener('submit', event => {
+    event.preventDefault();
+    clearTimeout(codeTimer);
+    void searchOrderStock();
+  });
   document.getElementById('btn-buy').addEventListener('click', () => openModal('B'));
   document.getElementById('btn-sell').addEventListener('click', () => openModal('S'));
   document.getElementById('modal-price').addEventListener('input', updateModalAmount);
@@ -1992,10 +2088,12 @@ onTerminalReady(() => {
     activeReorder = null;
     modal.classList.add('hidden');
   });
-  document.getElementById('modal-confirm').addEventListener('click', () => {
+  document.getElementById('modal-confirm').addEventListener('click', event => {
+    const button = event.currentTarget;
+    if (button.disabled || modal.classList.contains('hidden')) return;
     const price = +document.getElementById('modal-price').value;
     const shares = +document.getElementById('modal-shares').value;
-    const name = ChartMod.symbolName || App.secid.split('.')[1];
+    const { secid, name } = modal.dataset;
     // 重新委托：先撤销原委托（资金/持仓解冻），再按用户新确认的价格与数量提交新委托
     if (activeReorder) {
       const c = Trade.cancelOrder(activeReorder.id);
@@ -2003,19 +2101,20 @@ onTerminalReady(() => {
       activeReorder = null;
     }
     const r = modalSide === 'B'
-      ? Trade.buy(App.secid, name, price, shares, modalBook)
-      : Trade.sell(App.secid, name, price, shares, modalBook);
+      ? Trade.buy(secid, name, price, shares, modalBook)
+      : Trade.sell(secid, name, price, shares, modalBook);
     if (r.err) { showMsg(r.err, false); return; }
+    button.disabled = true;
     if (r.queued) {
       // 委托排队模式：不立即成交，进入队列等待撮合
       showMsg(`委托已提交：${modalSide === 'B' ? '买入' : '卖出'} ${shares} 股 @ ${price.toFixed(2)} 元，已进入盘口排队等待成交（最新价触及委托价即成交），可在「用户 → 委托信息」查看或撤单`, true);
       updateModalAmount();
-      setTimeout(() => modal.classList.add('hidden'), 2600);
+      modalCloseTimer = setTimeout(() => modal.classList.add('hidden'), 2600);
       return;
     }
     showMsg(`已成交：均价 ${r.avg.toFixed(2)} 元 × ${shares} 股，费用 ${r.fee.toFixed(2)} 元${r.note ? '，' + r.note : ''}`, true);
     updateModalAmount();
-    setTimeout(() => modal.classList.add('hidden'), 1400);
+    modalCloseTimer = setTimeout(() => modal.classList.add('hidden'), 1400);
   });
   modal.addEventListener('click', e => {
     if (e.target === modal) { activeReorder = null; modal.classList.add('hidden'); }

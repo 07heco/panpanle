@@ -8,11 +8,20 @@ const readline = require('node:readline');
 const project = path.resolve(__dirname, '..');
 
 const test = base.extend({
-  appUrl: [async ({}, use) => {
+  quoteSnapshot: [null, { scope: 'worker', option: true }],
+  quoteListing: [null, { scope: 'worker', option: true }],
+  sinaBoards: [null, { scope: 'worker', option: true }],
+  trendsFixture: [null, { scope: 'worker', option: true }],
+  appInstance: [async ({ quoteSnapshot, quoteListing, sinaBoards, trendsFixture }, use) => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'panpanle-test-'));
     let child;
     let closed;
     try {
+      if (quoteSnapshot) {
+        const cache = path.join(root, 'cache');
+        await fs.mkdir(cache);
+        await fs.writeFile(path.join(cache, '.qb-snapshot.json'), JSON.stringify(quoteSnapshot));
+      }
       const server = path.join(project, 'server.js');
       child = spawn(process.execPath, [path.join(__dirname, 'start-test-app.js'), server], {
         cwd: root,
@@ -25,6 +34,9 @@ const test = base.extend({
           PANPANLE_RELEASES_DIR: path.join(root, 'releases'),
           PANPANLE_OFFLINE_DIR: path.join(__dirname, 'fixtures', 'offline'),
           PANPANLE_MYSQL_HISTORY_URL: '',
+          PANPANLE_TEST_QUOTE_LISTING: JSON.stringify(quoteListing),
+          PANPANLE_TEST_SINA_BOARDS: JSON.stringify(sinaBoards),
+          PANPANLE_TEST_TRENDS: JSON.stringify(trendsFixture),
         },
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
@@ -51,7 +63,7 @@ const test = base.extend({
           reject(new Error('Express exited during startup ' + code + ' ' + diagnostics));
         });
       });
-      await use('http://127.0.0.1:' + port);
+      await use({ url: 'http://127.0.0.1:' + port, dataDir: path.join(root, 'data') });
       lines.close();
     } finally {
       if (child) {
@@ -61,6 +73,7 @@ const test = base.extend({
       await fs.rm(root, { recursive: true, force: true, maxRetries: 3 });
     }
   }, { scope: 'worker' }],
+  appUrl: [async ({ appInstance }, use) => use(appInstance.url), { scope: 'worker' }],
 });
 
 const end = Date.parse('2026-11-27T00:00:00Z');

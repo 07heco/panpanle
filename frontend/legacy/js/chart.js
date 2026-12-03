@@ -792,7 +792,8 @@ const ChartMod = {
     const t = d.list[idx];
     if (!t) return;
     const rel = t.rel != null ? t.rel : idx;   // 距开盘分钟（1 个点 = 1 分钟）
-    const mx = padL + Math.min(Math.max(rel, 0), 240) / 240 * plotW;
+    const start = d.auction ? -15 : 0;
+    const mx = padL + (rel - start) / (240 - start) * plotW;
     // 横线 y 沿用上次位置（含鼠标点选的钉住位置），无历史时落在价格区中部
     const padT = 10, priceH = (H - padT) * 0.72;
     const my = (this._tvPin && this._tvPin.my) || (padT + priceH * 0.45);
@@ -1322,7 +1323,7 @@ const ChartMod = {
   // 拉取失败/为空时自动重试一次（上游偶发瞬断）
   async fetchWithRetry(fetcher, delay = 1500) {
     let j = await fetcher();
-    if (!j || j.code !== 0 || !j.list || !j.list.length) {
+    if (!j || j.code !== 0 || !j.list || (!j.list.length && !j.preOpen)) {
       await new Promise(r => setTimeout(r, delay));
       j = await fetcher();
     }
@@ -1379,16 +1380,17 @@ const ChartMod = {
 
   // ===== 分时图（自绘）=====
   trendsData: null,
-  // 分时点 → 距开盘第几分钟（0~240，午休压缩）。非交易时段返回 -1（集合竞价/盘后一并剔除）
+  // 竞价点仅使用带有当日日期的盘前报价，历史分时只显示连续交易段。
   trendsRel(t, idx, isMin) {
     const m = /(\d{1,2}):(\d{2})/.exec(String((t && t.time) || ''));   // 首个 HH:MM（"2026-01-01 09:30:00" 或 "09:31"）
     let day = null;
     if (m) day = +m[1] * 60 + +m[2];
     else if (isMin && t && t.mins != null) day = t.mins;               // 兜底：历史数据的当日绝对分钟
     if (day == null) return Math.min(idx, 240);                        // 时间不可解析：按索引近似
+    if (!isMin && day >= 555 && day <= 565 && t.time.startsWith(Trade.todayStr() + ' ')) return day - 570;
     if (day >= 570 && day <= 690) return day - 570;                    // 09:30~11:30 → 0~120
     if (day >= 780 && day <= 900) return day - 660;                    // 13:00~15:00 → 120~240
-    return -1;
+    return null;
   },
 
   // 给每个分时点打上 rel（距开盘分钟）并剔除非交易时段点，保证「1 个点 = 1 分钟」的坐标映射
@@ -1398,12 +1400,10 @@ const ChartMod = {
     const out = [];
     d.list.forEach((t, i) => {
       const rel = this.trendsRel(t, i, isMin);
-      if (rel < 0) return;
-      t.rel = rel;
-      out.push(t);
+      if (rel === null || !Number.isFinite(t.price) || t.price <= 0) return;
+      out.push({ ...t, rel, avg: t.avg > 0 ? t.avg : t.price });
     });
-    if (out.length) d.list = out;
-    return d;
+    return { ...d, list: out, auction: out.some(point => point.rel < 0) };
   },
 
   async loadTrends() {
@@ -1416,11 +1416,18 @@ const ChartMod = {
       this._tvPin = null; this._tvHover = null;
       if (this._tvKb) { this._tvKb.active = false; this._tvKb.idx = -1; }
       this._trendsSecid = this.secid;
+      this.trendsData = null;
+      this.drawTrends();
     }
     const bk = document.getElementById('minline-back');
     if (bk) bk.classList.add('hidden');
     const j = await this.fetchWithRetry(() => request === this._dataRequest ? API.trends(secid) : null);
-    if (request !== this._dataRequest || secid !== this.secid || this.mode !== 'trends' || j?.code !== 0) return;
+    if (request !== this._dataRequest || secid !== this.secid || this.mode !== 'trends') return;
+    if (j?.code !== 0) {
+      if (!this.trendsData) this.showChartMsg('分时行情暂不可用');
+      return;
+    }
+    this.hideChartMsg();
     this.trendsData = this.normalizeTrends(j);
     this.drawTrends();
   },
@@ -1532,7 +1539,7 @@ const ChartMod = {
       '-' + String(dt.getDate()).padStart(2, '0');
     const list = this.lastKline || [];
     const last = list[list.length - 1];
-    if (last && new Date(last.timestamp).toDateString() === dt.toDateString()) {
+    if (last?.timestamp === ts && ymd === Trade.todayStr()) {
       // 点的是最后一根：直接看当日实时分时（1 分钟粒度）
       this.showMode('trends');
       return this.loadTrends();
@@ -1605,23 +1612,27 @@ const ChartMod = {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const d = this.trendsData;
+    const auctionLabel = document.getElementById('trends-auction');
+    if (!d || d.date) auctionLabel.textContent = '';
+    else if (d.auction) auctionLabel.textContent = '开盘集合竞价';
+    else auctionLabel.textContent = d.preOpen ? '等待开盘，暂无当日竞价数据' : '暂无当日竞价数据';
     if (!d || !d.list.length) return;
     const pre = d.preClose;
     const list = d.list;
     const isMin = !!d.date;          // 历史某日分时（5 分钟一个点，按 mins 定位）
 
-    // A股分时固定 241 个点（4小时），保证两日图形对齐
-    const TOTAL = 241;
     const padL = 56, padR = 56, padT = 10;
     const priceH = (H - padT) * 0.72, volTop = padT + priceH + 14, volH = H - volTop - 20;
     const plotW = W - padL - padR;
 
-    // 价格区间：上限=当日涨停价，下限=当日跌停价（按板块涨跌停幅度计算）
-    const code = (this.secid || '').split('.')[1] || '';
-    const lim = this.limitPrices(code, pre, this.symbolName);
-    const up = lim.high, dn = lim.low;
+    // 价格与均价以昨收为中线，平盘时仍保留可绘制的区间。
+    const deviation = list.reduce((max, point) =>
+      Math.max(max, Math.abs(point.price - pre), Math.abs((point.avg || point.price) - pre)), 0);
+    const half = deviation > 0 ? deviation : Math.max(pre < 1 ? 0.001 : 0.01, pre * 0.002);
+    const up = pre + half, dn = pre - half;
 
-    const xt = m => padL + (Math.min(Math.max(m, 0), 240) / 240) * plotW;   // 开盘后第 m 分钟
+    const start = d.auction ? -15 : 0;
+    const xt = m => padL + ((Math.min(Math.max(m, start), 240) - start) / (240 - start)) * plotW;
     // 第 i 个点：优先用 rel（距开盘分钟，normalizeTrends 已算好），保证 1 分钟 = 1 刻度
     const x = i => {
       const t = list[i];
@@ -1640,19 +1651,12 @@ const ChartMod = {
     for (let i = 0; i <= 4; i++) {
       const p = up - (up - dn) * i / 4;
       const yy = y(p);
-      // 涨停/跌停线加粗高亮
-      const isHigh = i === 0, isLow = i === 4;
-      ctx.lineWidth = isHigh || isLow ? 1.4 : 1;
-      ctx.strokeStyle = isHigh ? 'rgba(239,68,68,.55)' : isLow ? 'rgba(34,197,94,.55)' : '#1c2331';
       ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(W - padR, yy); ctx.stroke();
-      ctx.lineWidth = 1;
       const pctV = (p - pre) / pre * 100;
       ctx.fillStyle = '#cfd6e4'; ctx.fillText(p.toFixed(2), 4, yy + 4);
       ctx.fillStyle = pctV > 0 ? '#ef4444' : pctV < 0 ? '#22c55e' : '#7a8499';
       ctx.textAlign = 'right';
-      let pctLabel = (pctV > 0 ? '+' : '') + pctV.toFixed(2) + '%';
-      if (isHigh) pctLabel += ' 涨停';
-      if (isLow) pctLabel += ' 跌停';
+      const pctLabel = (pctV > 0 ? '+' : '') + pctV.toFixed(2) + '%';
       ctx.fillText(pctLabel, W - 4, yy + 4);
       ctx.textAlign = 'left';
     }
@@ -1663,13 +1667,19 @@ const ChartMod = {
       return String(Math.floor(h / 60)).padStart(2, '0') + ':' + String(h % 60).padStart(2, '0');
     };
     ctx.fillStyle = '#7a8499'; ctx.textAlign = 'center';
+    if (d.auction) {
+      ctx.fillStyle = 'rgba(128, 172, 255, .08)';
+      ctx.fillRect(xt(-15), padT, xt(0) - xt(-15), volTop + volH - padT);
+      ctx.fillStyle = '#7a8499';
+      ctx.fillText('09:15', xt(-15), H - 6);
+    }
     [0, 60, 120, 180, 240].forEach(m => {
       const label = m === 120 ? '11:30/13:00' : timeAt(m);   // 午休分界：上午收盘/下午开盘并排显示
       ctx.fillText(label, Math.min(Math.max(xt(m), 20), W - 20), H - 6);
     });
 
     // 最大成交量为分时量柱基准
-    const maxVol = Math.max(...list.map(t => t.volume));
+    const maxVol = Math.max(1, ...list.map(t => Number(t.volume) || 0));
 
     // 价格线：涨跌幅为正（点价 > 昨收）的段红色，为负的段绿色；
     // 跨越昨收的线段按线性插值切分成两段，颜色分界精确落在昨收虚线上
@@ -1677,6 +1687,7 @@ const ChartMod = {
     ctx.lineWidth = 1.2;
     for (let i = 1; i < list.length; i++) {
       const a = list[i - 1], b = list[i];
+      if (a.rel < 0 && b.rel >= 0) continue;
       const x0 = x(i - 1), x1 = x(i), y0 = y(a.price), y1 = y(b.price);
       const d0 = a.price - pre, d1 = b.price - pre;
       if (d0 * d1 < 0) {                                  // 穿越昨收：求交点后各画半段
@@ -1855,13 +1866,11 @@ const ChartMod = {
     if (!wrap) return null;
     const W = wrap.clientWidth;
     const padL = 56, plotW = W - 56 - 56;
-    const m = (mx - padL) / plotW * 240;
-    if (m < -3 || m > 243) return null;
+    if (plotW <= 0) return null;
+    const start = d.auction ? -15 : 0;
+    const m = start + (mx - padL) / plotW * (240 - start);
+    if (m < start - 3 || m > 243) return null;
     const list = d.list;
-    if (!d.date) {                      // 实时分时：1 个点 = 1 分钟，直接索引
-      const idx = Math.max(0, Math.min(Math.round(m), list.length - 1));
-      return { idx, t: list[idx] };
-    }
     // 历史分时（或存在分钟空洞）：按 rel 最近邻
     let idx = 0;
     for (let i = 1; i < list.length; i++) {

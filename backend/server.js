@@ -10,7 +10,9 @@ const PORT = process.env.PORT || 3000;
 const PROJECT_ROOT = path.resolve(process.env.PANPANLE_PROJECT_DIR || path.join(__dirname, '..'));
 const CACHE_DIR = path.resolve(process.env.PANPANLE_CACHE_DIR || PROJECT_ROOT);
 
-app.use(express.json());
+const parseJson = express.json();
+app.use((req, res, next) => req.path === '/api/user/community/upload' && req.method === 'POST'
+  ? next() : parseJson(req, res, next));
 const cleanSessions = require('./modules/accounts')(app, PROJECT_ROOT);
 const closeHistory = require('./modules/history')(app, fetchOnce);
 require('./modules/offline')(app, PROJECT_ROOT);
@@ -788,6 +790,9 @@ async function txTrends(secid) {
   const d = j.data && j.data[c];
   const rows = d && d.data && d.data.data;
   if (!rows || !rows.length) throw new Error('tx trends empty');
+  const rawDate = String(d.data.date || '');
+  const date = /^\d{8}$/.test(rawDate) ? rawDate.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')
+    : /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : '';
   const preClose = +(d.qt && d.qt[c] && d.qt[c][4]) || 0;
   let prevVol = 0, list = [];
   for (const s of rows) {
@@ -798,7 +803,7 @@ async function txTrends(secid) {
     const hh = hhmm.slice(0, 2), mm = hhmm.slice(2, 4);
     const cumAmt = +p[3] || 0;
     list.push({
-      time: `2026-01-01 ${hh}:${mm}:00`,
+      time: date ? `${date} ${hh}:${mm}:00` : `${hh}:${mm}:00`,
       open: price, high: price, low: price, price,
       volume: vol, amount: vol * price * 100,
       avg: cumVol > 0 && cumAmt > 0 ? cumAmt / (cumVol * 100) : price
@@ -993,6 +998,23 @@ app.get('/api/minline', async (req, res) => {
 
 app.get('/api/trends', async (req, res) => {
   const { secid = '1.600519' } = req.query;
+  const sendTrends = payload => {
+    const beijing = new Date(Date.now() + 8 * 3600000);
+    const weekday = beijing.getUTCDay();
+    const iso = beijing.toISOString();
+    const clock = iso.slice(11, 16);
+    if (weekday === 0 || weekday === 6 || clock >= '09:30') return res.json({ code: 0, ...payload });
+
+    const today = iso.slice(0, 10);
+    const list = payload.list.filter(({ time }) => {
+      const point = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/.exec(time);
+      if (!point) return false;
+      const [, date, minute] = point;
+      // 盘前供应商也可能返回标为 09:30 的报价，开盘前只采用有日期的竞价点。
+      return date < today || (date === today && minute >= '09:15' && minute <= '09:25' && minute <= clock);
+    });
+    return res.json({ code: 0, ...payload, list, preOpen: true });
+  };
   const path = `/api/qt/stock/trends2/get?secid=${secid}&iscr=0&fields1=f1,f2,f3,f7,f8&fields2=f51,f52,f53,f54,f55,f56,f57,f58`;
   try {
     const j = await fetchPush2His(path);
@@ -1001,12 +1023,12 @@ app.get('/api/trends', async (req, res) => {
       const p = s.split(',');
       return { time: p[0], open: +p[1], price: +p[2], high: +p[3], low: +p[4], volume: +p[5], amount: +p[6], avg: +p[7] };
     });
-    if (list.length) return res.json({ code: 0, name: d.name, preClose: d.preClose, list });
+    if (list.length) return sendTrends({ source: 'eastmoney', name: d.name, preClose: d.preClose, list });
     throw new Error('data empty');
   } catch (e) {
     try {
       const t = await txTrends(secid);
-      res.json({ code: 0, source: 'tencent', name: '', preClose: t.preClose, list: t.list });
+      sendTrends({ source: 'tencent', name: '', ...t });
     } catch (e2) { res.json({ code: 1, msg: e.message + ' / ' + e2.message, list: [] }); }
   }
 });
@@ -1385,6 +1407,7 @@ const QB_SNAP_FILE = path.join(CACHE_DIR, '.qb-snapshot.json');
 let qbSnapParsed = null;         // { mtime, data }——按文件 mtime 缓存解析结果，避免每次请求重读 20MB
 let qbSnapBuilding = false;
 const QB_FS_ALL = 'm:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048';
+const QB_PAGE_SIZE = 100;
 
 function qbSelfGet(p) {
   const { address, port, family } = server.address();
@@ -1403,20 +1426,54 @@ function qbSnapFresh(ts) {
   else if (now < anchor) anchor.setDate(anchor.getDate() - 1); // 工作日 09:15 前 → 昨日 09:15
   return ts >= anchor.getTime();
 }
+
+function writeQuoteSnapshot(snapshot) {
+  const tmp = QB_SNAP_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(snapshot));
+  fs.renameSync(tmp, QB_SNAP_FILE);
+  qbSnapParsed = null;
+}
+
+function eastmoneyQuoteTime(rows) {
+  const now = Date.now();
+  return rows.reduce((latest, row) => {
+    const time = Number(row.f124) * 1000;
+    return time > latest && time <= now + 60000 ? time : latest;
+  }, 0);
+}
+
 async function buildQbSnapshot(reason) {
   if (qbSnapBuilding) return;
   qbSnapBuilding = true;
   const t0 = Date.now();
   try {
     // ① 全量名单：走自身 /api/list（东财被封时自动落骨架，秒回）
-    const secids = [];
-    for (let pn = 1; pn <= 40; pn++) {
-      const j = await qbSelfGet('/api/list?fs=' + encodeURIComponent(QB_FS_ALL) + '&fid=f12&pn=' + pn + '&pz=300&po=0');
-      if (j.code !== 0 || !j.list || !j.list.length) break;
-      j.list.forEach(s => secids.push((s.f13 === 1 ? '1.' : '0.') + s.f12));
-      if (j.list.length < 300) break;
+    const basicRows = new Map();
+    let source;
+    let listed;
+    let complete = false;
+    let dataTs = 0;
+    for (let page = 1; page <= 100; page++) {
+      const j = await qbSelfGet('/api/list?fs=' + encodeURIComponent(QB_FS_ALL)
+        + '&fid=f12&po=0&pz=' + QB_PAGE_SIZE + '&pn=' + page);
+      if (j.code !== 0 || !j.pagination || (source && (source !== j.pagination.source || listed !== j.total))) break;
+      source = j.pagination.source;
+      listed = j.total;
+      if (source === 'eastmoney') dataTs = Math.max(dataTs, eastmoneyQuoteTime(j.list));
+      for (const stock of j.list) {
+        const secid = (stock.f13 === 1 ? '1.' : '0.') + stock.f12;
+        basicRows.set(secid, { code: stock.f12, name: stock.f14, price: stock.f2, pct: stock.f3 });
+      }
+      if (j.pagination.nextPage == null) {
+        complete = j.pagination.complete;
+        break;
+      }
     }
-    if (secids.length < 500) throw new Error('名单过短 ' + secids.length);
+    if (!complete || !basicRows.size) throw new Error('名单覆盖未确认，已读取 ' + basicRows.size + ' 只');
+    const secids = [...basicRows.keys()];
+    const snapshot = { ts: Date.now(), dataTs: dataTs || null, total: secids.length, listed, source, complete, secids,
+      rows: Object.fromEntries(basicRows) };
+    writeQuoteSnapshot(snapshot);
     // ② 分批全字段行情（50 只/批，3 路并发；wlx 层有当日分笔/财务/emweb 缓存，二次构建更快）
     // 注意：空 map 也判失败——上游限流时 watchlist-ex 可能返回 code 0 但 map 为空，必须重试而不是静默产空快照
     const chunks = [];
@@ -1435,29 +1492,24 @@ async function buildQbSnapshot(reason) {
       await new Promise(r => setTimeout(r, 300));               // 批间小间歇，减轻上游压力
       if ((ci + 1) % 20 === 0) console.log(`[qb-snapshot] 进度 ${ci + 1}/${chunks.length} 批，已取 ${Object.keys(rows).length} 行`);
     });
-    // ③ 死股过滤 + 落盘；有效行过少视为构建失败，保留旧快照
-    // 注意：watchlist-ex 返回的是命名字段行（code/name/price），不是原始 f2/f12/f14
-    const alive = {}; const sec2 = [];
+    // 扩展字段缺失时保留基础行情，名单覆盖由分页结果确认。
+    const alive = {};
     for (const id of secids) {
-      const r = rows[id];
-      const code = r ? String(r.code || '') : '';
-      const name = r ? String(r.name || '') : '';
-      const p = r ? Number(r.price) : NaN;
-      if (!r || !code || !isFinite(p) || p <= 0
-        || /退/.test(name) || /^PT/i.test(name)
-        || DEAD_STOCKS.has(code)) continue;
-      alive[id] = r; sec2.push(id);
+      const fields = Object.entries(rows[id] || {}).filter(([, value]) => value != null && value !== '-');
+      alive[id] = { ...basicRows.get(id), ...Object.fromEntries(fields) };
     }
-    if (sec2.length < 3000) throw new Error(`有效行过少 ${sec2.length}/${secids.length}（失败批 ${failBatches}）`);
-    const out = JSON.stringify({ ts: Date.now(), total: sec2.length, secids: sec2, rows: alive });
-    const tmp = QB_SNAP_FILE + '.tmp';
-    try { fs.writeFileSync(tmp, out); fs.renameSync(tmp, QB_SNAP_FILE); }
-    catch (e) { fs.writeFileSync(QB_SNAP_FILE, out); }   // Windows rename 偶发占用：直接写兜底
-    qbSnapParsed = null;
-    console.log(`[qb-snapshot] 整页快照预热完成 ${sec2.length} 只 / ${Math.round(out.length / 1048576)}MB / ${Math.round((Date.now() - t0) / 1000)}s（失败批 ${failBatches}）${reason ? ' - ' + reason : ''}`);
+    if (Object.keys(rows).length) writeQuoteSnapshot({ ...snapshot, rows: alive });
+    console.log(`[qb-snapshot] 整页快照预热完成 ${secids.length}/${listed} 只 / ${Math.round((Date.now() - t0) / 1000)}s（失败批 ${failBatches}）${reason ? ' - ' + reason : ''}`);
   } catch (e) {
     console.log('[qb-snapshot] 预热失败:', e.message, reason ? '(' + reason + ')' : '');
   } finally { qbSnapBuilding = false; }
+}
+function readQuoteSnapshot() {
+  const st = fs.statSync(QB_SNAP_FILE);
+  if (!qbSnapParsed || qbSnapParsed.mtime !== st.mtimeMs) {
+    qbSnapParsed = { mtime: st.mtimeMs, data: JSON.parse(fs.readFileSync(QB_SNAP_FILE, 'utf8')) };
+  }
+  return qbSnapParsed.data;
 }
 app.get('/api/qb-snapshot', (req, res) => {
   if (req.query.build != null) {                        // 手动触发后台重建
@@ -1465,12 +1517,9 @@ app.get('/api/qb-snapshot', (req, res) => {
     return res.json({ code: 0, building: qbSnapBuilding });
   }
   try {
-    const st = fs.statSync(QB_SNAP_FILE);
-    if (!qbSnapParsed || qbSnapParsed.mtime !== st.mtimeMs) {
-      qbSnapParsed = { mtime: st.mtimeMs, data: JSON.parse(fs.readFileSync(QB_SNAP_FILE, 'utf8')) };
-    }
-    const d = qbSnapParsed.data;
-    return res.json({ code: 0, ts: d.ts, fresh: qbSnapFresh(d.ts), total: d.total, secids: d.secids, rows: d.rows });
+    const d = readQuoteSnapshot();
+    return res.json({ code: 0, ts: d.ts, fresh: qbSnapFresh(d.ts), total: d.total, secids: d.secids, rows: d.rows,
+      listed: d.listed, source: d.source, complete: d.complete === true });
   } catch (e) {
     buildQbSnapshot('前端请求触发（尚无快照）').catch(() => {});
     return res.json({ code: 1, msg: '暂无快照，后台预热中' });
@@ -1651,7 +1700,14 @@ function skeletonSaveFlush() {                                 // 立即落盘�
 
 // 行情列表/排行：fs=市场筛选, fid=排序字段(f2现价 f3涨幅 f5成交量 f6成交额 f8换手 f10量比 f20市值 f12代码 f14名称), po=1降序/0升序
 app.get('/api/list', async (req, res) => {
-  const { fs = 'm:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048', fid = 'f3', pn = '1', pz = '50', po = '1' } = req.query;
+  const { fs = QB_FS_ALL, fid = 'f3', pn = '1', pz: requestedSize = '50', po = '1' } = req.query;
+  const tracked = fs === QB_FS_ALL && fid === 'f12' && po === '0';
+  const pageNumber = Number(pn);
+  if (tracked && (!Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > 10000)) {
+    return res.json({ code: 1, msg: '页码无效', list: [] });
+  }
+  const pz = tracked ? Math.min(QB_PAGE_SIZE, Math.max(1, Math.floor(Number(requestedSize) || 50))) : requestedSize;
+  const pagination = (source, nextPage, complete = false) => tracked ? { pagination: { source, nextPage, complete } } : {};
   const path = `/api/qt/clist/get?pn=${pn}&pz=${pz}&po=${String(po) === '0' ? 0 : 1}&np=1&fltt=2&invt=2&fid=${fid}&fs=${encodeURIComponent(fs)}&fields=f2,f3,f5,f6,f8,f10,f12,f13,f14,f15,f16,f17,f18,f20,f21,f104,f105,f128,f134,f124`;
   try {
     // 东财板块(涨/跌家数)偶发限流，重试几次以提高 breadth 数据命中率，避免无意义回落到新浪（新浪无涨跌家数）
@@ -1670,7 +1726,12 @@ app.get('/api/list', async (req, res) => {
       else {
         const alive = dropDelisted(diff);                       // 退市股不进榜单/不进骨架
         skeletonUpsert(fs, alive, j.data.total);                // 个股列表：累积进骨架缓存（限流时兜底）
-        return res.json({ code: 0, total: j.data.total, list: sortLocal(alive, fid, po) });
+        const total = Number(j.data.total);
+        const expected = Math.min(pz, total - (pageNumber - 1) * pz);
+        const exact = tracked && Number.isSafeInteger(total) && expected > 0 && diff.length === expected;
+        const last = pageNumber * pz >= total;
+        return res.json({ code: 0, total: j.data.total, list: sortLocal(alive, fid, po),
+          ...pagination('eastmoney', exact && !last ? pageNumber + 1 : null, exact && last) });
       }
       return res.json({ code: 0, total: j.data.total, list: sortLocal(diff, fid, po) });
     }
@@ -1710,7 +1771,8 @@ app.get('/api/list', async (req, res) => {
       if (sk.total && sk.rows.size < sk.total) skeletonBackfill().catch(() => {});   // 有缺口：后台回补
       const need = Math.min(+pz || 50, 300);
       const page = sortLocal(dropDelisted([...sk.rows.values()]), fid, po).slice((+pn - 1) * need, (+pn) * need);
-      if (page.length) return res.json({ code: 0, source: 'skeleton', stale: skeletonStale(sk), total: sk.rows.size, list: page });
+      if (page.length) return res.json({ code: 0, source: 'skeleton', stale: skeletonStale(sk), total: sk.rows.size, list: page,
+        ...pagination('skeleton', pageNumber * need < sk.rows.size ? pageNumber + 1 : null) });
     }
     // 北交所：雪球独立源（腾讯榜单不含北交所，东财 clist 不可用）
     if (fs.includes('t:81')) {
@@ -1740,7 +1802,8 @@ app.get('/api/list', async (req, res) => {
         const list = sortLocal(dropDelisted(raw.concat(bj)), fid, po);
         const start = (+pn - 1) * need;
         const page = list.slice(start, start + need);
-        return res.json({ code: 0, source: 'tx+xueqiu', total: list.length, list: page });
+        return res.json({ code: 0, source: 'tx+xueqiu', total: list.length, list: page,
+          ...pagination('tx+xueqiu', start + need < list.length ? pageNumber + 1 : null) });
       } catch (e2) { return res.json({ code: 1, msg: '北交所: ' + e2.message, list: [] }); }
     }
     // 仅普通 A 股榜单有腾讯回退
@@ -1940,33 +2003,40 @@ async function buildSinaBoardMap() {
 async function getBoardConstituents(node) {
   const cached = BOARD_CONST_CACHE.get(node);
   if (cached && Date.now() - cached.ts < 60000) return cached;
-  let total = 0;
+  const base = 'https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/';
+  const headers = { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://vip.stock.finance.sina.com.cn/' };
+  const nodeParam = encodeURIComponent(node);
+  let total = null;
   try {
-    const r = await fetch(`https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeStockCount?node=${node}`, {
-      headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://vip.stock.finance.sina.com.cn/' }
-    });
-    const j = await r.json();
-    if (typeof j === 'number') total = j;
-    else if (typeof j === 'string') total = parseInt(j, 10) || 0;
-    else total = (j && j.count) ? j.count : 0;
-  } catch (e) { /* 总数取不到则用成分股数 */ }
-  const stocks = [];
-  let page = 1;
-  try {
-    while (page <= 15) {
-      const r = await fetch(`https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData?page=${page}&num=80&sort=changepercent&asc=0&node=${node}`, {
-        headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://vip.stock.finance.sina.com.cn/' }
-      });
-      const arr = await r.json();
-      if (!Array.isArray(arr) || !arr.length) break;
-      stocks.push(...arr);
-      if (arr.length < 80) break;
-      page++;
+    const response = await fetch(base + 'Market_Center.getHQNodeStockCount?node=' + nodeParam,
+      { headers, signal: AbortSignal.timeout(8000) });
+    if (response.ok) {
+      const count = await response.json();
+      const value = String(count?.count ?? count ?? '').trim();
+      if (/^\d+$/.test(value)) total = Number(value);
     }
-  } catch (e) { /* 部分失败则取已得部分 */ }
+  } catch { /* 有效名单仍可单独使用 */ }
+
+  const stocks = [];
+  let partial = true;
+  for (let page = 1; page <= 15; page++) {
+    try {
+      const response = await fetch(base + 'Market_Center.getHQNodeData?page=' + page
+        + '&num=80&sort=changepercent&asc=0&node=' + nodeParam, { headers, signal: AbortSignal.timeout(8000) });
+      if (!response.ok) throw new Error('新浪成分股接口不可用');
+      const rows = await response.json();
+      if (!Array.isArray(rows) || rows.some(row => !/^\d{6}$/.test(row?.code))) break;
+      stocks.push(...rows);
+      if ((total > 0 && stocks.length >= total) || rows.length < 80) {
+        partial = total > stocks.length;
+        break;
+      }
+    } catch { break; }
+  }
+  if (partial && !stocks.length) throw new Error('板块成分股加载失败，请稍后重试');
   stocks.sort((a, b) => b.changepercent - a.changepercent);
-  const result = { ts: Date.now(), total, stocks };
-  BOARD_CONST_CACHE.set(node, result);
+  const result = { ts: Date.now(), total: total ?? stocks.length, stocks, partial };
+  if (!partial) BOARD_CONST_CACHE.set(node, result);
   return result;
 }
 
@@ -2523,6 +2593,21 @@ const sectorStockFilter = arr => arr.filter(s => {
   return !(p == null || isNaN(p) || p <= 0);
 });
 
+async function sinaSectorStocks(node) {
+  const { stocks, total, partial } = await getBoardConstituents(node);
+  // 没有时点报价的证券仍属于板块。保持空值，交给现有报价回填。
+  const list = stocks.filter(row => !DEAD_STOCKS.has(String(row.code)) && !/退/.test(row.name || ''))
+    .map(({ code, name, symbol, trade, changepercent, amount }) => {
+      const price = Number(trade);
+      const pct = changepercent == null || changepercent === '' ? NaN : Number(changepercent);
+      const priced = Number.isFinite(price) && price > 0;
+      return { code, name, symbol, amount, price: priced ? price : null,
+        pct: priced && Number.isFinite(pct) ? pct : null };
+    });
+  if (partial && !list.length) throw new Error('板块成分股加载失败，请稍后重试');
+  return { list, total: partial ? total : list.length, partial };
+}
+
 // 东财板块名 → 新浪板块节点匹配：精确 → 双向前缀（影视概念→影视音像）→ 双向包含（取新浪名最短者）
 function matchSinaNode(bkName) {
   const n = normBoardName(bkName);
@@ -2622,13 +2707,10 @@ async function fetchBoardLive(bk) {
   const bkName = EM_BOARD_TYPES.names.get(bk) || '';
   const sinaNode = matchSinaNode(bkName);
   if (sinaNode) {
-    const c = await getBoardConstituents(sinaNode);   // 抛错交给上层
-    const kept = sectorStockFilter((c.stocks || []).map(s => ({
-      code: s.code, name: s.name, symbol: s.symbol, price: s.trade, pct: s.changepercent, amount: s.amount
-    })));
-    if (kept.length) {
-      writeSsCache(bk, { list: kept, total: kept.length });
-      return { list: kept, total: kept.length, source: 'sina-fallback' };
+    const result = await sinaSectorStocks(sinaNode);
+    if (result.list.length) {
+      if (!result.partial) writeSsCache(bk, { list: result.list, total: result.total });
+      return { ...result, source: 'sina-fallback' };
     }
   }
   const err = new Error(bkName ? '板块成分股加载失败（东财与新浪均不可达），请稍后重试'
@@ -2663,7 +2745,7 @@ app.get('/api/sector-stocks', async (req, res) => {
     // ① 无缓存（或强制 fresh）→ 实时抓取
     try {
       const r = await fetchBoardLive(node);
-      return res.json({ code: 0, total: r.total, list: r.list, source: r.source });
+      return res.json({ code: 0, total: r.total, list: r.list, source: r.source, partial: r.partial });
     } catch (e) {
       if (hasCache) {   // 实时失败但有旧缓存：宁可给旧数据也不给空表
         return res.json({ code: 0, total: cc.total || cc.list.length, list: cc.list, source: 'cache-stale', cachedAge: Math.round((Date.now() - cc.ts) / 60000) });
@@ -2673,11 +2755,7 @@ app.get('/api/sector-stocks', async (req, res) => {
   }
   // 新浪板块节点（gn_ / hangye_ / diyu_，来自底部「板块」面板）
   try {
-    const c = await getBoardConstituents(node);
-    const list = sectorStockFilter(c.stocks.map(s => ({
-      code: s.code, name: s.name, symbol: s.symbol, price: s.trade, pct: s.changepercent, amount: s.amount
-    })));
-    res.json({ code: 0, total: list.length, list });
+    res.json({ code: 0, ...await sinaSectorStocks(node) });
   } catch (e) { res.json({ code: 1, msg: e.message, list: [] }); }
 });
 
@@ -3827,6 +3905,28 @@ app.get('/api/details', async (req, res) => {
 
 // 搜索股票
 require('./modules/market')(app, { fetchOnce, fetchPush2, fetchTencent, toTxSymbol, regionCache, UT });
+require('./modules/market-overview').mountMarketOverview(app, () => {
+  try {
+    const snap = readQuoteSnapshot();
+    return { name: 'snapshot', rows: Object.values(snap.rows), ts: snap.ts, dataTs: snap.dataTs || null,
+      listed: snap.listed ?? snap.total, complete: snap.complete === true };
+  } catch {
+    return null;
+  }
+}, () => {
+  const entry = LIST_SKELETON.get(QB_FS_ALL);
+  if (!entry) return null;
+  // 部分历史骨架用采集时刻填 f124，不能把该值直接当作交易所报价时间。
+  return { name: 'skeleton', rows: entry.rows.values(), dataTs: null, ts: entry.ts,
+    listed: entry.total || null };
+}, async () => {
+  const result = await qbSelfGet('/api/list?fs=' + encodeURIComponent(QB_FS_ALL) + '&fid=f12&pn=1&pz=100&po=0');
+  if (result.code !== 0 || !result.list?.length) return null;
+  const ts = Date.now();
+  const dataTs = (result.pagination?.source === 'eastmoney' && eastmoneyQuoteTime(result.list)) || null;
+  return { name: 'sample', rows: result.list, ts, dataTs,
+    listed: result.pagination?.source === 'eastmoney' ? result.total : null };
+});
 
 const server = http.createServer(app);
 server.on('close', () => {

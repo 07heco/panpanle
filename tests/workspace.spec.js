@@ -1,28 +1,74 @@
 const { test, expect, useFixedMarket, candles } = require('./fixtures');
 
-test('Vue account registers, restores a legacy snapshot and keeps the same session on the classic page', async ({ page, request, appUrl }) => {
+test('account registers, restores an existing snapshot and shares the classic session', async ({ page, request, appUrl }) => {
+  await useFixedMarket(page);
   await page.goto(appUrl + '/account/');
   await page.getByRole('textbox', { name: '账号', exact: true }).fill('vue_account');
   await page.locator('input[autocomplete="current-password"]').fill('temp-only-pass');
-  await page.getByRole('button', { name: '注册', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '账户总览' })).toBeVisible();
+  await page.getByRole('button', { name: '免费注册新账号', exact: true }).click();
+  await expect(page.locator('#panel-account')).toBeVisible();
   const token = await page.evaluate(() => localStorage.getItem('tdx_token'));
   const result = await request.post(appUrl + '/api/trade/state', { data: {
     token, state: { cash: 10025, positions: { '1.600000': { name: '示例股', shares: 100, mktValue: 1800 } }, orders: [], trades: [], equity: [] },
   } });
   expect(await result.json()).toEqual({ code: 0 });
-  await page.getByRole('button', { name: '刷新' }).click();
-  await expect(page.getByText('10,025.00')).toBeVisible();
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => typeof Trade === 'undefined' ? null : Trade.state.cash)).toBe(10025);
+  await page.locator('#ah-hold').click();
   await expect(page.getByRole('cell', { name: '示例股' })).toBeVisible();
-
-  await useFixedMarket(page);
-  await page.getByRole('link', { name: '经典账户页' }).click();
+  await page.goto(appUrl + '/?view=user');
   await expect(page.locator('#user-session')).toContainText('vue_account');
-  await expect.poll(() => page.evaluate(() => Trade.state.cash)).toBe(10025);
+  await expect.poll(() => page.evaluate(() => typeof Trade === 'undefined' ? null : Trade.state.cash)).toBe(10025);
 });
 
-test('Vue history handles an offline service and supports day and stock queries after a retry', async ({ page, appUrl }) => {
+test('account retention modes share the session across pages and expire on schedule', async ({ page, context, appUrl }) => {
+  await useFixedMarket(page);
+  await page.clock.install();
+  await page.goto(appUrl + '/account/');
+  await page.locator('#login-user').fill('retention_user');
+  await page.locator('#login-pwd').fill('temp-only-password');
+  await page.locator('#register-submit').click();
+  await expect(page.locator('#user-session')).toContainText('retention_user');
+
+  const choose = async mode => {
+    await page.locator('[data-act="keepalive"]').click();
+    await page.locator('#ka-modal [data-v="' + mode + '"]').click();
+    await expect(page.locator('#ka-modal')).toBeHidden();
+  };
+  const duration = () => page.evaluate(() => Number(localStorage.getItem('tdx_session_exp')) - Date.now());
+  const pref = () => page.evaluate(() => localStorage.getItem('tdx_keepalive'));
+  await choose('24h');
+  expect(await duration()).toBeGreaterThan(24 * 3600000 - 10000);
+  await choose('off');
+  expect(await pref()).toBe('off');
+  expect(await page.evaluate(() => [Boolean(sessionStorage.getItem('tdx_token')), localStorage.getItem('tdx_token')])).toEqual([true, null]);
+  await page.reload();
+  await expect(page.locator('#user-session')).toContainText('retention_user');
+  const other = await context.newPage();
+  try {
+    await useFixedMarket(other);
+    await other.goto(appUrl + '/account/');
+    await expect(other.locator('#panel-login')).toBeVisible();
+  } finally {
+    await other.close();
+  }
+
+  await page.getByRole('link', { name: '个人资料' }).click();
+  await page.getByLabel('昵称').fill('留存测试');
+  await page.getByRole('button', { name: '保存资料' }).click();
+  await expect(page.getByText('个人资料已保存')).toBeVisible();
+  await page.locator('#user-back-btn').click();
+  await choose('3h');
+  expect(await duration()).toBeGreaterThan(3 * 3600000 - 10000);
+  await page.clock.fastForward(3 * 3600000 + 1000);
+  await expect(page.locator('#panel-login')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('tdx_token'))).toBeNull();
+});
+
+test('combined history handles an offline service and supports day and stock queries after a retry', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
   await page.goto(appUrl + '/history/');
+  await expect(page.locator('#offline-view')).toBeVisible();
   // The real proxy is exercised with upstream networking disabled by the fixture.
   await expect(page.getByRole('alert')).toContainText('历史服务未响应');
   const dates = ['2026-11-26', '2026-11-27'];
@@ -54,10 +100,13 @@ test('Vue history handles an offline service and supports day and stock queries 
   await minimumAmount.clear();
   await query.click();
   await expect.poll(() => dayFilters).toEqual([null, null]);
-  await page.getByRole('button', { name: '上一日' }).click();
-  await expect(page.getByRole('heading', { name: /2026-11-26/ })).toBeVisible();
+  await page.getByRole('button', { name: /前一交易日/ }).click();
+  await expect(page.locator('#hh-date')).toHaveValue('2026-11-26');
+  await expect(page).toHaveURL(/date=2026-11-26/);
+  await page.reload();
+  await expect(page.locator('#hh-date')).toHaveValue('2026-11-26');
   await page.getByLabel('个股代码或名称').fill('600000');
-  await page.getByRole('button', { name: '查看区间走势' }).click();
+  await page.getByRole('button', { name: '看走势' }).click();
   await expect(page.getByText(/区间收益 5\.0%/)).toBeVisible();
 });
 
@@ -69,7 +118,7 @@ const sampleRows = Object.fromEntries(ids.map((id, index) => [
 async function marketFixtures(page) {
   await useFixedMarket(page);
   await page.route('**/api/qb-snapshot', route => route.fulfill({
-    json: { code: 0, fresh: true, total: ids.length, secids: ids, rows: sampleRows },
+    json: { code: 0, fresh: true, complete: true, total: ids.length, secids: ids, rows: sampleRows },
   }));
 }
 
@@ -107,7 +156,7 @@ test('Vue terminal reuses virtual scroll and existing watchlist and chart settin
 test.describe('phone viewport', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test('compact quotes page through light data and open a stock by touch', async ({ page, appUrl }) => {
+  test('wide quotes page through light data and open a stock by touch', async ({ page, appUrl }) => {
     await useFixedMarket(page);
     let snapshots = 0;
     page.on('request', request => {
@@ -123,19 +172,36 @@ test.describe('phone viewport', () => {
     });
     await page.goto(appUrl + '/terminal/');
     const table = page.locator('#qb-table');
-    await expect(table.locator('thead th')).toHaveCount(4);
+    await expect(table.locator('thead th[data-sort="amount"]')).toBeAttached();
     await expect(page.getByRole('button', { name: /已显示 100 只/ })).toBeVisible();
     await page.getByRole('button', { name: /加载更多/ }).tap();
     await expect(page.getByRole('button', { name: /已显示 200 只/ })).toBeVisible();
     expect(snapshots).toBe(0);
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    await table.locator('tbody tr[data-secid]').first().tap();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(980);
+    await table.locator('tbody tr[data-secid]').first().getByRole('cell').nth(1).tap();
     await expect(page.locator('#chart-stage')).toBeVisible();
     await expect.poll(() => page.evaluate(() => ChartMod.lastKline?.length)).toBe(candles.length);
     await expect.poll(() => page.evaluate(() => QuoteBoard._liveTimer)).toBeNull();
   });
 
-  test('sector drill-down keeps the compact layout and refreshes basic fields', async ({ page, appUrl }) => {
+  test('phone can switch chart periods and tap back to the quote list', async ({ page, appUrl }) => {
+    await useFixedMarket(page);
+    await page.route('**/api/list?*', route => route.fulfill({ json: {
+      code: 0, total: 1, pagination: { source: 'eastmoney', nextPage: null, complete: true },
+      list: [{ f12: '600519', f13: 1, f14: '贵州茅台', f2: 1500, f3: 1 }],
+    } }));
+    await page.goto(appUrl + '/terminal/');
+    const stock = page.getByRole('cell', { name: '贵州茅台', exact: true });
+    await stock.tap();
+    await expect(page.locator('#chart-stage')).toBeVisible();
+    await page.locator('#period-tabs [data-klt="102"]').tap({ timeout: 4000 });
+    await expect(page.locator('#period-tabs [data-klt="102"]')).toHaveClass(/active/);
+    await page.getByRole('button', { name: '行情报价', exact: true }).tap({ timeout: 4000 });
+    await expect(stock).toBeVisible();
+    await expect(page.locator('#err-banner').filter({ hasText: 'ResizeObserver' })).toHaveCount(0);
+  });
+
+  test('sector drill-down uses the wide table and refreshes basic fields', async ({ page, appUrl }) => {
     await useFixedMarket(page);
     await page.route('**/api/sectors?**', route => route.fulfill({
       json: { code: 0, list: [{ code: 'BK1001', name: '测试板块', pct: 1.3, count: 1 }] },
@@ -150,7 +216,7 @@ test.describe('phone viewport', () => {
     await page.getByRole('button', { name: '板块', exact: true }).tap();
     await page.getByRole('cell', { name: '测试板块', exact: true }).tap();
     const table = page.locator('#qb-table');
-    await expect(table.locator('thead th')).toHaveCount(4);
+    await expect(table.locator('thead th[data-sort="amount"]')).toBeAttached();
     await expect(table.getByRole('cell', { name: '18.00', exact: true })).toBeVisible();
     await table.getByRole('cell', { name: '板块个股', exact: true }).tap();
     await expect(page.locator('#chart-stage')).toBeVisible();

@@ -45,23 +45,17 @@ const AStockCache = {
     return { meta, secids, map };
   },
 
-  // 写一块（每批 300 只 ≈ 1MB，异步落盘不阻塞渲染）
-  async writeChunk(i, list) {
+  // 行情块和完整标记在同一事务中替换。
+  async replace(secids, rows, epoch) {
     const st = await this._store('readwrite');
     const tx = st.transaction;
-    st.put({ k: 'c' + i, i, list });
-    await new Promise((res, rej) => {
-      tx.oncomplete = () => res();
-      tx.onerror = () => rej(tx.error);
-      tx.onabort = () => rej(tx.error);
-    });
-  },
-
-  // 全部加载完成才写 meta：中途关闭页面不会被误判成「缓存新鲜且完整」
-  async markComplete(total) {
-    const st = await this._store('readwrite');
-    const tx = st.transaction;
-    st.put({ k: 'meta', updatedAt: Date.now(), complete: true, total, epoch: this.CACHE_EPOCH });
+    st.clear();
+    for (let start = 0; start < secids.length; start += 300) {
+      const i = start / 300;
+      const list = secids.slice(start, start + 300).map(s => ({ s, d: rows[s] || {} }));
+      st.put({ k: 'c' + i, i, list });
+    }
+    st.put({ k: 'meta', updatedAt: Date.now(), complete: true, total: secids.length, epoch });
     await new Promise((res, rej) => {
       tx.oncomplete = () => res();
       tx.onerror = () => rej(tx.error);
@@ -81,8 +75,10 @@ const AStockCache = {
 
 const QuoteBoard = {
   kind: 'quote',            // 'quote' | 'sector' | 'sectorStocks' | 'screener' | 'trade'
-  compactMedia: matchMedia('(max-width: 720px), (hover: none) and (max-width: 900px)'),
-  isCompact() { return document.body.classList.contains('vue-terminal') && this.compactMedia.matches; },
+  useLightQuotes() {
+    return document.body.classList.contains('vue-terminal') &&
+      (innerWidth <= 720 || (screen.width <= 900 && matchMedia('(hover: none)').matches));
+  },
   sectorName: '',
   boardSecids: [],
   data: {},
@@ -90,6 +86,16 @@ const QuoteBoard = {
   init() {
     if (window.__qbInited) return;
     window.__qbInited = true;
+    const backFromRank = () => {
+      if (!NavHistory.back()) this.activateTab('quote');
+    };
+    document.getElementById('rank-back').addEventListener('click', backFromRank);
+    document.getElementById('quote-rank-close').addEventListener('click', backFromRank);
+    const size = document.getElementById('quote-rank-size');
+    size.addEventListener('click', () => {
+      const compact = document.body.classList.toggle('quote-ranking-compact');
+      size.textContent = compact ? '⤢ 全屏' : '⤡ 还原';
+    });
 
     // 顶部板块切换：行情报价 / 板块（板块内部再分 行业/概念/地区 三个子标签）
     const tabs = document.getElementById('qb-tabs');
@@ -109,6 +115,10 @@ const QuoteBoard = {
 
     // 返回：优先按 ESC 导航历史逐步回退，栈空再退回板块列表 / 行情报价
     document.getElementById('qb-back').addEventListener('click', () => {
+      if (this.kind === 'sectorStocks' && this.sectorBk === this.marketRegion) {
+        location.assign('/market/');
+        return;
+      }
       if (!(typeof NavHistory !== 'undefined' && NavHistory.back())) {
         this.activateTab(this.kind === 'sectorStocks' ? 'sector' : 'quote');
       }
@@ -130,24 +140,29 @@ const QuoteBoard = {
     // 加入到指定板块 弹窗
     this.bindBoardPicker();
 
-    if (document.body.classList.contains('vue-terminal')) {
-      this.compactMedia.addEventListener('change', () => {
-        if (this.kind === 'quote') { this.loadQuote(); return; }
-        if (!this._vbData) return;
-        this.renderWideBoard(this._vbData.secids, this._vbData.map);
-      });
+    const params = new URLSearchParams(location.search);
+    const region = params.get('region');
+    const sector = region || params.get('sector');
+    const type = region ? 'region' : params.get('sectorType');
+    if (App.view === 'quote' && sector && ['industry', 'region'].includes(type) &&
+        /^(?:BK\d+|(?:diyu|hangye)_[a-z0-9_]+)$/i.test(sector)) {
+      const name = params.get('name') || sector;
+      this.marketRegion = region;
+      this._sectorType = type;
+      this.openSector(sector, /^[\p{Script=Han}A-Za-z0-9 ·-]{1,40}$/u.test(name) ? name : sector);
+      return;
     }
-
-    // 默认加载行情报价
     this.activateTab('quote');
   },
 
   activateTab(kind) {
+    if (kind !== 'rank' && this.kind === 'rank') this.restoreQuoteTable();
     this.kind = kind;
     if (kind !== 'quote') this.qbGen = (this.qbGen || 0) + 1;   // 切走：终止进行中的全A股加载，防止其完成后覆盖当前视图
     document.querySelectorAll('#qb-tabs button[data-kind]').forEach(b =>
       b.classList.toggle('active', b.dataset.kind === kind));
     document.getElementById('qb-back').classList.add('hidden');
+    document.getElementById('qb-board-community').classList.add('hidden');
     document.getElementById('qb-hint').textContent =
       '点击 / 双击 / 回车打开 · 右键菜单 · ESC 回退上一步';
     // 整页视图：选股 / 模拟交易（原底部面板，已上移为顶部标签）
@@ -159,8 +174,15 @@ const QuoteBoard = {
     }
     this.showTable();
     // 板块子标签（行业/概念/地区）只在板块视图（列表/成分股）显示
-    document.getElementById('qb-subtabs').classList.toggle('hidden', kind === 'quote');
+    document.getElementById('qb-subtabs').classList.toggle('hidden', kind !== 'sector');
     if (kind === 'quote') this.loadQuote();
+    else if (kind === 'rank') {
+      document.getElementById('rank-wide-host').append(document.getElementById('qb-wrap'));
+      document.body.classList.add('quote-ranking');
+      document.getElementById('quote-rank-size').textContent =
+        document.body.classList.contains('quote-ranking-compact') ? '⤢ 全屏' : '⤡ 还原';
+      this.loadQuoteRank();
+    }
     else this.loadSector(this._sectorType || 'industry');
   },
 
@@ -188,26 +210,70 @@ const QuoteBoard = {
     document.getElementById('qb-wrap').classList.remove('hidden');
   },
 
+  restoreQuoteTable() {
+    document.getElementById('qb-groups').after(document.getElementById('qb-wrap'));
+    document.body.classList.remove('quote-ranking', 'quote-ranking-compact');
+  },
+
+  async loadQuoteRank() {
+    const generation = ++this.qbGen;
+    const { rankFs: fs, rankFid: fid } = Panels;
+    const table = document.getElementById('qb-table');
+    const hint = document.getElementById('qb-hint');
+    this.stopLive();
+    this._vbData = null;
+    this._qbSort = null;
+    document.getElementById('qb-groups').classList.add('hidden');
+    table.textContent = '';
+    hint.textContent = '正在读取排行榜…';
+    const ids = new Set();
+    const size = 100;
+    try {
+      for (let page = 1; page <= (this.useLightQuotes() ? 1 : 10); page++) {
+        const response = await API.list(fs || Panels.fsAll, fid, page, size, 1);
+        if (generation !== this.qbGen || this.kind !== 'rank') return;
+        if (response.code !== 0 || !response.list?.length) {
+          if (page === 1) hint.textContent = response.msg || '暂无排行榜数据';
+          break;
+        }
+        const rows = response.list.filter(row => row.f12 && !ids.has(Panels.toSecid(row)));
+        const newIds = rows.map(row => Panels.toSecid(row));
+        newIds.forEach(id => ids.add(id));
+        const map = this.basicQuotes(rows);
+        rows.forEach(row => Object.assign(map[Panels.toSecid(row)], { amount: row.f6, turnover: row.f8, volRatio: row.f10 }));
+        if (page === 1) {
+          const key = { f3: 'pct', f6: 'amount', f8: 'turnover', f10: 'volRatio' }[fid] || 'pct';
+          this._qbSort = { k: key, dir: -1 };
+          this.renderWideBoard(newIds, map);
+        } else this.appendWideBoard(newIds, map);
+        hint.textContent = `排行榜 · 已显示 ${ids.size} 只`;
+        if (response.list.length < size || ids.size >= response.total) break;
+      }
+    } catch {
+      if (generation === this.qbGen) hint.textContent = ids.size ? `排行榜 · 已显示 ${ids.size} 只，后续数据暂不可用` : '排行榜读取失败，请重新选择榜单';
+    }
+  },
+
   // ===== 全A股行情：全市场（剔除退市/指数/债券），代码升序；虚拟滚动渲染 + IndexedDB 缓存 =====
   frozenW: 162,
-  CACHE_EPOCH: 20261119,             // 缓存代际：服务端名单/过滤规则变更时递增，强制旧缓存重拉
+  CACHE_EPOCH: 20261202,             // 旧缓存可能存有被误判为完整的部分名单
   CACHE_FRESH_MS: 3 * 60 * 1000,     // 缓存 3 分钟内视为新鲜：直接秒开，不发任何请求
-  qbPn: 0, qbTotal: 0, qbSecids: [], qbLoading: false,
-  qbExhausted: false, qbFails: 0, qbEndStrikes: 0, qbGen: 0, qbCacheSeq: 0,
+  qbNextPage: 1, qbTotal: 0, qbSecids: [], qbLoading: false,
+  qbComplete: false, qbSource: null, qbFails: 0, qbGen: 0,
 
-  async loadQuote() {
+  async loadQuote(refresh = false) {
     const gen = ++this.qbGen;
     this.stopLive();
-    this.qbPn = 0; this.qbTotal = 0; this.qbSecids = []; this.qbExhausted = false;
-    this.qbFails = 0; this.qbEndStrikes = 0; this.qbLoading = false; this.qbCacheSeq = 0;
+    this.qbNextPage = 1; this.qbTotal = 0; this.qbSecids = []; this.qbComplete = false;
+    this.qbSource = null; this.qbFails = 0; this.qbLoading = false;
     this._qbSort = null;               // 重新加载恢复默认代码升序
     this._vbData = null;
     const tb = document.getElementById('qb-table');
     document.getElementById('qb-groups').classList.add('hidden');
-    if (this.isCompact()) {
+    if (this.useLightQuotes()) {
       tb.textContent = '';
       this.renderWideBoard([], {});
-      await this.loadCompactPage();
+      await this.loadQuotePage();
       return;
     }
 
@@ -225,21 +291,21 @@ const QuoteBoard = {
       }
       const age = Date.now() - ((cached.meta && cached.meta.updatedAt) || 0);
       // epoch 不匹配（服务端名单更新过，如摘牌股清理）→ 旧缓存作废，强制后台重拉
-      const fresh = !!(cached.meta && cached.meta.complete && cached.meta.epoch === this.CACHE_EPOCH && age < this.CACHE_FRESH_MS);
+      const fresh = !!(!refresh && cached.meta?.complete && cached.meta.epoch === this.CACHE_EPOCH
+        && cached.meta.total === aliveSecids.length && age < this.CACHE_FRESH_MS);
       this.qbSecids = cached.secids.slice();
       this.qbTotal = cached.secids.length;
       this.renderWideBoard(this.qbSecids, cached.map);
       if (fresh) {                       // 完整且新鲜：直接用缓存，零网络请求
-        this.qbExhausted = true;
+        this.qbNextPage = null;
+        this.qbComplete = true;
         this.updateMoreBtn();
         return;
       }
       // 不完整 / 已过期：先显示旧数据，后台静默重拉覆盖
       this.updateMoreBtn('显示本地缓存，正在后台刷新…');
-      AStockCache.clear().catch(() => {});
-      this.qbSecids = []; this.qbTotal = 0; this.qbPn = 0; this.qbExhausted = false;
     } else {
-      tb.innerHTML = '<tbody><tr><td style="color:var(--dim);padding:14px">全A股加载中…（按代码升序，先载 300 只，其余后台自动续载）</td></tr></tbody>';
+      tb.innerHTML = '<tbody><tr><td style="color:var(--dim);padding:14px">全A股加载中…（先显示基础行情，其余后台续载）</td></tr></tbody>';
     }
 
     // ② 服务端整页快照：盘中(10:05)/盘后(15:35)定时预热，一次请求拉全表。
@@ -249,50 +315,32 @@ const QuoteBoard = {
       if (gen === this.qbGen && snap && snap.code === 0 && Array.isArray(snap.secids) && snap.secids.length > 100) {
         this.qbSecids = snap.secids;
         this.qbTotal = snap.total || snap.secids.length;
-        this.qbExhausted = true;
         this.renderWideBoard(this.qbSecids, snap.rows || {});
-        if (snap.fresh) {
+        if (snap.complete === true && !refresh) {
+          this.qbNextPage = null;
+          this.qbComplete = true;
+          if (!snap.fresh) {
+            this.updateMoreBtn('快照非最新，后台刷新行情…');
+            void this.refreshSnapshotQuotes(gen);
+            return;
+          }
           this.updateMoreBtn();
-          this.persistSnapshotCache(snap);          // 后台写 IndexedDB，下次 3 分钟内读缓存秒开
+          void this.persistSnapshotCache();
           return;
         }
-        this.updateMoreBtn('快照非最新，后台刷新行情…');
-        this.refreshSnapshotQuotes(gen);
-        return;
+        this.updateMoreBtn('显示旧快照，正在核对行情覆盖…');
       }
     } catch (e) { /* 快照不可用 → 走下方分页网络路径 */ }
 
     // ③ 网络拉取（无快照 / 快照请求失败时的兜底）
-    try {
-      const r = await this.fetchQuotePages(1, 3);
-      if (gen !== this.qbGen) return;
-      this.qbSecids = r.secids; this.qbTotal = r.total; this.qbPn = 3;
-      this.renderWideBoard(r.secids, r.map);
-      AStockCache.writeChunk(0, r.secids.map(s => ({ s, d: r.map[s] || {} }))).catch(() => {});
-      this.updateMoreBtn();
-      this.autoLoadMore(gen);              // 后台自动分批加载剩余，无需手动点击
-    } catch (e) {
-      if (gen !== this.qbGen) return;
-      if (!this.qbSecids.length) {
-        tb.innerHTML = '<tbody><tr><td style="color:var(--dim);padding:14px">全A股加载失败，稍后重试（也可点右上角刷新）</td></tr></tbody>';
-      } else {
-        this.updateMoreBtn('数据源限流，自动重试中…');
-        this.autoLoadMore(gen);
-      }
-    }
+    if (gen === this.qbGen && await this.loadQuotePage() && gen === this.qbGen) void this.autoLoadMore(gen);
   },
 
   // 把整页数据写入 IndexedDB（分批 + 标记完整），后续 3 分钟内的进入直接读缓存秒开
-  async persistSnapshotCache(snap) {
+  async persistSnapshotCache() {
+    if (!this.qbComplete || !this.qbSecids.length || !this._vbData) return;
     try {
-      await AStockCache.clear();
-      const ids = snap.secids || [];
-      const rows = snap.rows || (this._vbData && this._vbData.map) || {};
-      for (let i = 0; i < ids.length; i += 300) {
-        const part = ids.slice(i, i + 300).map(s => ({ s, d: rows[s] || {} }));
-        await AStockCache.writeChunk(i / 300, part);
-      }
-      await AStockCache.markComplete(ids.length);
+      await AStockCache.replace(this.qbSecids, this._vbData.map, this.CACHE_EPOCH);
     } catch (e) { /* 缓存写失败不影响展示 */ }
   },
 
@@ -310,7 +358,7 @@ const QuoteBoard = {
         if (!ch || gen !== this.qbGen || this.kind !== 'quote') return;
         try {
           const j = await API.watchlistEx(ch.join(','));
-          if (j.code === 0 && j.map && this._vbData) {
+          if (gen === this.qbGen && this.kind === 'quote' && j.code === 0 && j.map && this._vbData) {
             Object.assign(this._vbData.map, j.map);
             done++;
             if (done % 10 === 0) this.vbRender(true);   // 每 10 批刷新一次可视窗口
@@ -321,7 +369,7 @@ const QuoteBoard = {
     await Promise.all([worker(), worker(), worker(), worker()]);
     if (gen !== this.qbGen || this.kind !== 'quote') return;
     if (this._vbData) this.vbRender(true);
-    this.persistSnapshotCache({ secids: ids });
+    void this.persistSnapshotCache();
     this.updateMoreBtn();
   },
 
@@ -337,22 +385,21 @@ const QuoteBoard = {
     return !isFinite(p) || p <= 0;
   },
 
-  // 拉取 pnFrom..pnTo 页（每页 100，po=0 → 代码升序），过滤后分批取全字段行情
+  // 分页基础行情直接渲染。扩展字段由 enrichQuotePage 合并。
   // 过滤：只留沪深京 A 股（代码白名单），剔除指数/债券/退市（无行情/现价 0/名称含「退」或 PT）
-  async fetchQuotePages(from, to, compact = false) {
-    const pns = [];
-    for (let p = from; p <= to; p++) pns.push(p);
-    const pages = await Promise.all(pns.map(pn => API.list(Panels.fsAll, 'f12', pn, 100, 0)));
-    let total = 0; const list = [];
-    pages.filter(p => p.code === 0).forEach(p => {
-      total = Math.max(total, p.total || 0);
-      list.push(...(p.list || []));
-    });
-    if (!list.length) {
-      // 所有页服务端都明确返回「无数据」→ 数据尾部（区别于网络失败）
-      const noData = pages.length > 0 && pages.every(p => p && p.code !== 0);
-      throw new Error(noData ? 'qb-end' : 'list empty');
-    }
+  async fetchQuotePage(page) {
+    const result = await API.list(Panels.fsAll, 'f12', page, 100, 0);
+    if (result.code !== 0) throw new Error(result.msg || '基础行情暂不可用');
+    const list = result.list || [];
+    const total = result.total || 0;
+    const progress = result.pagination ?? {
+      source: result.source || 'unknown',
+      nextPage: list.length && (!total || page * 100 < total) ? page + 1 : null,
+      complete: false,
+    };
+    if (!list.length && !result.pagination) throw new Error('list empty');
+    if (page > 1 && (progress.source !== this.qbSource ||
+      (progress.source === 'eastmoney' && total !== this.qbTotal))) throw new Error('行情名单变更');
     const isA = s => s.f13 === 1 ? /^(60|68)/.test(s.f12) : /^(00|30|43|83|87|92)/.test(s.f12);
     const keep = list.filter(s =>
       isA(s)
@@ -366,8 +413,25 @@ const QuoteBoard = {
       const id = (s.f13 === 1 ? '1.' : '0.') + s.f12;
       if (!seen.has(id)) { seen.add(id); secids.push(id); }
     });
-    const map = compact ? this.basicQuotes(keep) : await this.fetchQuotes(secids);
-    return { secids, total, map };
+    return { secids, total, map: this.basicQuotes(keep), progress };
+  },
+
+  async enrichQuotePage(secids, generation) {
+    const board = this._vbData;
+    const run = async () => {
+      if (generation !== this.qbGen || board !== this._vbData || this.kind !== 'quote') return;
+      const quotes = await this.fetchQuotes(secids);
+      if (generation !== this.qbGen || board !== this._vbData || this.kind !== 'quote') return;
+      for (const id of secids) {
+        if (!quotes[id]) continue;
+        const present = Object.fromEntries(Object.entries(quotes[id]).filter(([, value]) => value != null && value !== '-'));
+        board.map[id] = { ...board.map[id], ...present };
+      }
+      if (this._qbSort) { this.applyQbSort(); this.vbRender(true); }
+      else this.patchVisibleRows(secids, board.map);
+    };
+    board.enrichment = (board.enrichment || Promise.resolve()).then(run);
+    await board.enrichment;
   },
 
   basicQuotes(list) {
@@ -387,101 +451,59 @@ const QuoteBoard = {
     return this.basicQuotes(rows);
   },
 
-  async loadCompactPage() {
-    if (this.qbLoading || this.kind !== 'quote' || this.qbExhausted) return;
+  async loadQuotePage() {
+    if (this.qbLoading || this.kind !== 'quote' || this.qbNextPage == null) return false;
     const generation = this.qbGen;
+    const page = this.qbNextPage;
     this.qbLoading = true;
     this.updateMoreBtn('正在加载行情…');
     try {
-      const nextPage = this.qbPn + 1;
-      const result = await this.fetchQuotePages(nextPage, nextPage, true);
-      if (generation !== this.qbGen) return;
-      this.qbPn = nextPage;
-      this.qbTotal = result.total;
-      this.qbExhausted = Boolean(result.total && nextPage * 100 >= result.total);
-      const seen = new Set(this.qbSecids);
-      const additional = result.secids.filter(secid => !seen.has(secid));
-      this.qbSecids = this.qbSecids.concat(additional);
-      if (nextPage === 1) this.renderWideBoard(this.qbSecids, result.map);
-      else this.appendWideBoard(additional, result.map);
-      this.updateMoreBtn();
-    } catch (error) {
-      if (generation !== this.qbGen) return;
-      const noMoreRows = error.message === 'qb-end' && this.qbPn > 0;
-      if (noMoreRows) {
-        this.qbExhausted = true;
-        this.updateMoreBtn();
-      } else {
-        this.updateMoreBtn('行情加载失败 · 点击重试', false);
+      const r = await this.fetchQuotePage(page);
+      if (generation !== this.qbGen) return false;
+      const have = new Set(page === 1 ? [] : this.qbSecids);
+      const add = r.secids.filter(s => !have.has(s));
+      this.qbTotal = r.total || this.qbTotal;
+      this.qbNextPage = r.progress.nextPage;
+      this.qbComplete = r.progress.complete === true && this.qbNextPage == null;
+      this.qbSource = r.progress.source;
+      this.qbFails = 0;
+      if (page === 1) {
+        this.qbSecids = add;
+        this.renderWideBoard(add, r.map);
+      } else if (add.length) {
+        this.qbSecids = this.qbSecids.concat(add);
+        this.appendWideBoard(add, r.map);
       }
+      if (add.length && !this.useLightQuotes()) void this.enrichQuotePage(add, generation);
+      if (this.qbComplete && !this.useLightQuotes()) await this.persistSnapshotCache();
+      if (generation !== this.qbGen) return false;
+      this.updateMoreBtn();
+      return true;
+    } catch (e) {
+      if (generation !== this.qbGen) return false;
+      this.qbFails++;
+      this.updateMoreBtn(this.qbSecids.length ? '行情暂未加载完 · 点击重试' : '基础行情暂不可用 · 点击重试', false);
+      return false;
     } finally {
       if (generation === this.qbGen) this.qbLoading = false;
     }
   },
 
-  // 续拉后 3 页（300 只）：去重追加数据 + 落盘 + 重渲染窗口；返回 true=有进展
-  async loadMore() {
-    if (this.qbLoading || this.kind !== 'quote' || !this.qbPn || this.qbExhausted) return false;
-    const generation = this.qbGen;
-    this.qbLoading = true;
-    this.updateMoreBtn('加载中…');
-    let ok = false;
-    try {
-      // 限流退避：连续失败时每轮只拉 1 页，减轻数据源压力
-      const step = this.qbFails >= 2 ? 1 : 3;
-      const r = await this.fetchQuotePages(this.qbPn + 1, this.qbPn + step);
-      if (generation !== this.qbGen) return false;
-      const have = new Set(this.qbSecids);
-      const add = r.secids.filter(s => !have.has(s));
-      this.qbTotal = r.total || this.qbTotal;
-      this.qbPn += step;
-      this.qbFails = 0; this.qbEndStrikes = 0;
-      if (add.length) {
-        this.qbSecids = this.qbSecids.concat(add);
-        this.appendWideBoard(add, r.map);
-        this.qbCacheSeq += 1;
-        AStockCache.writeChunk(this.qbCacheSeq, add.map(s => ({ s, d: r.map[s] || {} }))).catch(() => {});
-      } else {
-        this.qbExhausted = true;         // 无新增 → 整段已拉完
-      }
-      this.updateMoreBtn();
-      ok = true;
-    } catch (e) {
-      if (generation !== this.qbGen) return false;
-      const m = String((e && e.message) || e);
-      if (m.includes('qb-end')) {
-        // 连续 2 轮「服务端明确无数据」→ 判定数据尾，收尾并写 meta（标记缓存完整）
-        this.qbEndStrikes = (this.qbEndStrikes || 0) + 1;
-        if (this.qbEndStrikes >= 2) {
-          this.qbExhausted = true;
-          this.updateMoreBtn();
-          AStockCache.markComplete(this.qbSecids.length).catch(() => {});
-          this.qbLoading = false;
-          return true;
-        }
-        this.updateMoreBtn('检查数据尾部…');
-      } else {
-        // 网络类失败：不放弃，持续退避重试（每轮仅 1 页请求，开销可忽略）
-        this.qbFails = (this.qbFails || 0) + 1;
-        this.updateMoreBtn('数据源限流，自动重试中…');
-      }
-    }
-    this.qbLoading = false;
-    return ok;
-  },
-
   // 后台自动分批加载：正常每轮 800ms，限流时渐进退避（4s→…→30s 封顶）直到拉完
   async autoLoadMore(gen) {
-    for (;;) {
-      if (gen !== this.qbGen || this.kind !== 'quote') return;   // 已切视图 / 重新加载
-      if (this.qbExhausted) {
-        AStockCache.markComplete(this.qbSecids.length).catch(() => {});
-        return;
+    if (this.qbAutoGen === gen) return;
+    this.qbAutoGen = gen;
+    try {
+      for (;;) {
+        if (gen !== this.qbGen || this.kind !== 'quote') return;   // 已切视图 / 重新加载
+        if (this.qbNextPage == null || this.qbFails >= 3) return;
+        if (this.qbLoading) { await new Promise(r => setTimeout(r, 300)); continue; }
+        const ok = await this.loadQuotePage();
+        const delay = ok ? 800 : Math.min(4000 * (this.qbFails || 1), 30000);
+        await new Promise(r => setTimeout(r, delay));
       }
-      if (this.qbLoading) { await new Promise(r => setTimeout(r, 300)); continue; }
-      const ok = await this.loadMore();
-      const delay = ok ? 800 : Math.min(4000 * (this.qbFails || 1), 30000);
-      await new Promise(r => setTimeout(r, delay));
+    } finally {
+      if (this.qbAutoGen === gen) this.qbAutoGen = null;
     }
   },
 
@@ -520,7 +542,7 @@ const QuoteBoard = {
     if (!slice.length || slice.length > 50) return;   // /api/watchlist-ex 单请求上限 50 只
     this._liveBusy = true;
     try {
-      const compact = this.isCompact();
+      const compact = this.useLightQuotes();
       const j = compact ? await API.ulist(slice.join(',')) : await API.watchlistEx(slice.join(','));
       if (!j || j.code !== 0) return;
       const quotes = compact ? this.basicQuotes(j.list || []) : j.map;
@@ -555,14 +577,16 @@ const QuoteBoard = {
       btn.type = 'button'; btn.id = 'qb-more';
       btn.addEventListener('click', () => {
         if (this.qbLoading) return;
-        if (this.isCompact()) {
-          if (this.qbExhausted) this.loadQuote();
-          else this.loadCompactPage();
-          return;
+        if (this.qbNextPage == null || this.qbFails >= 3) {
+          void this.loadQuote(true);
+        } else if (this.useLightQuotes()) {
+          void this.loadQuotePage();
+        } else {
+          const generation = this.qbGen;
+          void this.loadQuotePage().then(ok => {
+            if (ok && generation === this.qbGen && this.qbNextPage != null) void this.autoLoadMore(generation);
+          });
         }
-        if (!this.qbExhausted) { this.loadMore(); return; }   // 加载中：立即加速一批
-        AStockCache.clear().catch(() => {});                  // 已完成：清缓存强制重新拉取
-        this.loadQuote();
       });
       bar.appendChild(btn);
     }
@@ -570,12 +594,12 @@ const QuoteBoard = {
     btn.classList.remove('hidden');
     const shown = this.qbSecids.length;
     if (text) { btn.textContent = text; btn.disabled = disabled; return; }
-    if (this.qbExhausted) {
-      btn.textContent = `已加载全部 ${shown} 只 · 点击刷新`;
+    if (this.qbNextPage == null) {
+      btn.textContent = this.qbComplete ? `已加载全部 ${shown} 只 · 点击刷新` : `部分行情 · 已显示 ${shown} 只 · 点击重试`;
       btn.disabled = false;
       return;
     }
-    btn.textContent = this.isCompact() ? `加载更多 · 已显示 ${shown} 只` : `后台自动加载中… 已显示 ${shown} 只`;
+    btn.textContent = this.useLightQuotes() ? `加载更多 · 已显示 ${shown} 只` : `后台自动加载中… 已显示 ${shown} 只`;
     btn.disabled = false;
   },
 
@@ -595,6 +619,7 @@ const QuoteBoard = {
     const gen = (this._sectorGen = (this._sectorGen || 0) + 1);   // 代际标记：快速切换标签时丢弃旧请求结果
     this._sectorKind = type;
     this._sectorType = type;
+    if (this.kind === 'rank') this.restoreQuoteTable();
     this.kind = 'sector';
     // 同步子标签高亮（行业 / 概念 / 地区）
     document.querySelectorAll('#qb-subtabs button[data-stype]').forEach(b =>
@@ -686,6 +711,13 @@ const QuoteBoard = {
   async openSector(bk, name) {
     if (typeof NavHistory !== 'undefined') NavHistory.push();
     this.sectorBk = bk;          // 记住板块代码，供 ESC 回退恢复
+    const discussion = document.getElementById('qb-board-community');
+    const hasDiscussion = this._sectorType === 'industry' || this._sectorType === 'region';
+    discussion.classList.toggle('hidden', !hasDiscussion);
+    if (hasDiscussion) {
+      discussion.href = '/community/?' + new URLSearchParams({ scope: this._sectorType, key: bk, name });
+    }
+    if (this.kind === 'rank') this.restoreQuoteTable();
     this.kind = 'sectorStocks';
     this.sectorName = name;
     this.stopLive();
@@ -699,13 +731,15 @@ const QuoteBoard = {
     this.showTable();
     const tb = document.getElementById('qb-table');
     tb.innerHTML = `<tbody><tr><td style="color:var(--dim);padding:14px">「${name}」成分股加载中…</td></tr></tbody>`;
-    document.getElementById('qb-back').classList.remove('hidden');
+    const back = document.getElementById('qb-back');
+    back.classList.remove('hidden');
+    back.textContent = bk === this.marketRegion ? '← 返回市场概览' : '← 返回板块列表';
     document.getElementById('qb-hint').textContent = `当前板块：${name} · 点击个股进入「个股分析」`;
     try {
       const j = await API.sectorStocks(bk);
       if (generation !== this.qbGen || this.kind !== 'sectorStocks') return;
       if (j.code !== 0 || !j.list || !j.list.length) {
-        const msg = j.msg || '该板块暂无成分股数据';
+        const msg = j.code === 0 ? '暂无成分股。' : '成分股加载失败。';
         tb.innerHTML = `<tbody><tr><td style="color:var(--dim);padding:14px">${msg}，<a href="#" id="qb-ss-retry" style="color:var(--accent)">点击重试</a></td></tr></tbody>`;
         const rb = document.getElementById('qb-ss-retry');
         if (rb) rb.onclick = ev => { ev.preventDefault(); this.openSector(bk, name); };
@@ -724,10 +758,11 @@ const QuoteBoard = {
       // ① 先出表：直接用本地缓存的成分股名单 + 缓存行情渲染（接口已缓存优先，全程毫秒级）
       this.renderWideBoard(secids, base);
       const hintEl = document.getElementById('qb-hint');
-      if (hintEl) hintEl.textContent = `当前板块：${name} · ${j.list.length} 只 · 行情补全中…`;
+      const listStatus = `当前板块：${name} · ${j.list.length} 只${j.partial ? ' · 名单部分加载' : ''}`;
+      if (hintEl) hintEl.textContent = listStatus + ' · 行情补全中…';
       // ② 再补全：142 列实时字段后台加载（分笔/财务/K线派生，1~3s），
       //    完成后原地合并重绘（不重建表头、不重置滚动、保留用户排序），避免「点了要等几秒才出表」
-      const quotes = this.isCompact() ? this.fetchBasicQuotes(secids) : this.fetchQuotes(secids);
+      const quotes = this.useLightQuotes() ? this.fetchBasicQuotes(secids) : this.fetchQuotes(secids);
       quotes.then(map => {
         if (generation !== this.qbGen || this.kind !== 'sectorStocks') return;
         const d = this._vbData;
@@ -735,7 +770,8 @@ const QuoteBoard = {
         Object.assign(d.map, map);
         if (this._qbSort) this.applyQbSort();
         this.vbRender(true);
-        if (hintEl) hintEl.textContent = `当前板块：${name} · ${j.list.length} 只 · 点击个股进入「个股分析」`;
+        const missing = secids.some(id => !(d.map[id]?.price > 0));
+        if (hintEl) hintEl.textContent = listStatus + (missing ? ' · 部分报价暂缺' : '') + ' · 点击个股进入「个股分析」';
       }).catch(() => {});
     } catch (e) {
       if (generation === this.qbGen && this.kind === 'sectorStocks') {
@@ -748,18 +784,16 @@ const QuoteBoard = {
   // 关键：5000+ 行 × 139 列若全量渲染 ≈ 70 万单元格，渲染进程必然 OOM；
   //       虚拟滚动后 DOM 行数恒定在 ~34 行，节点数 1.5 万、JS 堆 ~25MB，与数据量无关。
   renderWideBoard(secids, map) {
-    const compact = this.isCompact();
-    const cols = WL_COLS.filter(c => compact ? ['code', 'name', 'price', 'pct'].includes(c.k)
-      : !['selfDate', 'selfPrice', 'selfReturn'].includes(c.k));
+    const cols = WL_COLS.filter(c => !['selfDate', 'selfPrice', 'selfReturn'].includes(c.k));
     this._qbCols = cols;
     this._vbData = { secids: secids.slice(), map: map || {}, cols };
     this._vbWin = { start: -1, end: -1 };
     this._vbCalibrated = false;
-    this.applyFreeze(cols, compact ? 2 : 4);
+    this.applyFreeze(cols, 4);
     const totalW = cols.reduce((s, c) => s + wlColWidth(c), 0);
     const tb = document.getElementById('qb-table');
     tb.style.tableLayout = 'fixed';
-    tb.style.width = compact ? '100%' : totalW + 'px';
+    tb.style.width = totalW + 'px';
     tb.innerHTML = `<thead><tr>${this.headHtml(cols)}</tr></thead><tbody id="qb-vb-body"></tbody>`;
     this.bindQbDelegation(tb);
     this.buildGroups();

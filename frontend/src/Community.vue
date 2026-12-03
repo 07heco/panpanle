@@ -1,0 +1,234 @@
+<script setup lang="ts">
+import { sessionToken } from './browser-session';
+import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
+import { apiJson, errorMessage } from './api';
+import { accountRequest, uploadCommunityImage } from './community-api';
+
+type Comment = { id: string; nickname: string; text: string; time?: number; avatar?: string };
+type Post = Comment & { avatar: string; images: string[]; likes: number; liked: boolean; comments: Comment[] };
+type Board = { code: string; name: string };
+const params = new URLSearchParams(location.search);
+const token = shallowRef(sessionToken());
+const requestedScope = params.get('scope');
+const scopes = [
+  { key: 'stock', label: '个股社区' }, { key: 'industry', label: '行业社区' },
+  { key: 'region', label: '地区社区' }, { key: 'all', label: '总社区' },
+] as const;
+const postDay = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit' });
+const postClock = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+function displayPostTime(timestamp: number) {
+  const day = postDay.format(timestamp);
+  const label = day === postDay.format() ? '今天' : day;
+  return label + ' ' + postClock.format(timestamp);
+}
+const scope = shallowRef(params.has('secid') ? 'stock' : requestedScope === 'region' || requestedScope === 'industry' ? requestedScope : 'all');
+const board = shallowRef(params.get('secid') || params.get('key') || '');
+const boards = shallowRef<Board[]>([]);
+const text = shallowRef('');
+const files = shallowRef<File[]>([]);
+const list = shallowRef<Post[]>([]);
+const busy = shallowRef(false);
+const loading = shallowRef(false);
+const message = shallowRef('');
+const commentTo = shallowRef('');
+const commentText = shallowRef('');
+const selection = computed(() => ({ scope: scope.value, key: scope.value === 'all' ? '' : board.value }));
+let listRequest = 0;
+let boardRequest = 0;
+
+async function refresh() {
+  const request = ++listRequest;
+  const current = selection.value;
+  list.value = [];
+  if (!token.value || (current.scope !== 'all' && !current.key)) { loading.value = false; return; }
+  loading.value = true;
+  try {
+    const result = await accountRequest<{ posts: Post[] }>('community/list', current);
+    if (request === listRequest) list.value = result.posts;
+  } catch (cause) {
+    if (request === listRequest) message.value = errorMessage(cause);
+  } finally {
+    if (request === listRequest) loading.value = false;
+  }
+}
+
+function selectScope(next: typeof scopes[number]['key']) {
+  if (scope.value === next) return;
+  board.value = next === 'stock' ? params.get('secid') || '' : '';
+  scope.value = next;
+  void changeScope();
+}
+
+async function changeScope() {
+  const request = ++boardRequest;
+  boards.value = [];
+  if (!['industry', 'region'].includes(scope.value)) return;
+  const current = scope.value;
+  try {
+    const data = await apiJson<{ code: number; list: Board[] }>('/api/sectors?type=' + current);
+    if (request !== boardRequest) return;
+    if (data.code !== 0 || !data.list.length) throw new Error('板块列表暂不可用');
+    boards.value = data.list;
+  } catch (cause) {
+    if (request === boardRequest) message.value = errorMessage(cause);
+  }
+}
+
+async function act(work: () => Promise<void>) {
+  if (busy.value) return;
+  busy.value = true;
+  message.value = '';
+  try { await work(); await refresh(); }
+  catch (cause) { message.value = errorMessage(cause); }
+  finally { busy.value = false; }
+}
+
+function choose(event: Event) {
+  const input = event.target as HTMLInputElement;
+  files.value = Array.from(input.files || []).slice(0, 3);
+  input.value = '';
+}
+
+function publish() {
+  const current = selection.value;
+  const owner = token.value;
+  return act(async () => {
+    const images = [];
+    for (const file of files.value) {
+      if (owner !== sessionToken()) throw new Error('登录账号已切换');
+      images.push(await uploadCommunityImage(file));
+    }
+    if (owner !== sessionToken()) throw new Error('登录账号已切换');
+    await accountRequest('community/post', { ...current, text: text.value, images });
+    text.value = '';
+    files.value = [];
+  });
+}
+
+function comment(post: Post) {
+  return act(async () => {
+    await accountRequest('community/comment', { ...selection.value, postId: post.id, text: commentText.value });
+    commentTo.value = '';
+    commentText.value = '';
+  });
+}
+
+function like(post: Post) {
+  return act(async () => { await accountRequest('community/like', { ...selection.value, postId: post.id, liked: !post.liked }); });
+}
+
+function accountChanged() {
+  const next = sessionToken();
+  if (next === token.value) return;
+  token.value = next;
+  text.value = commentText.value = commentTo.value = '';
+  files.value = [];
+  message.value = '';
+  void refresh();
+}
+
+watch(selection, () => {
+  message.value = '';
+  commentTo.value = commentText.value = '';
+  void refresh();
+});
+onMounted(() => {
+  void changeScope();
+  void refresh();
+  document.addEventListener('panpanle:account-changed', accountChanged);
+});
+onBeforeUnmount(() => {
+  listRequest++;
+  boardRequest++;
+  document.removeEventListener('panpanle:account-changed', accountChanged);
+});
+</script>
+
+<template>
+  <section class="community-layout">
+    <header class="community-head">
+      <h2>💬 社区</h2>
+      <button v-if="token" type="button" aria-label="刷新帖子" :disabled="busy || loading" @click="refresh">↻</button>
+    </header>
+    <p v-if="!token" class="notice"><a href="/account/">登录后查看社区</a></p>
+    <template v-else>
+      <div class="scope-tabs" role="group" aria-label="范围">
+        <button v-for="item in scopes" :key="item.key" type="button" :aria-pressed="scope === item.key"
+          :disabled="busy" @click="selectScope(item.key)">{{ item.label }}</button>
+      </div>
+      <div v-if="scope !== 'all'" class="scope-fields">
+        <label v-if="scope === 'stock'">证券代码（如 1.600000）
+          <input :value="board" :disabled="busy" @change="board = ($event.target as HTMLInputElement).value.trim()">
+        </label>
+        <label v-if="scope === 'industry' || scope === 'region'">板块
+          <select v-model="board" :disabled="busy"><option value="">请选择板块</option>
+            <option v-for="item in boards" :key="item.code" :value="item.code">{{ item.name }}</option>
+          </select>
+        </label>
+      </div>
+      <p v-if="message" class="notice" role="alert">{{ message }}</p>
+      <template v-if="scope === 'all' || board">
+        <form class="compose" @submit.prevent="publish">
+          <textarea v-model="text" aria-label="正文" :disabled="busy" maxlength="1000" rows="2" placeholder="分享你的观点…（文字 / 图片）"></textarea>
+          <div class="compose-actions">
+            <label class="upload">📷 添加图片 <input type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" :disabled="busy" @change="choose"></label>
+            <span>图片 {{ files.length }}/3</span>
+            <button v-if="files.length" type="button" :disabled="busy" @click="files = []">清除</button>
+            <button class="publish" type="submit" :disabled="busy || (!text.trim() && !files.length)">发布</button>
+          </div>
+        </form>
+        <p v-if="loading" class="notice" role="status">正在读取帖子…</p>
+        <p v-else-if="!list.length && !message" class="notice">当前范围暂无帖子。</p>
+        <article v-for="post in list" :key="post.id" class="post">
+          <header class="post-author">
+            <img v-if="post.avatar" :src="post.avatar" alt="" width="20" height="20">
+            <span v-else class="avatar" aria-hidden="true">{{ post.nickname.slice(0, 1) }}</span>
+            <strong>{{ post.nickname }}</strong>
+            <time v-if="post.time" :datetime="new Date(post.time).toISOString()">{{ displayPostTime(post.time) }}</time>
+          </header>
+          <p class="post-text">{{ post.text }}</p>
+          <img v-for="image in post.images" :key="image" :src="image" alt="帖子图片" class="post-image" loading="lazy">
+          <div class="section-actions">
+            <button type="button" :aria-pressed="post.liked" :disabled="busy" @click="like(post)">点赞 {{ post.likes }}</button>
+            <button type="button" :disabled="busy" @click="commentTo = post.id; commentText = ''">评论 {{ post.comments.length }}</button>
+          </div>
+          <p v-for="item in post.comments" :key="item.id" class="post-text"><strong>{{ item.nickname }}</strong> {{ item.text }}</p>
+          <form v-if="commentTo === post.id" class="form-panel" @submit.prevent="comment(post)">
+            <label>评论内容 <textarea v-model="commentText" :disabled="busy" maxlength="500" rows="2"></textarea></label>
+            <button type="submit" :disabled="busy || !commentText.trim()">发送评论</button>
+            <button type="button" @click="commentTo = ''; commentText = ''">取消</button>
+          </form>
+        </article>
+      </template>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.community-layout { width: 100%; max-width: 860px; margin: 0 auto; padding: 10px 16px; }
+.community-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.community-head h2 { color: var(--yellow); font-size: 14px; }
+.scope-tabs, .scope-fields, .compose-actions, .post-author, .section-actions { display: flex; align-items: center; gap: 6px; }
+.scope-tabs, .scope-fields { margin-bottom: 7px; }
+.scope-tabs button[aria-pressed="true"] { color: var(--yellow); border-color: var(--yellow); background: rgb(246 195 67 / 10%); }
+.scope-fields, .compose-actions, time { color: var(--dim); }
+.compose, .post { margin-top: 6px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: #1a2029; }
+.compose-actions { margin-top: 6px; }
+.upload { position: relative; color: #93c5fd; cursor: pointer; }
+.upload:focus-within { outline: 1px solid var(--accent); }
+.upload input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.publish { margin-left: auto; }
+.publish:not(:disabled) { background: #f6c343; color: #111827; }
+.post-author :is(img, .avatar) { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; }
+.avatar { display: grid; place-items: center; background: #2865d8; color: white; }
+.post-author time { margin-left: auto; font-size: 11px; }
+.post-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0; }
+.post-image { display: inline-block; width: auto; max-width: min(100%, 240px); max-height: 200px; margin-right: 6px; object-fit: contain; }
+.section-actions { padding-top: 4px; border-top: 1px solid var(--border); }
+.section-actions [aria-pressed="true"] { color: #ffb84d; }
+button, :is(input, textarea, select) { padding: 3px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); font: inherit; }
+button { cursor: pointer; }
+button:disabled { opacity: .6; }
+textarea { width: 100%; resize: vertical; }
+.notice { padding: 8px 0; }
+</style>

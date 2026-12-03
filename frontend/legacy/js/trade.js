@@ -11,20 +11,22 @@ const Trade = {
 
   freshState(value) {
     return { cash: this.DEFAULT_CAPITAL, capital: this.DEFAULT_CAPITAL, positions: {},
-      trades: [], orders: [], pending: [], equity: [], ...value };
+      trades: [], orders: [], pending: [], equity: [], ...value, intraday: value?.intraday ?? [] };
   },
 
   load() {
     let guest = null;
     try {
-      if (!localStorage.getItem('tdx_token')) guest = JSON.parse(localStorage.getItem(this.KEY));
+      if (!PanpanleSession.token()) guest = JSON.parse(localStorage.getItem(this.KEY));
     } catch {}
     this.state = this.freshState(guest);
     this.newDay();
   },
 
   canEdit() {
-    return this.sync.session?.ready || (typeof UserMod === 'undefined' || !UserMod.token());
+    const session = this.sync.session;
+    if (session) return session.ready && !session.replacing && this.sync.isCurrent(session);
+    return typeof UserMod === 'undefined' || !UserMod.token();
   },
 
   save() {
@@ -46,16 +48,18 @@ const Trade = {
 
   cloudLoad() {
     const token = UserMod.isLogin() ? UserMod.token() : '';
-    const changed = this.sync.change(token);
+    const changed = this.sync.change(token, UserMod.current());
     if (changed || (!token && UserMod.token())) {
+      UserMod.closeTradeHistory();
+      UserMod.toggleResetBox(false);
       this.load();
       this.render();
     }
     return this.sync.refresh();
   },
 
-  marketClock() {
-    return new Date(Date.now() + 8 * 3600000);
+  marketClock(time = Date.now()) {
+    return new Date(time + 8 * 3600000);
   },
 
   todayStr() {
@@ -117,6 +121,7 @@ const Trade = {
     this.newDay();
     let filled = false;
     for (const o of [...this.state.pending]) {
+      if (App.isIndexSecid(o.secid)) continue;
       const tick = ticks[o.secid];
       if (!tick || !isFinite(tick) || tick <= 0) continue;
       if ((o.side === 'B' && tick <= o.price) || (o.side === 'S' && tick >= o.price)) {
@@ -157,7 +162,8 @@ const Trade = {
       }
       this.state.cash += deal * o.shares - fees.total;
     }
-    const rec = { t: Date.now(), side: o.side, secid: o.secid, name: o.name, price: deal, shares: o.shares, fee: +fees.total.toFixed(2) };
+    const rec = { t: Date.now(), orderId: o.id, side: o.side, secid: o.secid, name: o.name,
+      price: deal, shares: o.shares, fee: +fees.total.toFixed(2) };
     this.state.trades.unshift(rec);
     this.state.orders.unshift({ ...rec, status: '全部成交' });
     this.snapshot();
@@ -179,24 +185,24 @@ const Trade = {
       const p = this.state.positions[o.secid];
       if (p) p.frozen = Math.max((p.frozen || 0) - o.shares, 0);
     }
-    this.state.orders.unshift({ t: o.t, side: o.side, secid: o.secid, name: o.name, price: o.price, shares: o.shares, fee: 0, status: '已撤单' });
+    this.state.orders.unshift({ t: o.t, orderId: o.id, side: o.side, secid: o.secid, name: o.name,
+      price: o.price, shares: o.shares, fee: 0, status: '已撤单' });
     this.save(); this.render();
     if (typeof UserMod !== 'undefined') { UserMod.refreshAccount(); UserMod.renderOrders(); }
     return { err: null };
   },
 
   // 初始资产重置：清空持仓 / 委托 / 成交 / 资金曲线，资金恢复到初始值（可自定义）
-  reset(capital) {
+  async reset(capital, revision) {
     if (!this.canEdit()) {
       this.sync.notify('模拟盘存档正在同步，请稍后重试');
       return false;
     }
     const cap = Number(capital);
     const use = (isFinite(cap) && cap >= 10000) ? Math.round(cap) : this.DEFAULT_CAPITAL;
-    this.state = {
-      cash: use, capital: use,
-      positions: {}, trades: [], orders: [], pending: [], equity: []
-    };
+    const state = this.freshState({ cash: use, capital: use });
+    if (this.sync.session) return this.sync.replace('state', { reset: true, state }, revision);
+    this.state = state;
     this.save();
     this.render();
     if (typeof UserMod !== 'undefined') UserMod.refreshAccount();
@@ -205,7 +211,7 @@ const Trade = {
 
   totalMarketValue() {
     let mv = 0;
-    for (const code in this.state.positions) mv += this.state.positions[code].mktValue || 0;
+    for (const p of Object.values(this.state.positions)) mv += p.mktValue ?? (p.price || 0) * p.shares;
     return mv;
   },
 
@@ -220,6 +226,7 @@ const Trade = {
   // 买入：提交限价委托，冻结资金后进入队列排队等待撮合；当日买入 T+1 锁定
   // book：{preClose, name}（来自 /api/orderbook，仅用于涨跌停校验）
   buy(secid, name, price, shares, book) {
+    if (App.isIndexSecid(secid)) return { err: '指数不支持模拟委托，请先选择个股' };
     if (!this.canEdit()) return { err: '模拟盘存档正在同步，请稍后重试' };
     this.newDay();
     if (!isFinite(price) || price <= 0) return { err: '委托价格无效' };
@@ -250,6 +257,7 @@ const Trade = {
 
   // 卖出：提交限价委托，冻结持仓（T+1 内不可卖）后进入队列排队等待撮合
   sell(secid, name, price, shares, book) {
+    if (App.isIndexSecid(secid)) return { err: '指数不支持模拟委托，请先选择个股' };
     if (!this.canEdit()) return { err: '模拟盘存档正在同步，请稍后重试' };
     this.newDay();
     const p = this.state.positions[secid];
@@ -287,9 +295,17 @@ const Trade = {
     const total = this.totalAssets();
     const arr = this.state.equity;
     const last = arr[arr.length - 1];
-    if (last && last.d === today) last.v = total;
-    else arr.push({ d: today, v: total });
+    const point = { d: today, v: total, r: total ? this.totalMarketValue() / total : 0 };
+    if (last && last.d === today) arr[arr.length - 1] = point;
+    else arr.push(point);
     if (arr.length > 365) arr.shift();
+    const now = Date.now();
+    const intraday = this.state.intraday;
+    const previous = intraday.at(-1);
+    if (previous && this.marketClock(previous.t).toISOString().slice(0, 10) !== today) intraday.length = 0;
+    if (intraday.length && now - previous.t < 60000) intraday[intraday.length - 1] = { ...point, t: previous.t };
+    else intraday.push({ ...point, t: now });
+    if (intraday.length > 300) intraday.shift();
   },
 
   // 刷新持仓/挂单现价，并按最新价撮合排队中的委托
@@ -318,7 +334,14 @@ const Trade = {
           }
         }
       });
-      this.matchAll(ticks);   // 成交时同步，行情估值只刷新本地视图
+      const filled = this.matchAll(ticks);
+      const lastPoint = this.state.intraday.at(-1);
+      if (!filled && this.isTradeTime() && Object.keys(this.state.positions).some(secid => ticks[secid])
+        && (!lastPoint || Date.now() - lastPoint.t >= 60000)
+        && (lastPoint?.d !== this.todayStr() || lastPoint.v !== this.totalAssets())) {
+        this.snapshot();
+        this.save();
+      }
     }
     this.render();
   },
@@ -345,7 +368,7 @@ const Trade = {
       return `<tr data-secid="${secid}" data-code="${secid.split('.')[1]}" data-name="${p.name}">
         <td>${secid.split('.')[1]}</td><td class="wl-name">${p.name}</td>
         <td class="num">${p.shares}</td>
-        <td class="num">${this.sellable(secid)}</td>
+        <td class="num">${this.sellable(secid)}${p.frozen ? `（冻结 ${p.frozen} 股）` : ''}</td>
         <td class="num">${fmtNum(p.cost)}</td>
         <td class="num ${cls(p.price - p.cost)}">${fmtNum(p.price)}</td>
         <td class="num">${fmtAmount(p.mktValue)}</td>
@@ -358,9 +381,11 @@ const Trade = {
     bindRowSelect(document.getElementById('position-table'));
 
     // 成交记录
+    const formatter = new Intl.DateTimeFormat('zh-CN', {
+      timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    });
     const logRows = this.state.trades.slice(0, 30).map(t => {
-      const dt = new Date(t.t);
-      const time = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+      const time = Number.isFinite(t.t) ? formatter.format(t.t) : '—';
       return `<tr data-secid="${t.secid}" data-name="${t.name}"><td class="num">${time}</td>
         <td class="${t.side === 'B' ? 'up' : 'down'}">${t.side === 'B' ? '买入' : '卖出'}</td>
         <td class="num">${t.secid.split('.')[1]}</td><td class="wl-name">${t.name}</td>

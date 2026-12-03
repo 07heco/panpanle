@@ -7,7 +7,7 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 const vueEntry = new URL('./index.html', import.meta.url);
 const legacyEntry = new URL('./legacy/index.html', import.meta.url);
 const passwordModule = new URL('./password-hash.mjs', import.meta.url);
-const pages = ['/data-center', '/terminal', '/history', '/account'];
+const pages = ['/data-center', '/terminal', '/history', '/account', '/market', '/community', '/returns'];
 
 export default defineConfig(({ command }) => ({
   root,

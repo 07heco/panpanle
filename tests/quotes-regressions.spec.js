@@ -1,5 +1,115 @@
 const { test, expect, useFixedMarket } = require('./fixtures');
 
+test('short and retried pages preserve every eligible quote and cache only verified coverage', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  const listing = Array.from({ length: 250 }, (_, i) => ({
+    f12: String(600000 + i), f13: 1, f14: '行情样本 ' + i, f2: 12, f3: 1,
+  }));
+  const pages = [];
+  let failed = false;
+  await page.route('**/api/qb-snapshot', route => route.fulfill({ json: { code: 1 } }));
+  await page.route('**/api/list?*', route => {
+    const q = new URL(route.request().url()).searchParams;
+    if (q.get('fid') !== 'f12') return route.fallback();
+    const number = Number(q.get('pn'));
+    pages.push(number);
+    if (number === 2 && !failed) {
+      failed = true;
+      return route.fulfill({ json: { code: 1 } });
+    }
+    const start = number === 1 ? 21 : (number - 1) * 100;
+    const list = listing.slice(start, number * 100);
+    if (number === 3) list.push(listing[150]);
+    return route.fulfill({ json: { code: 0, total: 250, list, pagination: {
+      source: 'eastmoney', nextPage: number < 3 ? number + 1 : null, complete: number === 3,
+    } } });
+  });
+  await page.goto(appUrl + '/terminal/');
+  const status = page.locator('#qb-more');
+  await expect(status).toContainText('229 只', { timeout: 15000 });
+  expect(pages).toEqual([1, 2, 2, 3]);
+  await expect(status).toContainText('已加载全部');
+  await page.reload();
+  await expect(status).toContainText('已加载全部 229 只');
+  expect(pages).toEqual([1, 2, 2, 3]);
+});
+
+test('requests with a partial provider never claim complete coverage after reloading', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  let calls = 0;
+  await page.route('**/api/qb-snapshot', route => route.fulfill({ json: { code: 1 } }));
+  await page.route('**/api/list?*', route => {
+    const q = new URL(route.request().url()).searchParams;
+    if (q.get('fid') !== 'f12') return route.fallback();
+    calls++;
+    return route.fulfill({ json: { code: 0, total: 1, list: [
+      { f12: '920001', f13: 0, f14: '部分行情样本', f2: 12, f3: 1 },
+    ], pagination: { source: 'tx+xueqiu', nextPage: null, complete: false } } });
+  });
+  await page.goto(appUrl + '/terminal/');
+  await expect(page.locator('#qb-table')).toContainText('部分行情样本');
+  await expect(page.locator('#qb-more')).toContainText('部分行情');
+  await page.reload();
+  await expect.poll(() => calls).toBe(2);
+  await expect(page.locator('#qb-more')).toContainText('部分行情');
+});
+
+test('a desktop cold start renders basic quotes while expanded fields are still loading', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  await page.route('**/api/qb-snapshot', route => route.fulfill({ json: { code: 1 } }));
+  await page.route('**/api/list?*', route => route.fulfill({ json: {
+    code: 0, total: 1, list: [{ f12: '600000', f13: 1, f14: '冷启动样本', f2: 12, f3: 1 }],
+  } }));
+  await page.route('**/api/sectors?*', route => route.fulfill({ json: {
+    code: 0, list: [{ code: 'BK1000', name: '回退板块', pct: 2, count: 1 }],
+  } }));
+  let release;
+  await page.route('**/api/watchlist-ex?*', route => {
+    if (new URL(route.request().url()).searchParams.get('secids') !== '1.600000') return route.fallback();
+    release = () => route.fulfill({ json: { code: 0, map: { '1.600000': { name: '迟到行情', price: 13 } } } });
+  });
+  await page.goto(appUrl + '/terminal/');
+  await expect.poll(() => Boolean(release)).toBe(true);
+  await expect(page.locator('#qb-table').getByText('冷启动样本')).toBeVisible();
+  await page.getByRole('button', { name: '板块', exact: true }).click();
+  await expect(page.locator('#qb-table').getByText('回退板块')).toBeVisible();
+  await release();
+  await expect(page.locator('#qb-table').getByText('迟到行情')).toHaveCount(0);
+  await expect(page.locator('#qb-table').getByText('回退板块')).toBeVisible();
+});
+
+test('quote rankings move the wide table to the bottom panel and keep scope on return', async ({ page, appUrl }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await useFixedMarket(page);
+  await page.route('**/api/list?*', route => {
+    const query = new URL(route.request().url()).searchParams;
+    const selected = query.get('fs') === 'm:0+t:81+s:2048' && query.get('fid') === 'f6';
+    return route.fulfill({ json: { code: 0, total: 1, list: [
+      selected ? { f12: '920001', f13: 0, f14: '北交所样本', f2: 10, f3: 5, f6: 100000 }
+        : { f12: '600000', f13: 1, f14: '沪市样本', f2: 12, f3: 1 },
+    ] } });
+  });
+  await page.goto(appUrl + '/terminal/');
+  await page.getByRole('button', { name: '个股排行榜', exact: true }).click();
+  const rank = page.locator('#rank-wide-host #qb-table');
+  await expect(rank.getByText('沪市样本')).toBeVisible();
+  await page.locator('#quote-rank-size').click();
+  await expect(page.locator('body')).toHaveClass(/quote-ranking-compact/);
+  await page.locator('#quote-rank-size').click();
+  await expect(page.locator('body')).not.toHaveClass(/quote-ranking-compact/);
+  await page.locator('#rank-scope button').filter({ hasText: '北交所' }).click();
+  await page.getByRole('button', { name: '成交额榜' }).click();
+  await expect(rank.getByText('北交所样本')).toBeVisible();
+  await rank.getByText('北交所样本').click();
+  await expect(page.locator('#chart-stage')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#rank-scope button.active')).toContainText('北交所');
+  await expect(rank.getByText('北交所样本')).toBeVisible();
+  await page.locator('#rank-back').click();
+  await expect(page.locator('#quote-board #qb-table')).toBeVisible();
+  await expect(page.locator('#rank-wide-host')).toBeHidden();
+});
+
 test('a watchlist over 50 stocks updates both batches and retains data when one fails', async ({ page, appUrl }) => {
   const ids = Array.from({ length: 60 }, (_, index) => '1.' + (600100 + index));
   await useFixedMarket(page);
