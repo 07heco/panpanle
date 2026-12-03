@@ -57,8 +57,8 @@ function shade(value?: number | null) {
 </template>
 
 <style scoped>
-.map { display: flex; align-items: flex-start; gap: 12px; margin: 0; min-width: 0; }
-.map > svg { display: block; flex: 1; min-width: 0; height: auto; max-height: 64.6vh; }
+.map { display: grid; gap: 8px; margin: 0; min-width: 0; }
+.map > svg { display: block; width: 100%; min-width: 0; height: auto; max-height: 62vh; }
 .province-label { pointer-events: none; font-size: 10px; font-weight: bold; fill: #fff; text-anchor: middle; }
 .province-percent { font: bold 9px Consolas, monospace; }
 .map-scale { height: 9px; border-radius: 2px; background: linear-gradient(to right, #22c55e, #444c59, #ef4444); }
@@ -66,7 +66,9 @@ function shade(value?: number | null) {
 .map > svg > path { stroke: #0d1117; stroke-width: 1.25px; fill-rule: evenodd; }
 .map path[role="button"] { cursor: pointer; }
 .map path:is(:focus, :hover, [aria-pressed="true"]) { stroke: #d4e3ff; stroke-width: 3px; outline: none; }
-.map figcaption { display: grid; gap: 6px; width: 152px; margin-top: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); }
+.map figcaption { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; padding-block: 7px; color: var(--muted); }
+.map-scale { width: 80px; }
+.map-scale-labels { gap: 6px; }
 .map button { min-height: 36px; color: var(--accent); border: 1px solid var(--border); background: var(--surface); border-radius: 4px; cursor: pointer; }
 .map a { color: #93c5fd; font-size: 11px; }
 @media (max-width: 1180px) {

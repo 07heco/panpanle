@@ -2,3 +2,5 @@ body.vue-terminal #app,
 body.vue-terminal #terminal-shell { display: contents; }
 
 .terminal-status { padding: 1rem; }
+
+body.vue-terminal #terminal-shell[inert] { visibility: hidden; }

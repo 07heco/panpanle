@@ -8,6 +8,10 @@ type Comment = { id: string; nickname: string; text: string; time?: number; avat
 type Post = Comment & { avatar: string; images: string[]; likes: number; liked: boolean; comments: Comment[] };
 type Board = { code: string; name: string };
 const params = new URLSearchParams(location.search);
+const loginUrl = '/account/?' + new URLSearchParams({
+  panel: 'login',
+  returnTo: location.pathname + location.search,
+});
 const token = shallowRef(sessionToken());
 const requestedScope = params.get('scope');
 const scopes = [
@@ -150,7 +154,7 @@ onBeforeUnmount(() => {
       <h2>💬 社区</h2>
       <button v-if="token" type="button" aria-label="刷新帖子" :disabled="busy || loading" @click="refresh">↻</button>
     </header>
-    <p v-if="!token" class="notice"><a href="/account/">登录后查看社区</a></p>
+    <p v-if="!token" class="notice"><a :href="loginUrl">登录后查看社区</a></p>
     <template v-else>
       <div class="scope-tabs" role="group" aria-label="范围">
         <button v-for="item in scopes" :key="item.key" type="button" :aria-pressed="scope === item.key"
@@ -205,8 +209,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.community-layout { width: 100%; max-width: 860px; margin: 0 auto; padding: 10px 16px; }
-.community-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.community-layout { width: 100%; max-width: 1040px; margin: 0 auto; padding: 16px 18px; }
+.community-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .community-head h2 { color: var(--yellow); font-size: 14px; }
 .scope-tabs, .scope-fields, .compose-actions, .post-author, .section-actions { display: flex; align-items: center; gap: 6px; }
 .scope-tabs, .scope-fields { margin-bottom: 7px; }
@@ -230,5 +234,12 @@ button, :is(input, textarea, select) { padding: 3px 8px; border: 1px solid var(-
 button { cursor: pointer; }
 button:disabled { opacity: .6; }
 textarea { width: 100%; resize: vertical; }
+@media (max-width: 760px) {
+  .community-layout { padding-inline: 12px; }
+  .scope-tabs, .scope-fields, .compose-actions, .section-actions { flex-wrap: wrap; }
+  .scope-fields label { width: 100%; }
+  .community-layout :is(input:not([type="file"]), select, textarea) { max-width: 100%; font-size: 16px; }
+  .community-layout button { min-height: 44px; }
+}
 .notice { padding: 8px 0; }
 </style>

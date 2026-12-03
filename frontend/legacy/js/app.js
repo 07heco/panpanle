@@ -683,6 +683,32 @@ const App = {
 // ===== 主界面视图切换：'quote' = 行情报价（通达信式 board，默认 landing）；
 // 'analysis' = 个股分析（原 K线界面）；'user' = 用户模块（子页：账户信息/模拟交易/委托信息/密码修改/用户登录）=====
 let userPage = 'account';   // 用户模块当前子页（默认：账户总览首页）
+let resumeStockOrder;
+let resumeTradePage = false;
+
+function accountReturnUrl() {
+  if (location.pathname !== '/account/') return null;
+  const target = new URLSearchParams(location.search).get('returnTo');
+  if (!target) return null;
+  try {
+    const url = new URL(target, location.origin);
+    return url.origin === location.origin && ['/community/', '/returns/'].includes(url.pathname) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function finishSignIn(ready) {
+  const resume = resumeStockOrder;
+  resumeStockOrder = undefined;
+  if (App.view === 'user' && userPage === 'login') {
+    if (resume) { void resume(ready); return; }
+    const destination = accountReturnUrl();
+    if (destination) { location.replace(destination); return; }
+    if (resumeTradePage) { setUserPage('trade'); return; }
+  }
+  setUserPage('account');
+}
 
 // 用户模块子页 → 面板 id 映射
 const USER_PANELS = {
@@ -694,10 +720,34 @@ const USER_PANELS = {
 // 用户模块子页切换：顶部标签按钮已删除，各子页由账户总览首页下钻进入
 function setUserPage(pg) {
   if (!USER_PANELS[pg]) pg = 'account';
+  if (pg === 'trade' && !UserMod.token()) {
+    resumeTradePage = true;
+    pg = 'login';
+  } else if (pg !== 'login') resumeTradePage = false;
   userPage = pg;
+  if (App.view === 'user') {
+    const tradeNav = document.querySelector('#main-nav .nav-trading');
+    const accountNav = document.querySelector('#main-nav [data-view="user"]');
+    const trading = pg === 'trade' || pg === 'orders' || (pg === 'login' && resumeTradePage);
+    if (trading) {
+      tradeNav?.setAttribute('aria-current', 'page');
+      accountNav?.removeAttribute('aria-current');
+    } else {
+      tradeNav?.removeAttribute('aria-current');
+      if (pg !== 'community') accountNav?.setAttribute('aria-current', 'page');
+      else accountNav?.removeAttribute('aria-current');
+    }
+  }
+  if (pg !== 'login') resumeStockOrder = undefined;
+  document.body.dataset.userPage = pg;
   document.querySelectorAll('#user-view .panel-page').forEach(p => p.classList.add('hidden'));
   const panel = document.getElementById(USER_PANELS[pg]);
   if (panel) panel.classList.remove('hidden');
+  const communityLink = document.querySelector('#main-nav [data-path="/community/"]');
+  const showingCommunity = App.view === 'user' && pg === 'community';
+  document.querySelector('#main-nav a[href="/market/"]')?.toggleAttribute('data-section-current', showingCommunity);
+  if (showingCommunity) communityLink?.setAttribute('aria-current', 'page');
+  else communityLink?.removeAttribute('aria-current');
   // 子页（非账户总览）显示「‹ 返回」按钮
   const back = document.getElementById('user-back-btn');
   if (back) back.classList.toggle('hidden', pg === 'account');
@@ -714,6 +764,7 @@ function setUserPage(pg) {
 }
 
 function setView(v) {
+  if (v !== 'user') resumeStockOrder = undefined;
   App.view = v;
   if (typeof QuoteBoard !== 'undefined') {
     if (v !== 'quote') QuoteBoard.stopLive();
@@ -725,11 +776,27 @@ function setView(v) {
   document.body.classList.toggle('view-hist', v === 'hist');
   document.body.classList.toggle('view-user', v === 'user');
   document.body.classList.toggle('view-market', v === 'market');
-  document.querySelectorAll('#main-nav button[data-view]').forEach(b =>
-    b.classList.toggle('active', b.dataset.view === v));
+  const mainNav = document.getElementById('main-nav');
+  mainNav?.querySelectorAll('a[data-view]').forEach(link => {
+    const selected = link.dataset.view === v &&
+      !(v === 'user' && ['/community/', '/returns/'].includes(location.pathname));
+    link.classList.toggle('active', selected);
+    if (selected) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  });
+  const routeForView = { hist: '/history/', offline: '/data-center/' };
+  if (v !== 'user') mainNav?.querySelector('.nav-trading')?.removeAttribute('aria-current');
+  mainNav?.querySelectorAll('a[data-path]').forEach(link => {
+    if (link.dataset.path === routeForView[v]) {
+      link.setAttribute('aria-current', 'page');
+    } else link.removeAttribute('aria-current');
+  });
   const marketNav = document.querySelector('#main-nav a[href="/market/"]');
   if (v === 'market') marketNav?.setAttribute('aria-current', 'page');
   else marketNav?.removeAttribute('aria-current');
+  if (v !== 'user') marketNav?.removeAttribute('data-section-current');
+  mainNav?.querySelector('[data-view="quote"]')?.toggleAttribute('data-section-current', v === 'analysis');
+  mainNav?.querySelector('[data-path="/data-center/"]')?.toggleAttribute('data-section-current', v === 'hist');
   // 进入个股分析：图表容器刚从 display:none 恢复，需要重算尺寸与参数行定位
   if (v === 'analysis') {
     requestAnimationFrame(() => { try { ChartMod.stageResized(); } catch (e) {} });
@@ -906,7 +973,7 @@ function initSplitters() {
   // 恢复上次的显示模式（隐藏/简略；展开态刷新后回简略，避免启动即铺满）
   let wlMode = 'brief';
   try { wlMode = localStorage.getItem('tdx_wl_mode') || 'brief'; } catch (e) {}
-  setWlMode(wlMode === 'hidden' ? 'hidden' : 'brief');
+  setWlMode(App.wlExpanded ? 'expanded' : wlMode === 'hidden' ? 'hidden' : 'brief');
   if (saved.rp) rp.style.width = clamp(saved.rp, 180, 420) + 'px';
   // 底部面板：刷新后默认收起（界面只剩一条标签条，行情表占满全屏）；
   // 高度记忆保留，点「展开」/排行榜/双击分隔条时还原到之前的高度
@@ -1024,8 +1091,8 @@ function initSplitters() {
   // 即使某次被上下限钳住，窗口恢复后仍能回到用户拖好的比例。
   App.zoneRatio = clamp(+saved.zone || ZONE_DEFAULT, 0.02, 0.80);
 
-  const headsH = () => ['symbol-head', 'chart-toolbar', 'ind-param-bar']
-    .reduce((a, id) => a + ((document.getElementById(id) || {}).offsetHeight || 0), 0);
+  const chartHeaders = area.querySelectorAll('#symbol-head, #chart-toolbar, #ind-param-bar, .stock-actions');
+  const headsH = () => Array.from(chartHeaders).reduce((height, header) => height + header.offsetHeight, 0);
   // 可用高度 = 图表区总高 - 三行固定头 - 拖拽条（板块榜隐藏时拖拽条也隐藏）
   const zoneAvail = () => Math.max(0, area.clientHeight - headsH() -
     (zs.classList.contains('hidden') ? 0 : (zs.offsetHeight || 9)));
@@ -1433,13 +1500,22 @@ onTerminalReady(() => {
     } else {
       // 预载上证指数，保证首次进入「个股分析」即有数据（停留在行情报价）
       App.selectSymbol('1.000001', '上证指数');
-      if (q.get('view') === 'offline') setView('offline');
-      if (q.get('view') === 'hist' || ['history', 'data-center'].includes(location.pathname.split('/')[1])) setView('hist');
-      if (q.get('view') === 'user' || location.pathname.split('/')[1] === 'account') {
+      if (q.get('view') === 'offline' || route === 'data-center') setView('offline');
+      if (q.get('view') === 'hist' || route === 'history') setView('hist');
+      if (q.get('view') === 'analysis') {
+        NavHistory.push();
+        setWlExpanded(true);
+        setView('analysis');
+      }
+      if (q.get('view') === 'user' || route === 'account') {
         setView('user');
         const panel = q.get('panel');
+        if (!route && panel === 'profile') {
+          location.replace('/account/?panel=profile');
+          return;
+        }
         if (Object.hasOwn(USER_PANELS, panel)) setUserPage(panel);
-        else if (location.pathname.split('/')[1] === 'account' && !UserMod.token()) setUserPage('login');
+        else if (!UserMod.token()) setUserPage('login');
       }
     }
   });
@@ -1853,23 +1929,6 @@ onTerminalReady(() => {
   document.getElementById('wl-btn-a').addEventListener('click', () => App.wlModeA());
   document.getElementById('wl-btn-b').addEventListener('click', () => App.wlModeB());
 
-  // 主界面导航：行情报价（默认）/ 个股分析 / 用户模块
-  document.querySelectorAll('#main-nav button[data-view]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      if (typeof NavHistory !== 'undefined') NavHistory.push();
-      if (btn.dataset.view === 'quote') setView('quote');
-      else if (btn.dataset.view === 'user') setView('user');
-      else if (btn.dataset.view === 'offline') setView('offline');
-      else if (btn.dataset.view === 'hist') setView('hist');
-      else if (btn.dataset.view === 'analysis') {
-        // 个股分析主界面 = 我的板块表格铺满全屏；双击个股行才进入图表布局
-        NavHistory.push();
-        setView('analysis');
-        setWlExpanded(true);
-      }
-    });
-  });
-
   // 用户模块子页「‹ 返回」按钮：回到账户总览
   document.getElementById('user-back-btn').addEventListener('click', () => {
     if (userPage === 'community') {
@@ -1890,6 +1949,19 @@ onTerminalReady(() => {
         location.assign('/terminal/?' + new URLSearchParams({ sector: key, sectorType: scope, name: params.get('name') || key }));
         return;
       }
+      if (previous?.origin === location.origin && previous.pathname === '/market/') {
+        location.assign('/market/' + previous.search);
+        return;
+      }
+    }
+    if (userPage === 'login') {
+      const destination = accountReturnUrl();
+      if (destination) {
+        if (document.referrer === destination) history.back();
+        else location.replace(destination);
+        return;
+      }
+      if (NavHistory.back()) return;
     }
     if (userPage !== 'community' && userPage !== 'returns') NavHistory.push();
     setUserPage('account');
@@ -2082,6 +2154,46 @@ onTerminalReady(() => {
   });
   document.getElementById('btn-buy').addEventListener('click', () => openModal('B'));
   document.getElementById('btn-sell').addEventListener('click', () => openModal('S'));
+  document.getElementById('stock-buy').addEventListener('click', () => {
+    if (App.isIndexSecid(App.secid)) {
+      UserMod.toast('指数不支持模拟委托，请先选择个股');
+      return;
+    }
+    if (UserMod.isLogin()) {
+      void openModal('B');
+      return;
+    }
+    NavHistory.push();
+    setView('user');
+    setUserPage('login');
+    const stock = { secid: App.secid, name: ChartMod.symbolName };
+    resumeStockOrder = async ready => {
+      await ready;
+      if (App.view !== 'user' || userPage !== 'login') return;
+      NavHistory.back();
+      if (UserMod.isLogin() && Trade.canEdit()) {
+        document.getElementById('stock-buy').focus({ preventScroll: true });
+        void openModal('B', null, stock);
+      }
+      else UserMod.toast('交易账户尚未就绪，请稍后重试');
+    };
+  });
+  document.getElementById('stock-back').addEventListener('click', () => {
+    if (ChartMod.exitMinline?.()) return;
+    if (!NavHistory.back()) setView('quote');
+  });
+  document.getElementById('stock-watch').addEventListener('click', () => {
+    if (App.isIndexSecid(App.secid)) {
+      UserMod.toast('请选择个股加入自选');
+      return;
+    }
+    App.addToWatchlist(App.secid, ChartMod.symbolName);
+  });
+  const drawTools = document.querySelector('.draw-disclosure');
+  const narrowChart = matchMedia('(max-width: 760px)');
+  const setDrawTools = () => { drawTools.open = !narrowChart.matches; };
+  narrowChart.addEventListener('change', setDrawTools);
+  setDrawTools();
   document.getElementById('modal-price').addEventListener('input', updateModalAmount);
   document.getElementById('modal-shares').addEventListener('input', updateModalAmount);
   document.getElementById('modal-cancel').addEventListener('click', () => {

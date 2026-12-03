@@ -127,9 +127,7 @@ const UserMod = {
       if (err) return msg($('login-msg'), err, false);
       this.rememberUser();
       this.toast('登录成功，欢迎 ' + this.current());
-      this.afterAuthChange();
-      // 登录成功后自动跳转到用户主界面（账户总览）
-      if (typeof setUserPage === 'function') setUserPage('account');
+      finishSignIn(this.afterAuthChange());
     });
     // 注册（注册成功即登录）
     $('register-submit').addEventListener('click', async () => {
@@ -137,9 +135,7 @@ const UserMod = {
       if (err) return msg($('login-msg'), err, false);
       this.rememberUser();
       this.toast('注册成功并已登录：' + this.current());
-      this.afterAuthChange();
-      // 注册成功后同样自动跳转到用户主界面
-      if (typeof setUserPage === 'function') setUserPage('account');
+      finishSignIn(this.afterAuthChange());
     });
     ['login-user', 'login-pwd'].forEach(id => $(id).addEventListener('keydown', e => {
       if (e.key === 'Enter') $('login-submit').click();
@@ -239,12 +235,12 @@ const UserMod = {
     this.syncSession();
     this.syncGates();
     if (typeof App !== 'undefined') App.syncWatchlist(this.isLogin() ? this.token() : '');
-    if (typeof Trade !== 'undefined' && Trade.cloudLoad) {
-      Trade.cloudLoad().then(() => { this.refreshAccount(); this.renderOrders(); });
-    }
+    const ready = Trade.cloudLoad().then(() => { this.refreshAccount(); this.renderOrders(); });
+    if (App.view === 'user' && document.body.dataset.userPage === 'trade' && !this.token()) setUserPage('trade');
     this.refreshAccount();
     this.renderOrders();
     document.dispatchEvent(new Event('panpanle:account-changed'));
+    return ready;
   },
 
   // 顶栏右侧登录态

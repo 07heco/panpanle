@@ -177,8 +177,8 @@ test.describe('phone viewport', () => {
     await page.getByRole('button', { name: /加载更多/ }).tap();
     await expect(page.getByRole('button', { name: /已显示 200 只/ })).toBeVisible();
     expect(snapshots).toBe(0);
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(980);
-    await table.locator('tbody tr[data-secid]').first().getByRole('cell').nth(1).tap();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await table.locator('tbody tr[data-secid] td.wl-name-cell').first().tap();
     await expect(page.locator('#chart-stage')).toBeVisible();
     await expect.poll(() => page.evaluate(() => ChartMod.lastKline?.length)).toBe(candles.length);
     await expect.poll(() => page.evaluate(() => QuoteBoard._liveTimer)).toBeNull();
@@ -196,7 +196,7 @@ test.describe('phone viewport', () => {
     await expect(page.locator('#chart-stage')).toBeVisible();
     await page.locator('#period-tabs [data-klt="102"]').tap({ timeout: 4000 });
     await expect(page.locator('#period-tabs [data-klt="102"]')).toHaveClass(/active/);
-    await page.getByRole('button', { name: '行情报价', exact: true }).tap({ timeout: 4000 });
+    await page.locator('#stock-back').tap({ timeout: 4000 });
     await expect(stock).toBeVisible();
     await expect(page.locator('#err-banner').filter({ hasText: 'ResizeObserver' })).toHaveCount(0);
   });

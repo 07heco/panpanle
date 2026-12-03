@@ -66,7 +66,7 @@ test('the existing login API and page restore a saved paper-trading account', as
   await useFixedMarket(page);
   await page.goto(appUrl);
   await page.locator('[data-view="user"]').click();
-  await page.locator('#panel-account .ah-grid-item[data-act="login"]').click();
+  await expect(page).toHaveURL(appUrl + '/?view=user');
   await expect(page.locator('#login-user')).toBeVisible();
   await page.locator('#login-user').fill(user);
   await page.locator('#login-pwd').fill(password);
@@ -85,7 +85,7 @@ test('the existing data center loads the published summary and opens a stock', a
   await page.route('**/data/offline/daily_stats.json?*', route =>
     route.fulfill({ json: { ...summary, dates: [day] } }));
   await page.goto(appUrl);
-  await page.locator('[data-view="hist"]').click();
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '数据中心' }).click();
   const row = page.locator('#dc-top tbody tr[data-code]').first();
   await expect(row).toBeVisible();
   const code = await row.getAttribute('data-code');

@@ -2,25 +2,33 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>盘盘乐</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="css/style.css?v=20261202a">
+<link rel="stylesheet" href="css/style.css?v=responsive-ui">
+<link rel="stylesheet" href="css/workspace.css?v=responsive-ui">
 <script src="vendor/klinecharts.min.js"></script>
 </head>
 <body class="view-quote">
 
 <header id="topbar">
-  <div class="logo">⚡ 盘盘乐</div>
-  <nav id="main-nav">
-    <button type="button" data-view="quote" class="active">行情报价</button>
-    <a href="/market/">市场概览</a>
-    <button type="button" data-view="analysis">个股分析</button>
-    <button type="button" data-view="hist">历史查询</button>
-    <button type="button" data-view="user">用户</button>
+  <a class="logo" href="/terminal/">
+    <img src="/assets/panpanle.ico" width="28" height="28" alt="">
+    <span>盘盘乐</span>
+  </a>
+  <nav id="main-nav" aria-label="主导航">
+    <a href="/" data-view="quote" class="active" aria-label="行情报价"><svg aria-hidden="true"><use href="/icons/navigation.svg#candlestick-chart"></use></svg><span>行情<span class="nav-detail">报价</span></span></a>
+    <a href="/market/" aria-label="市场概览"><svg aria-hidden="true"><use href="/icons/navigation.svg#globe"></use></svg><span>市场<span class="nav-detail">概览</span></span></a>
+    <a href="/?view=user&amp;panel=trade" class="nav-trading" aria-label="模拟交易"><svg aria-hidden="true"><use href="/icons/navigation.svg#arrow-left-right"></use></svg><span><span class="nav-detail">模拟</span>交易</span></a>
+    <a href="/data-center/" data-path="/data-center/" aria-label="数据中心"><svg aria-hidden="true"><use href="/icons/navigation.svg#database"></use></svg><span>数据<span class="nav-detail">中心</span></span></a>
+    <a href="/?view=user" data-view="user" aria-label="我的账户"><svg aria-hidden="true"><use href="/icons/navigation.svg#user-round"></use></svg><span><span class="nav-detail">我的</span>账户</span></a>
+    <a class="nav-extra" href="/?view=analysis" data-view="analysis"><svg aria-hidden="true"><use href="/icons/navigation.svg#chart-line"></use></svg><span>个股分析</span></a>
+    <a class="nav-extra" href="/history/" data-path="/history/"><svg aria-hidden="true"><use href="/icons/navigation.svg#history"></use></svg><span>历史查询</span></a>
+    <a class="nav-extra" href="/community/" data-path="/community/"><svg aria-hidden="true"><use href="/icons/navigation.svg#message-circle"></use></svg><span>社区</span></a>
   </nav>
   <div id="index-ticker"></div>
   <div class="search-wrap">
-    <input id="search-input" placeholder="搜索代码/名称，如 600519 或 茅台" autocomplete="off" name="stock-search" data-guard readonly>
+    <input id="search-input" aria-label="搜索股票名称或代码" placeholder="搜索股票名称或代码" autocomplete="off" name="stock-search" data-guard readonly>
     <div id="search-list" class="hidden"></div>
   </div>
 </header>
@@ -63,6 +71,8 @@
         <button data-klt="103">月K</button>
         <button data-klt="104">年K</button>
       </div>
+      <details class="draw-disclosure" open>
+        <summary>画线工具</summary>
       <div id="draw-tools">
         <span class="tip" id="dbl-hint" title="在日K图上左键或右键双击任意一根K线，进入该交易日的分时图；按 ESC 或点返回按钮回到K线">💡 双击日K看该日分时</span>
         <span class="tip">画线:</span>
@@ -105,6 +115,7 @@
         </select>
         <button id="overlay-clear">清除</button>
       </div>
+      </details>
     </div>
     <!-- 指标参数总控栏：折叠开关 / 指标徽标 / 状态 / 重置。
          具体的参数与线条颜色控件已分布到四个指标窗格顶部（见 #pane-param-layer） -->
@@ -155,6 +166,13 @@
         <button id="sb-toggle" type="button" title="展开 / 收起全部分组">展开 ▾</button>
       </div>
       <div class="sb-list" id="sb-list"></div>
+    </div>
+    <div class="stock-actions">
+      <button type="button" id="stock-back"><svg class="tool-icon" aria-hidden="true"><use href="/icons/navigation.svg#chevron-left"></use></svg>返回</button>
+    </div>
+    <div class="stock-actions stock-operations">
+      <button type="button" id="stock-watch">加入自选</button>
+      <button type="button" id="stock-buy" class="trade-btn buy">模拟买入</button>
     </div>
 
   </section>
@@ -366,12 +384,12 @@
         </div>
         <div class="txl-row">
           <span class="txl-ico">🔒</span>
-          <input id="login-pwd" type="password" name="password" autocomplete="current-password" placeholder="交易密码（至少 6 位）">
-          <span class="txl-eye" id="login-eye" title="显示 / 隐藏密码">👁</span>
+          <input id="login-pwd" aria-label="交易密码" type="password" name="password" autocomplete="current-password" placeholder="交易密码（至少 6 位）">
+          <button type="button" class="txl-eye" id="login-eye" aria-label="显示或隐藏密码" title="显示 / 隐藏密码">◉</button>
         </div>
         <div class="txl-aux">
           <label class="txl-remember"><input type="checkbox" id="login-remember" checked> 记住账号</label>
-          <span class="txl-forgot" id="login-forgot">忘记密码？</span>
+          <button type="button" class="txl-forgot" id="login-forgot">忘记密码？</button>
         </div>
         <button id="login-submit" type="button" class="txl-login-btn">登 录</button>
         <button id="register-submit" type="button" class="txl-reg-btn">免费注册新账号</button>

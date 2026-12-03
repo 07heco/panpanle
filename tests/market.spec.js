@@ -68,6 +68,14 @@ test('phone opens a region from the ranking without double tapping', async ({ br
     const page = await context.newPage();
     await mockRegions(page);
     await page.goto(appUrl + '/market/');
+    const map = page.getByRole('heading', { name: '地区涨跌分布' });
+    const ranking = page.getByRole('heading', { name: '地区涨跌榜' });
+    await expect(ranking).toBeVisible();
+    await expect(map).toBeHidden();
+    await page.getByRole('button', { name: '地图', exact: true }).tap();
+    await expect(map).toBeVisible();
+    await expect(ranking).toBeHidden();
+    await page.getByRole('button', { name: '地区榜', exact: true }).tap();
     await page.getByRole('list', { name: '跌幅榜' }).getByRole('button', { name: '广东 -1.00%' }).tap();
     await expect(page).toHaveURL(/region=BK0123/);
     await expect(page.locator('#qb-hint')).toContainText('广东');

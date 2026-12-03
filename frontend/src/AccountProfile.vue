@@ -84,7 +84,7 @@ onBeforeUnmount(() => document.removeEventListener('panpanle:account-changed', s
 </template>
 
 <style scoped>
-.profile-layout { width: 100%; max-width: 860px; margin: 0 auto; padding: 10px 16px 26px; }
+.profile-layout { width: 100%; max-width: 920px; margin: 0 auto; padding: 16px 18px 26px; }
 .profile-layout header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 10px; }
 .profile-layout h2 { font-size: 14px; color: var(--yellow); }
 .profile-layout header span { color: var(--dim); }
@@ -95,8 +95,14 @@ onBeforeUnmount(() => document.removeEventListener('panpanle:account-changed', s
 .avatar-input { position: relative; cursor: pointer; }
 .avatar-input input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .avatar-input:focus-within { outline: 1px solid var(--accent); }
-.profile-fields { display: grid; flex: 1; gap: 10px; }
+.profile-fields { display: grid; flex: 1; gap: 10px; min-width: 0; }
 .profile-fields label { display: grid; grid-template-columns: 54px 1fr; align-items: center; }
+@media (max-width: 760px) {
+  .profile-card { flex-direction: column; gap: 14px; padding: 14px; }
+  .avatar-column { width: 100%; justify-items: start; }
+  .profile-fields label { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .profile-fields :is(input, textarea, button), .avatar-input { min-height: 44px; font-size: 16px; }
+}
 .profile-fields :is(input, textarea), .profile-card button { padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel2); color: var(--text); font: inherit; }
 .profile-fields button { justify-self: end; cursor: pointer; }
 </style>
