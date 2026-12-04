@@ -25,6 +25,19 @@ test('market overview counts valid samples and keeps cached results through a re
   await expect(page.getByText(/有效样本 6 \/ 8 只/)).toBeVisible();
 });
 
+test('market overview identifies the full-market light quote source', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  await page.route('**/api/market/overview', route => route.fulfill({ json: {
+    code: 0, total: 5300, listed: 5500, up: 2800, flat: 100, down: 2400, avg: 0.1,
+    buckets: [{ label: '平盘', count: 100, direction: 0 }], source: 'light', complete: false,
+    stale: false, ts: Date.now(), dataTs: Date.now(),
+  } }));
+  await page.route('**/api/sectors?type=region', route => route.fulfill({ json: { code: 1, list: [] } }));
+  await page.goto(appUrl + '/market/');
+  await expect(page.getByText(/轻量行情/)).toBeVisible();
+  await expect(page.getByText(/整表快照/)).toHaveCount(0);
+});
+
 async function mockRegions(page) {
   await useFixedMarket(page);
   await page.route('**/api/sectors?type=region', route => route.fulfill({ json: {

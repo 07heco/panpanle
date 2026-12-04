@@ -87,7 +87,7 @@ onBeforeUnmount(() => {
       <h1>市场概览</h1>
       <p v-if="overview" class="market-message">
         有效样本 {{ overview.total }}<template v-if="overview.listed && overview.listed >= overview.total"> / {{ overview.listed }}</template> 只
-        · {{ overview.source === 'sample' ? '首批样本' : overview.source === 'skeleton' ? '基础行情' : '整表快照' }}
+        · {{ overview.source === 'light' ? '轻量行情' : overview.source === 'sample' ? '首批样本' : overview.source === 'skeleton' ? '基础行情' : '整表快照' }}
         {{ overview.complete ? '' : ' · 部分覆盖' }}{{ overview.stale && overview.dataTs ? ' · 报价较早' : '' }}
         {{ overview.stale && !overview.dataTs && overview.source !== 'sample' ? '（较早缓存）' : '' }}
         · {{ overview.dataTs ? '最新报价 ' + dateTime.format(overview.dataTs) : '缓存记录 ' + dateTime.format(overview.ts) }}
