@@ -594,8 +594,17 @@ body.bottom-collapsed #h-split { height: 3px; }
   display: inline-flex; flex-direction: column; align-items: center; gap: 1px;
   padding: 2px 12px 1px; line-height: 1.25;
 }
-#rank-scope button .kbd { font: 10px/1 Consolas, monospace; font-style: normal; color: var(--dim); opacity: .8; }
-#rank-scope button.active .kbd { color: var(--yellow); opacity: 1; }
+#rank-scope button .kbd {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; height: 16px; padding: 0 4px;
+  border: 1px solid rgba(148, 163, 184, .35); border-radius: 3px;
+  background: rgba(15, 23, 42, .45);
+  font: 10px/1 Consolas, monospace; color: var(--dim); opacity: .9;
+}
+#rank-scope button.active .kbd {
+  border-color: rgba(234, 179, 8, .55); background: rgba(234, 179, 8, .1);
+  color: var(--yellow); opacity: 1;
+}
 .rank-hint { margin-left: auto; color: var(--dim); font-size: 11px; align-self: center; }
 .rank-hint b { color: var(--yellow); font-family: Consolas, monospace; }
 .panel-page .table-wrap { margin-top: 6px; }
