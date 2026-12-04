@@ -5,8 +5,9 @@ const { mountCommunity } = require('./community');
 const { tradePerformance } = require('./trade-performance');
 const { mountRecent } = require('./recent');
 const { createEventLog } = require('./event-log');
+const { calculateSeries } = require('./asset-intraday');
 
-module.exports = function mountAccounts(app, root) {
+module.exports = function mountAccounts(app, root, resolveMinute = null) {
   // ===== 服务端账户体系：注册 / 登录 / 会话 / 改密 =====
   // 密码安全：客户端发送 SHA-256(密码)，服务端再加随机盐散列后落盘，明文密码任何一端都不留存
   // 会话：随机 token 落盘 data/sessions.json，7 天有效；跨浏览器/设备用同一账号登录即可
@@ -92,6 +93,24 @@ module.exports = function mountAccounts(app, root) {
   });
 
   const loadTrade = mountAccountState(app, ACC_DIR, checkToken, () => Object.keys(accounts));
+  app.post('/api/asset-intraday', async (req, res) => {
+    const user = checkToken(req);
+    const day = String(req.body?.day || '');
+    if (!user) return res.json({ code: 1, msg: '会话已过期', points: [] });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return res.json({ code: 1, msg: 'day 需为 YYYY-MM-DD', points: [] });
+    if (typeof resolveMinute !== 'function') return res.json({ code: 2, msg: '分钟行情服务未配置', points: [] });
+    try {
+      const state = loadTrade(user);
+      if (!state) return res.json({ code: 0, day, source: 'server', points: [], benchmark: [], partial: false, reason: 'empty-account' });
+      const secids = new Set([...Object.keys(state.positions || {}), ...(state.trades || []).map(trade => trade.secid)]);
+      const quotes = {};
+      for (const secid of secids) if (secid) quotes[secid] = await resolveMinute(secid, day);
+      const points = calculateSeries(state, quotes, { day });
+      res.json({ code: 0, day, source: 'server', points, benchmark: [], partial: points.some(point => point.partial), reason: '' });
+    } catch (error) {
+      res.json({ code: 2, day, source: 'server', points: [], benchmark: [], partial: true, reason: error.message || '分钟行情获取失败' });
+    }
+  });
   mountRecent(app, ACC_DIR, checkToken);
   mountCommunity(app, ACC_DIR, checkToken, accounts, saveAccounts, eventLog);
   app.post('/api/user/events', (req, res) => {

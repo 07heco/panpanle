@@ -185,6 +185,20 @@ const AssetAnalysis = (() => {
     const ends = intraday ? [clockLabel.format(points[0].t), clockLabel.format(latest.t)] : [periodStart, latest.d];
     chart = { account: accountValues, index: [], ends };
     draw();
+    if (intraday && UserMod.isLogin()) {
+      void (async () => { try {
+        const server = await UserMod.call('asset-intraday', { token: UserMod.token(), day: today });
+        if (server.code === 0 && server.points?.length && id === request && element('asset-analysis').open) {
+          const merged = server.points.filter(point => !point.partial).map(point => ({ t: point.t, v: point.v, r: point.r }));
+          if (merged.length) {
+            const values = [base, ...merged.map(point => point.v)];
+            chart.account = values.map(value => metric === 'pct' ? ratio(value, base) : metric === 'pnl' ? value - base : value);
+            chart.ends = [clockLabel.format(merged[0].t), clockLabel.format(merged.at(-1).t)];
+            draw();
+          }
+        }
+      } catch { /* retain local intraday fallback */ } })();
+    }
     status.textContent = '正在读取对标指数行情…';
     try {
       const values = await benchmark(points, prior, today, intraday);

@@ -13,7 +13,13 @@ const CACHE_DIR = path.resolve(process.env.PANPANLE_CACHE_DIR || PROJECT_ROOT);
 const parseJson = express.json();
 app.use((req, res, next) => req.path === '/api/user/community/upload' && req.method === 'POST'
   ? next() : parseJson(req, res, next));
-const cleanSessions = require('./modules/accounts')(app, PROJECT_ROOT);
+const cleanSessions = require('./modules/accounts')(app, PROJECT_ROOT, async (secid, day) => {
+  const result = await klineResolve(secid, '1', 6000);
+  return (result.list || []).filter(point => {
+    const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date(point.timestamp));
+    return date === day;
+  }).map(point => ({ t: point.timestamp, price: point.close }));
+});
 const closeHistory = require('./modules/history')(app, fetchOnce);
 require('./modules/offline')(app, PROJECT_ROOT);
 

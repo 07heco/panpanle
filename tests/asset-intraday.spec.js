@@ -1,5 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { replayAt, calculatePoint, calculateSeries, matchBenchmark } = require('../backend/modules/asset-intraday');
+const { test: appTest, expect: appExpect } = require('./fixtures');
+const crypto = require('node:crypto');
 
 test('minute replay reverses later buys and sells using their fees', () => {
   const state = {
@@ -26,4 +28,13 @@ test('series joins minute prices and benchmark values by timestamp', () => {
   const points = calculateSeries(state, quotes);
   expect(points.map(point => point.v)).toEqual([100, 105]);
   expect(matchBenchmark(points, [{ t: 2000, v: 0.02 }, { t: 1000, v: 0.01 }]).map(point => point.benchmark)).toEqual([0.01, 0.02]);
+});
+
+appTest('asset intraday endpoint reads the current account state and returns a stable response', async ({ request, appUrl }) => {
+  const hash = crypto.createHash('sha256').update('asset-endpoint-password').digest('hex');
+  const registered = await (await request.post(appUrl + '/api/user/register', { data: { user: '分钟曲线用户', hash } })).json();
+  const result = await (await request.post(appUrl + '/api/asset-intraday', { data: { token: registered.token, day: '2026-12-03' } })).json();
+  appExpect(result.code).toBe(0);
+  appExpect(result.source).toBe('server');
+  appExpect(Array.isArray(result.points)).toBe(true);
 });
