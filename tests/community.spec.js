@@ -423,6 +423,11 @@ test('community collapses and expands one-level replies without changing the top
   await page.addInitScript(token => localStorage.setItem('tdx_token', token), owner.token);
   await page.goto(appUrl + '/community/?secid=' + board.key);
   const article = page.locator('article').filter({ hasText: '回复展示测试帖子' });
+  const parentComment = article.getByRole('listitem').filter({ hasText: '顶层评论' });
+  await parentComment.getByRole('button', { name: '回复评论' }).click();
+  await expect(article.getByLabel('回复 用户')).toBeVisible();
+  await article.getByRole('button', { name: '取消回复' }).click();
+  await expect(article.getByLabel('评论内容')).toBeVisible();
   await expect(article.getByRole('button', { name: '展开剩余 1 条回复' })).toBeVisible();
   await expect(article.getByText(/回复内容3/)).toHaveCount(0);
   await article.getByRole('button', { name: '展开剩余 1 条回复' }).click();
@@ -430,6 +435,29 @@ test('community collapses and expands one-level replies without changing the top
   await expect(article.getByRole('button', { name: '收起回复' })).toBeVisible();
   await article.getByRole('button', { name: '收起回复' }).click();
   await expect(article.getByText(/回复内容3/)).toHaveCount(0);
+});
+
+test('community composer clears reply context when opening a different post', async ({ request, appUrl, page }) => {
+  const hash = createHash('sha256').update('community-comment-composer-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const owner = await post('register', { user: '输入框作者' + suffix, hash });
+  const reader = await post('register', { user: '输入框评论者' + suffix, hash });
+  const board = { scope: 'stock', key: '1.' + Date.now().toString().slice(-6) };
+  const first = await post('community/post', { token: owner.token, ...board, text: '第一条输入帖子' });
+  const second = await post('community/post', { token: owner.token, ...board, text: '第二条输入帖子' });
+  await post('community/comment', { token: reader.token, ...board, postId: first.post.id, text: '可回复的评论' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(token => localStorage.setItem('tdx_token', token), owner.token);
+  await page.goto(appUrl + '/community/?secid=' + board.key);
+  const firstArticle = page.locator('article').filter({ hasText: '第一条输入帖子' });
+  const secondArticle = page.locator('article').filter({ hasText: '第二条输入帖子' });
+  await firstArticle.locator('.comment-row').getByRole('button', { name: '回复评论' }).click();
+  await expect(firstArticle.getByLabel('回复 用户')).toBeVisible();
+  await secondArticle.getByRole('button', { name: '评论 0' }).click();
+  await expect(secondArticle.getByLabel('评论内容')).toBeVisible();
+  await expect(secondArticle.locator('.reply-context')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
 test('community supports follows and personal activity summaries', async ({ request, appUrl }) => {

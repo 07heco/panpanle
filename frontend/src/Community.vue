@@ -251,6 +251,23 @@ function reply(post: Post, item: Comment) {
   commentText.value = '';
 }
 
+function openComment(post: Post) {
+  commentTo.value = post.id;
+  replyingTo.value = null;
+  commentText.value = '';
+}
+
+function cancelComment() {
+  commentTo.value = '';
+  replyingTo.value = null;
+  commentText.value = '';
+}
+
+function cancelReply() {
+  replyingTo.value = null;
+  commentText.value = '';
+}
+
 function toggleReplies(key: string) {
   const next = { ...expandedReplies.value };
   if (next[key]) delete next[key];
@@ -460,7 +477,7 @@ onBeforeUnmount(() => {
           <img v-for="image in post.images" :key="image" :src="image" alt="帖子图片" class="post-image" loading="lazy">
           <div class="section-actions">
             <button type="button" :aria-pressed="post.liked" :disabled="busy" @click="like(post)">点赞 {{ post.likes }}</button>
-            <button type="button" :disabled="busy" @click="commentTo = post.id; commentText = ''">评论 {{ post.comments.length }}</button>
+            <button type="button" :disabled="busy" @click="openComment(post)">评论 {{ post.comments.length }}</button>
             <button v-if="post.mine" type="button" aria-label="编辑帖子" :disabled="busy" @click="beginEdit(post)">编辑</button>
             <button v-if="post.mine" type="button" aria-label="删除帖子" :disabled="busy" @click="removePost(post)">删除</button>
             <button v-else type="button" aria-label="举报帖子" :disabled="busy" @click="report(post)">举报</button>
@@ -491,11 +508,20 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </section>
-          <form v-if="commentTo === post.id" class="form-panel" @submit.prevent="comment(post)">
-            <label>{{ replyingTo ? `回复 ${replyingTo.nickname}` : '评论内容' }} <textarea v-model="commentText" :disabled="busy" maxlength="500" rows="2"></textarea></label>
-            <button type="submit" :disabled="busy || !commentText.trim()">发送评论</button>
-            <button type="button" @click="commentTo = ''; commentText = ''; replyingTo = null">取消</button>
-          </form>
+          <div v-if="commentTo === post.id" class="comment-compose-wrap">
+            <div v-if="replyingTo" class="reply-context">
+              <span>回复 <strong>{{ replyingTo.nickname }}</strong></span>
+              <button type="button" class="comment-action" :disabled="busy" @click="cancelReply">取消回复</button>
+            </div>
+            <form class="comment-composer" @submit.prevent="comment(post)">
+              <label class="comment-composer-field">
+                <span class="visually-hidden">评论内容</span>
+                <textarea v-model="commentText" :aria-label="replyingTo ? `回复 ${replyingTo.nickname}` : '评论内容'" :placeholder="replyingTo ? `回复 ${replyingTo.nickname}` : '说点什么…'" :disabled="busy" maxlength="500" rows="1"></textarea>
+              </label>
+              <button class="comment-send" type="submit" aria-label="发送评论" :disabled="busy || !commentText.trim()">发送</button>
+              <button class="comment-action comment-cancel" type="button" :disabled="busy" @click="cancelComment">取消</button>
+            </form>
+          </div>
         </article>
         <button v-if="nextCursor" type="button" class="load-more" :disabled="busy || loading" @click="() => refresh(true)">
           {{ loading ? '正在加载…' : '加载更多' }}
@@ -571,6 +597,19 @@ onBeforeUnmount(() => {
 .comment-action-danger:hover:not(:disabled) { color: #f08b8b; }
 .reply-disclosure { margin: 0 0 10px 52px; padding: 3px 0; border-color: transparent; background: transparent; color: #8ea6be; font-size: 12px; }
 .reply-disclosure:hover:not(:disabled) { border-color: transparent; background: transparent; color: #f1c75b; transform: none; }
+.comment-compose-wrap { margin-top: 12px; }
+.reply-context { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 8px 6px; color: #91a9c3; font-size: 12px; }
+.reply-context strong { color: #d5dfeb; font-weight: 600; }
+.comment-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px; padding: 6px 8px 6px 14px; border: 1px solid #2b394b; border-radius: 999px; background: #101720; }
+.comment-composer:focus-within { border-color: #536b84; }
+.comment-composer-field { min-width: 0; }
+.comment-composer textarea { display: block; min-height: 42px; max-height: 112px; padding: 10px 4px; border: 0; border-radius: 999px; outline: 0; background: transparent; font-size: 14px; line-height: 1.45; resize: vertical; }
+.comment-composer textarea:focus { border-color: transparent; }
+.comment-send { min-height: 42px; padding: 7px 14px; border-color: #e8bd51; border-radius: 999px; background: #e8bd51; color: #18202a; font-size: 13px; font-weight: 700; }
+.comment-send:hover:not(:disabled) { border-color: #f1c75b; background: #f1c75b; color: #18202a; transform: none; }
+.comment-send:disabled { border-color: #394655; background: #293442; color: #8193a7; }
+.comment-cancel { min-width: 42px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .section-actions [aria-pressed="true"] { color: #ffb84d; }
 button, :is(input, textarea, select) { padding: 7px 10px; border: 1px solid #314154; border-radius: 8px; background: #151e29; color: var(--text); font: inherit; transition: border-color .18s, background .18s, transform .18s; }
 button { cursor: pointer; }
@@ -586,6 +625,10 @@ textarea { width: 100%; resize: vertical; }
   .community-layout :is(input:not([type="file"]), select, textarea) { max-width: 100%; font-size: 16px; }
   .community-layout button { min-height: 44px; }
   .comment-action { min-height: 44px; }
+  .comment-composer { grid-template-columns: minmax(0, 1fr) auto auto; gap: 3px; padding: 5px 5px 5px 10px; }
+  .comment-composer textarea { min-height: 44px; font-size: 16px; }
+  .comment-send { min-height: 44px; }
+  .comment-cancel { min-height: 44px; padding-inline: 6px; }
   .analytics-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .analytics-post { grid-template-columns: 24px 1fr; }
   .analytics-post small { grid-column: 2; }
