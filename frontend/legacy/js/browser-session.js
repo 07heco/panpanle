@@ -16,6 +16,7 @@ globalThis.PanpanleSession = {
   },
 
   store(token, mode = this.mode()) {
+    localStorage.setItem(this.preference, mode);
     if (mode === 'off') {
       sessionStorage.setItem(this.key, token);
       localStorage.removeItem(this.key);

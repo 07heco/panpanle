@@ -1401,6 +1401,13 @@ body.view-user #layout, body.view-user #quote-board { display: none; }
 .txl-remember input { accent-color: #1e6fff; cursor: pointer; }
 .txl-forgot { color: #5aa2ff; cursor: pointer; }
 .txl-forgot:hover { text-decoration: underline; }
+.txl-retention {
+  display: flex; align-items: center; gap: 12px; margin: -2px 0 0; padding: 0; border: 0;
+  color: var(--dim); font-size: 12px;
+}
+.txl-retention legend { float: left; margin-right: 4px; padding: 0; }
+.txl-retention label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
+.txl-retention input { accent-color: #1e6fff; cursor: pointer; }
 .txl-login-btn {
   height: 46px; border: none; border-radius: 8px; cursor: pointer;
   font-size: 16px; font-weight: 600; color: #fff; letter-spacing: 6px;

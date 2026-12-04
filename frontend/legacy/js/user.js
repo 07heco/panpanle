@@ -33,7 +33,7 @@ const UserMod = {
     if (p && p.length < 6) return '密码至少 6 位';
     const j = await this.call('register', { user: u, hash: h });
     if (j.code !== 0) return j.msg || '注册失败';
-    PanpanleSession.store(j.token);
+    PanpanleSession.store(j.token, this.loginRetention());
     this.scheduleExpiry();
     this.currentUser = j.user;
     return null;
@@ -42,7 +42,7 @@ const UserMod = {
     const h = await this.hash(p || '');
     const j = await this.call('login', { user: u, hash: h });
     if (j.code !== 0) return j.msg || '登录失败';
-    PanpanleSession.store(j.token);
+    PanpanleSession.store(j.token, this.loginRetention());
     this.scheduleExpiry();
     this.currentUser = j.user;
     return null;
@@ -89,6 +89,9 @@ const UserMod = {
       button.setAttribute('aria-pressed', String(button.dataset.v === mode));
     });
   },
+  loginRetention() {
+    return document.querySelector('input[name="login-retention"]:checked')?.value || PanpanleSession.mode();
+  },
   async changePwd(oldP, newP) {
     if (!this.isLogin()) return '未登录';
     if (!newP || newP.length < 6) return '新密码至少 6 位';
@@ -117,6 +120,9 @@ const UserMod = {
     try {
       const saved = localStorage.getItem('tdx_remember_user');
       if (saved) { $('login-user').value = saved; $('login-remember').checked = true; }
+      const mode = PanpanleSession.mode();
+      const option = document.querySelector(`input[name="login-retention"][value="${mode}"]`);
+      if (option) option.checked = true;
       // 无保存账号时保持 HTML 默认勾选（记住账号）
     } catch (e) {}
     $('login-eye').addEventListener('click', () => {
