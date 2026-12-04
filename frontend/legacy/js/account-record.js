@@ -14,6 +14,7 @@ const AccountRecord = {
     if (this.bound) return;
     this.bound = true;
     document.getElementById('account-record-refresh')?.addEventListener('click', () => this.load());
+    document.getElementById('account-record-remove')?.addEventListener('click', () => this.remove());
   },
   async load() {
     this.bind();
@@ -38,9 +39,21 @@ const AccountRecord = {
       table.innerHTML = '<thead><tr><th>时间</th><th>事件</th><th>结果</th><th>来源</th></tr></thead><tbody>' +
         (events.list || []).slice().reverse().map(item => `<tr><td>${this.esc(this.time(item.ts))}</td><td>${this.esc(labels[item.event] || item.event)}</td><td>${item.ok === false ? '失败' : '成功'}</td><td>${this.esc(item.ip || item.ua || '—')}</td></tr>`).join('') +
         '</tbody>';
-      if (status) status.textContent = `最近 ${events.list?.length || 0} 条事件`;
+      if (status) status.textContent = a.deletedAt ? '账号已注销，数据已保留' : `最近 ${events.list?.length || 0} 条事件`;
     } catch (error) {
       if (status) status.textContent = error.message || '账户档案读取失败';
     }
+  },
+  async remove() {
+    if (!UserMod.isLogin()) return;
+    const password = window.prompt('请输入当前密码以确认注销');
+    if (!password) return;
+    const status = document.getElementById('account-record-remove-status');
+    const error = await UserMod.removeAccount(password);
+    if (error) { if (status) status.textContent = error; return; }
+    if (status) status.textContent = '账号已注销，正在退出…';
+    UserMod.logout();
+    UserMod.afterAuthChange();
+    setUserPage('login');
   }
 };

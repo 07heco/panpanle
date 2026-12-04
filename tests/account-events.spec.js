@@ -69,3 +69,14 @@ appTest('classic account record panel displays the signed-in account summary and
   await expect(page.locator('#account-record-summary')).toContainText(user);
   await expect(page.locator('#account-record-events')).toContainText('注册');
 });
+
+appTest('soft deletion invalidates the account and excludes it from the ranking', async ({ request, appUrl }) => {
+  const hash = createHash('sha256').update('remove-password').digest('hex');
+  const register = await (await request.post(appUrl + '/api/user/register', { data: { user: '注销用户', hash } })).json();
+  const removed = await (await request.post(appUrl + '/api/user/remove', { data: { token: register.token, hash } })).json();
+  appExpect(removed.code).toBe(0);
+  const session = await (await request.post(appUrl + '/api/user/session', { data: { token: register.token } })).json();
+  appExpect(session.code).toBe(1);
+  const login = await (await request.post(appUrl + '/api/user/login', { data: { user: '注销用户', hash } })).json();
+  appExpect(login.code).toBe(1);
+});

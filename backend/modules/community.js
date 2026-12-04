@@ -90,7 +90,7 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     throw new Error('请选择有效的社区范围');
   }
   const author = user => ({ nickname: accounts[user]?.profile?.nickname || user.slice(0, 1) + '***',
-    avatar: accounts[user]?.profile?.avatar || '' });
+    avatar: accounts[user]?.profile?.avatar || '', deleted: Boolean(accounts[user]?.deletedAt) });
   const decorate = (entry, user) => ({
     id: entry.id, ...author(entry.user), text: entry.text, images: entry.images, time: entry.time,
     likes: entry.likes.length, liked: entry.likes.includes(user),

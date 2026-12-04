@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
 import { apiJson, errorMessage } from './api';
 import { accountRequest, uploadCommunityImage } from './community-api';
 
-type Comment = { id: string; nickname: string; text: string; time?: number; avatar?: string };
+type Comment = { id: string; nickname: string; text: string; time?: number; avatar?: string; deleted?: boolean };
 type Post = Comment & { avatar: string; images: string[]; likes: number; liked: boolean; comments: Comment[] };
 type Board = { code: string; name: string };
 const params = new URLSearchParams(location.search);
@@ -187,7 +187,7 @@ onBeforeUnmount(() => {
           <header class="post-author">
             <img v-if="post.avatar" :src="post.avatar" alt="" width="20" height="20">
             <span v-else class="avatar" aria-hidden="true">{{ post.nickname.slice(0, 1) }}</span>
-            <strong>{{ post.nickname }}</strong>
+            <strong>{{ post.nickname }}<span v-if="post.deleted">（已注销）</span></strong>
             <time v-if="post.time" :datetime="new Date(post.time).toISOString()">{{ displayPostTime(post.time) }}</time>
           </header>
           <p class="post-text">{{ post.text }}</p>
@@ -196,7 +196,7 @@ onBeforeUnmount(() => {
             <button type="button" :aria-pressed="post.liked" :disabled="busy" @click="like(post)">点赞 {{ post.likes }}</button>
             <button type="button" :disabled="busy" @click="commentTo = post.id; commentText = ''">评论 {{ post.comments.length }}</button>
           </div>
-          <p v-for="item in post.comments" :key="item.id" class="post-text"><strong>{{ item.nickname }}</strong> {{ item.text }}</p>
+          <p v-for="item in post.comments" :key="item.id" class="post-text"><strong>{{ item.nickname }}<span v-if="item.deleted">（已注销）</span></strong> {{ item.text }}</p>
           <form v-if="commentTo === post.id" class="form-panel" @submit.prevent="comment(post)">
             <label>评论内容 <textarea v-model="commentText" :disabled="busy" maxlength="500" rows="2"></textarea></label>
             <button type="submit" :disabled="busy || !commentText.trim()">发送评论</button>

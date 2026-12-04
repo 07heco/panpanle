@@ -100,6 +100,11 @@ const UserMod = {
     if (j.code !== 0) return j.msg || '修改失败';
     return null;
   },
+  async removeAccount(password) {
+    if (!this.isLogin()) return '未登录';
+    const result = await this.call('remove', { token: this.token(), hash: await this.hash(password || '') });
+    return result.code === 0 ? null : (result.msg || '注销失败');
+  },
 
   // ===== UI =====
   init() {

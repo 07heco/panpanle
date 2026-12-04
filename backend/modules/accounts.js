@@ -64,6 +64,7 @@ module.exports = function mountAccounts(app, root) {
     const h = req.body && req.body.hash;
     const acc = accounts[u];
     if (!acc) { eventLog.append({ event: 'login', user: u, ok: false, reason: 'no-user' }); return res.json({ code: 1, msg: '用户不存在，请先注册' }); }
+    if (acc.deletedAt) { eventLog.append({ event: 'login', user: u, ok: false, reason: 'deleted' }); return res.json({ code: 1, msg: '该账号已注销，如需恢复请联系管理员' }); }
     if (!h || sha(acc.salt + h) !== acc.hash) { eventLog.append({ event: 'login', user: u, ok: false, reason: 'bad-password' }); return res.json({ code: 1, msg: '密码错误' }); }
     const token = crypto.randomBytes(24).toString('hex');
     sessions[token] = { user: u, expires: Date.now() + SESSION_TTL };
@@ -126,13 +127,31 @@ module.exports = function mountAccounts(app, root) {
     for (const [name, account] of Object.entries(accounts)) {
       let state;
       try { state = loadTrade(name); } catch { continue; }
-      if (!state) continue;
+      if (!state || account.deletedAt) continue;
       const { total, day, week, all } = tradePerformance(state, now);
       list.push({ nickname: account.profile?.nickname || name.slice(0, 1) + '***',
         avatar: account.profile?.avatar || '', me: name === me, total, day, week, all,
         ...(name === me ? { positions: state.positions || {} } : {}) });
     }
     res.json({ code: 0, list });
+  });
+
+  app.post('/api/user/remove', (req, res) => {
+    const user = checkToken(req);
+    if (!user || !accounts[user]) return res.json({ code: 1, msg: '未登录或会话已过期' });
+    const acc = accounts[user];
+    if (acc.deletedAt) return res.json({ code: 1, msg: '该账号已注销' });
+    const hash = req.body && req.body.hash;
+    if (!hash || sha(acc.salt + hash) !== acc.hash) {
+      eventLog.append({ event: 'remove', user, ok: false, reason: 'bad-password' });
+      return res.json({ code: 1, msg: '密码错误，无法注销' });
+    }
+    acc.deletedAt = Date.now();
+    saveAccounts();
+    for (const token of Object.keys(sessions)) if (sessions[token]?.user === user) delete sessions[token];
+    saveSessions();
+    eventLog.append({ event: 'remove', user, ok: true });
+    res.json({ code: 0, deletedAt: acc.deletedAt });
   });
 
   app.post('/api/user/password', async (req, res) => {
