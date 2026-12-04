@@ -376,6 +376,7 @@ test('community analytics panel keeps the post feed available when analysis data
   await page.goto(appUrl + '/community/?secid=' + secid);
   await expect(page.getByRole('heading', { name: '社区热度' })).toBeVisible();
   await expect(page.getByText('分析数据尚未生成')).toBeVisible();
+  await expect(page.getByLabel('排序').locator('option', { hasText: '关注推荐' })).toHaveCount(1);
   await expect(page.getByText('当前范围暂无帖子。')).toBeVisible();
 });
 
@@ -406,4 +407,22 @@ test('community analytics endpoint is read-only and returns a safe empty state w
   const registered = await (await request.post(appUrl + '/api/user/register', { data: { user: '社区分析读取', hash } })).json();
   const result = await (await request.post(appUrl + '/api/user/community/analytics', { data: { token: registered.token, scope: 'stock', key: '1.600519' } })).json();
   expect(result).toMatchObject({ code: 0, available: false, scopes: [], hotPosts: [] });
+});
+
+test('community recommended feed only uses the current account follows', async ({ request, appUrl }) => {
+  const hash = createHash('sha256').update('community-recommendation-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const owner = await post('register', { user: '推荐作者' + suffix, hash });
+  const reader = await post('register', { user: '推荐读者' + suffix, hash });
+  const board = { scope: 'stock', key: '1.' + Date.now().toString().slice(-6) };
+  const followed = await post('community/post', { token: owner.token, ...board, text: '关注范围推荐帖子' });
+  await post('community/post', { token: owner.token, scope: 'industry', key: 'BK' + Date.now().toString().slice(-4), text: '未关注范围帖子' });
+  await post('community/follows/toggle', { token: reader.token, ...board });
+  const recommended = await post('community/list', { token: reader.token, scope: 'all', sort: 'recommended', limit: 10 });
+  expect(recommended.code).toBe(0);
+  expect(recommended.posts.map(item => item.id)).toContain(followed.post.id);
+  const stranger = await post('register', { user: '无关注者' + suffix, hash });
+  expect(await post('community/list', { token: stranger.token, scope: 'all', sort: 'recommended', limit: 10 }))
+    .toMatchObject({ code: 0, posts: [], nextCursor: null });
 });

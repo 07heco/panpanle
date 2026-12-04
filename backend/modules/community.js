@@ -164,8 +164,13 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
   route('community/list', (body, user, req) => {
     const admin = isAdmin(req, user);
     const keyword = clip(body.keyword, 40).toLowerCase();
-    const sort = body.sort === 'hot' ? 'hot' : 'newest';
-    const posts = (readJson(file, {})[bucket(body)] || []).filter(post => (!post.hidden || post.user === user || admin)
+    const sort = ['hot', 'recommended'].includes(body.sort) ? body.sort : 'newest';
+    const data = readJson(file, {});
+    const follows = sort === 'recommended' ? moderation().follows[user] || [] : [];
+    const source = sort === 'recommended'
+      ? follows.flatMap(key => Array.isArray(data[key]) ? data[key] : [])
+      : (data[bucket(body)] || []);
+    const posts = source.filter(post => (!post.hidden || post.user === user || admin)
       && (!keyword || post.text.toLowerCase().includes(keyword)));
     if (body.limit === undefined) return { posts: posts.slice().sort(compareNewest).slice(0, 100).map(post => decorate(post, user)) };
 
@@ -178,17 +183,22 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
       catch { throw new Error('分页位置无效'); }
       if (!cursor || !Number.isFinite(cursor.time) || typeof cursor.id !== 'string' || !cursor.id || cursor.id.length > 80
         || (cursor.sort !== undefined && !['newest', 'hot'].includes(cursor.sort))
-        || (cursor.sort === 'hot' && !Number.isInteger(cursor.likes))) {
+        || (['hot', 'recommended'].includes(cursor.sort) && !Number.isInteger(cursor.likes))) {
         throw new Error('分页位置无效');
       }
     }
     if (cursor && cursor.sort && cursor.sort !== sort) throw new Error('分页位置无效');
-    const compare = sort === 'hot' ? ((left, right) => right.likes.length - left.likes.length || compareNewest(left, right)) : compareNewest;
+    const rankScore = post => sort === 'recommended' ? post.likes.length + post.comments.length * 2 : post.likes.length;
+    const compare = sort === 'hot' || sort === 'recommended'
+      ? ((left, right) => rankScore(right) - rankScore(left) || compareNewest(left, right))
+      : compareNewest;
     const ordered = posts.slice().sort(compare).filter(post => {
       if (!cursor) return true;
-      if (sort === 'hot') return post.likes.length < cursor.likes
-        || (post.likes.length === cursor.likes && (Number(post.time) < cursor.time
+      if (sort === 'hot' || sort === 'recommended') {
+        const score = rankScore(post);
+        return score < cursor.likes || (score === cursor.likes && (Number(post.time) < cursor.time
           || (Number(post.time) === cursor.time && post.id < cursor.id)));
+      }
       return Number(post.time) < cursor.time || (Number(post.time) === cursor.time && post.id < cursor.id);
     });
     const page = ordered.slice(0, limit + 1);
@@ -196,7 +206,7 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     const visible = page.slice(0, limit);
     const last = visible[visible.length - 1];
     const nextCursor = hasMore && last
-      ? Buffer.from(JSON.stringify({ time: Number(last.time), id: last.id, sort, ...(sort === 'hot' ? { likes: last.likes.length } : {}) })).toString('base64url')
+      ? Buffer.from(JSON.stringify({ time: Number(last.time), id: last.id, sort, ...(sort === 'hot' || sort === 'recommended' ? { likes: rankScore(last) } : {}) })).toString('base64url')
       : null;
     return { posts: visible.map(post => decorate(post, user)), nextCursor };
   });

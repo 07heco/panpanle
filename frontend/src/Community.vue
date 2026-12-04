@@ -34,7 +34,7 @@ const board = shallowRef(params.get('secid') || params.get('key') || '');
 const boards = shallowRef<Board[]>([]);
 const text = shallowRef('');
 const keyword = shallowRef('');
-const sort = shallowRef<'newest' | 'hot'>('newest');
+const sort = shallowRef<'newest' | 'hot' | 'recommended'>('newest');
 const files = shallowRef<File[]>([]);
 const list = shallowRef<Post[]>([]);
 const busy = shallowRef(false);
@@ -381,7 +381,7 @@ onBeforeUnmount(() => {
       <template v-if="scope === 'all' || board">
         <div class="feed-controls">
           <form @submit.prevent="search"><label>搜索帖子 <input v-model="keyword" maxlength="40" placeholder="关键词"></label><button type="submit" :disabled="busy">搜索</button></form>
-          <label>排序 <select v-model="sort" :disabled="busy" @change="search"><option value="newest">最新</option><option value="hot">热门</option></select></label>
+          <label>排序 <select v-model="sort" :disabled="busy" @change="search"><option value="newest">最新</option><option value="hot">热门</option><option value="recommended">关注推荐</option></select></label>
         </div>
         <form class="compose" @submit.prevent="publish">
           <textarea v-model="text" aria-label="正文" :disabled="busy" maxlength="1000" rows="2" placeholder="分享你的观点…（文字 / 图片）"></textarea>
