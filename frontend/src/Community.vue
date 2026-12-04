@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
 import { apiJson, errorMessage } from './api';
 import { accountRequest, uploadCommunityImage } from './community-api';
 
-type Comment = { id: string; nickname: string; text: string; time?: number; avatar?: string; deleted?: boolean; mine?: boolean; canDelete?: boolean };
+type Comment = { id: string; nickname: string; text: string; time?: number; avatar?: string; deleted?: boolean; mine?: boolean; canDelete?: boolean; parentCommentId?: string; replyToNickname?: string };
 type Post = Comment & { avatar: string; images: string[]; likes: number; liked: boolean; mine?: boolean; editedAt?: number; comments: Comment[] };
 type Board = { code: string; name: string };
 type Report = { id: string; key: string; postId: string; targetUser: string; user: string; reason: string; time: number; status: string };
@@ -42,6 +42,7 @@ const loading = shallowRef(false);
 const nextCursor = shallowRef<string | null>(null);
 const message = shallowRef('');
 const commentTo = shallowRef('');
+const replyingTo = shallowRef<Comment | null>(null);
 const commentText = shallowRef('');
 const editingPost = shallowRef('');
 const editText = shallowRef('');
@@ -206,10 +207,18 @@ function publish() {
 
 function comment(post: Post) {
   return act(async () => {
-    await accountRequest('community/comment', { ...selection.value, postId: post.id, text: commentText.value });
+    await accountRequest('community/comment', { ...selection.value, postId: post.id, text: commentText.value,
+      ...(replyingTo.value ? { parentCommentId: replyingTo.value.id } : {}) });
     commentTo.value = '';
     commentText.value = '';
+    replyingTo.value = null;
   });
+}
+
+function reply(post: Post, item: Comment) {
+  commentTo.value = post.id;
+  replyingTo.value = item;
+  commentText.value = '';
 }
 
 function beginEdit(post: Post) {
@@ -272,6 +281,7 @@ function accountChanged() {
   if (next === token.value) return;
   token.value = next;
   text.value = commentText.value = commentTo.value = '';
+  replyingTo.value = null;
   editingPost.value = editText.value = '';
   files.value = [];
   message.value = '';
@@ -281,6 +291,7 @@ function accountChanged() {
 watch(selection, () => {
   message.value = '';
   commentTo.value = commentText.value = '';
+  replyingTo.value = null;
   editingPost.value = editText.value = '';
   void refresh();
   void refreshAnalytics();
@@ -415,14 +426,17 @@ onBeforeUnmount(() => {
             <button v-if="post.mine" type="button" aria-label="删除帖子" :disabled="busy" @click="removePost(post)">删除</button>
             <button v-else type="button" aria-label="举报帖子" :disabled="busy" @click="report(post)">举报</button>
           </div>
-          <div v-for="item in post.comments" :key="item.id" class="comment-row">
-            <p class="post-text"><strong>{{ item.nickname }}<span v-if="item.deleted">（已注销）</span></strong> {{ item.text }}</p>
+          <div v-for="item in post.comments" :key="item.id" class="comment-row" :class="{ 'comment-reply': item.parentCommentId }">
+            <img v-if="item.avatar" :src="item.avatar" alt="" class="comment-avatar">
+            <span v-else class="comment-avatar comment-avatar-placeholder" aria-hidden="true">{{ item.nickname.slice(0, 1) }}</span>
+            <p class="post-text"><strong>{{ item.nickname }}<span v-if="item.deleted">（已注销）</span></strong><span v-if="item.replyToNickname" class="reply-target"> 回复 {{ item.replyToNickname }}</span> {{ item.text }}</p>
+            <button v-if="!item.parentCommentId" type="button" aria-label="回复评论" :disabled="busy" @click="reply(post, item)">回复</button>
             <button v-if="item.canDelete" type="button" aria-label="删除评论" :disabled="busy" @click="removeComment(post, item)">删除</button>
           </div>
           <form v-if="commentTo === post.id" class="form-panel" @submit.prevent="comment(post)">
-            <label>评论内容 <textarea v-model="commentText" :disabled="busy" maxlength="500" rows="2"></textarea></label>
+            <label>{{ replyingTo ? `回复 ${replyingTo.nickname}` : '评论内容' }} <textarea v-model="commentText" :disabled="busy" maxlength="500" rows="2"></textarea></label>
             <button type="submit" :disabled="busy || !commentText.trim()">发送评论</button>
-            <button type="button" @click="commentTo = ''; commentText = ''">取消</button>
+            <button type="button" @click="commentTo = ''; commentText = ''; replyingTo = null">取消</button>
           </form>
         </article>
         <button v-if="nextCursor" type="button" class="load-more" :disabled="busy || loading" @click="() => refresh(true)">
@@ -476,7 +490,11 @@ onBeforeUnmount(() => {
 .post-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0; }
 .post-image { display: inline-block; width: auto; max-width: min(100%, 240px); max-height: 200px; margin-right: 6px; object-fit: contain; }
 .section-actions { margin-top: 14px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--border) 75%, transparent); }
-.comment-row { display: flex; align-items: center; gap: 8px; }
+.comment-row { display: flex; align-items: flex-start; gap: 8px; }
+.comment-reply { margin-left: 34px; }
+.comment-avatar { flex: none; width: 26px; height: 26px; border-radius: 8px; object-fit: cover; }
+.comment-avatar-placeholder { display: grid; place-items: center; background: #315d8c; color: white; font-size: 12px; font-weight: 700; }
+.reply-target { color: #91a9c3; font-size: 12px; }
 .comment-row .post-text { flex: 1; min-width: 0; }
 .comment-row button { flex: none; }
 .section-actions [aria-pressed="true"] { color: #ffb84d; }

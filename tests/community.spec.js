@@ -351,6 +351,48 @@ test('community list filters keywords and supports stable hot sorting', async ({
   expect(sorted.posts[0].id).toBe(hot.post.id);
 });
 
+test('community comments expose public nicknames and avatars without revealing account names', async ({ request, appUrl }) => {
+  const hash = createHash('sha256').update('community-comment-profile-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const owner = await post('register', { user: '评论头像作者' + suffix, hash });
+  const commenterName = '评论头像用户' + suffix;
+  const commenter = await post('register', { user: commenterName, hash });
+  const anonymousName = '未设置昵称用户' + suffix;
+  const anonymous = await post('register', { user: anonymousName, hash });
+  const board = { scope: 'stock', key: '1.' + Date.now().toString().slice(-6) };
+  const created = await post('community/post', { token: owner.token, ...board, text: '头像评论测试帖子' });
+  const image = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=';
+  const upload = await post('community/upload', { token: commenter.token, data: 'data:image/png;base64,' + image });
+  await post('profile/save', { token: commenter.token, nickname: '公开昵称', avatar: upload.url });
+  await post('community/comment', { token: commenter.token, ...board, postId: created.post.id, text: '头像测试评论' });
+  await post('community/comment', { token: anonymous.token, ...board, postId: created.post.id, text: '默认昵称测试评论' });
+  const comments = (await post('community/list', { token: owner.token, ...board })).posts[0].comments;
+  expect(comments[0]).toMatchObject({ nickname: '公开昵称', avatar: upload.url, text: '头像测试评论' });
+  expect(comments[1]).toMatchObject({ nickname: '用户', text: '默认昵称测试评论' });
+  expect(JSON.stringify(comments)).not.toContain(commenterName);
+  expect(JSON.stringify(comments)).not.toContain(anonymousName);
+});
+
+test('community supports one-level replies to comments and rejects invalid reply targets', async ({ request, appUrl }) => {
+  const hash = createHash('sha256').update('community-comment-reply-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const owner = await post('register', { user: '回复帖子作者' + suffix, hash });
+  const first = await post('register', { user: '首条评论用户' + suffix, hash });
+  const replier = await post('register', { user: '回复评论用户' + suffix, hash });
+  const board = { scope: 'stock', key: '1.' + Date.now().toString().slice(-6) };
+  const created = await post('community/post', { token: owner.token, ...board, text: '回复功能帖子' });
+  await post('profile/save', { token: first.token, nickname: '首位用户' });
+  await post('community/comment', { token: first.token, ...board, postId: created.post.id, text: '第一条评论' });
+  const postView = (await post('community/list', { token: owner.token, ...board })).posts[0];
+  const parentId = postView.comments[0].id;
+  expect(await post('community/comment', { token: replier.token, ...board, postId: created.post.id, parentCommentId: parentId, text: '回复第一条' })).toMatchObject({ code: 0 });
+  expect(await post('community/comment', { token: replier.token, ...board, postId: created.post.id, parentCommentId: 'missing-comment', text: '非法回复' })).toMatchObject({ code: 1, msg: '被回复的评论不存在' });
+  const latest = (await post('community/list', { token: owner.token, ...board })).posts[0];
+  expect(latest.comments[1]).toMatchObject({ text: '回复第一条', parentCommentId: parentId, replyToNickname: '首位用户' });
+});
+
 test('community supports follows and personal activity summaries', async ({ request, appUrl }) => {
   const hash = createHash('sha256').update('community-follow-password').digest('hex');
   const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();

@@ -150,14 +150,22 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     if (['industry', 'region'].includes(scope) && /^(BK\d+|(?:hangye|diyu)_[\w]+)$/i.test(key)) return scope + ':' + key;
     throw new Error('请选择有效的社区范围');
   }
-  const author = user => ({ nickname: accounts[user]?.profile?.nickname || user.slice(0, 1) + '***',
+  const author = user => ({ nickname: accounts[user]?.profile?.nickname || '用户',
     avatar: accounts[user]?.profile?.avatar || '', deleted: Boolean(accounts[user]?.deletedAt) });
+  function decorateComments(entry, user) {
+    const byId = new Map(entry.comments.map(comment => [comment.id, comment]));
+    return entry.comments.map(comment => {
+      const parent = byId.get(comment.parentCommentId);
+      return { id: comment.id, ...author(comment.user), mine: comment.user === user,
+        canDelete: comment.user === user || entry.user === user, text: comment.text, time: comment.time,
+        ...(parent ? { parentCommentId: parent.id, replyToNickname: author(parent.user).nickname } : {}) };
+    });
+  }
   const decorate = (entry, user) => ({
     id: entry.id, ...author(entry.user), mine: entry.user === user,
     text: entry.text, images: entry.images, time: entry.time, editedAt: entry.editedAt || 0,
     likes: entry.likes.length, liked: entry.likes.includes(user),
-    comments: entry.comments.map(comment => ({ id: comment.id, ...author(comment.user), mine: comment.user === user,
-      canDelete: comment.user === user || entry.user === user, text: comment.text, time: comment.time })),
+    comments: decorateComments(entry, user),
   });
   const compareNewest = (left, right) => Number(right.time) - Number(left.time)
     || (left.id === right.id ? 0 : left.id < right.id ? 1 : -1);
@@ -252,9 +260,13 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     if ((meta.mutes[user] || 0) > Date.now()) throw new Error('账号暂时无法发帖或评论');
     const text = clip(body.text, 500);
     if (!text) throw new Error('请输入评论');
-    post.comments.push({ id: randomUUID(), user, text, time: Date.now() });
+    const parentCommentId = clip(body.parentCommentId, 80);
+    const parent = parentCommentId ? post.comments.find(comment => comment.id === parentCommentId) : null;
+    if (parentCommentId && !parent) throw new Error('被回复的评论不存在');
+    if (parent?.parentCommentId) throw new Error('暂不支持嵌套回复');
+    post.comments.push({ id: randomUUID(), user, text, time: Date.now(), ...(parent ? { parentCommentId: parent.id } : {}) });
     if (post.comments.length > 200) post.comments.shift();
-    notify(post.user, { type: 'comment', actor: user, postId: post.id, text: text.slice(0, 80) });
+    notify(parent?.user || post.user, { type: 'comment', actor: user, postId: post.id, text: text.slice(0, 80) });
     eventLog?.append({ event: 'comment', user, ok: true, ip: req.ip, ua: req.headers?.['user-agent'] });
     logAction('comment', user, req, { scope: req.body?.scope || 'all', key: req.body?.key || '', postId: analyticsId(post.id), contentLength: text.length });
     return { count: post.comments.length };
@@ -274,6 +286,7 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     const comment = post.comments[index];
     if (comment.user !== user && post.user !== user) throw new Error('无权删除这条评论');
     post.comments.splice(index, 1);
+    for (const reply of post.comments) if (reply.parentCommentId === comment.id) delete reply.parentCommentId;
     logAction('comment_delete', user, req, { scope: body.scope || 'all', key: body.key || '', postId: analyticsId(post.id) });
     return { deleted: true };
   });
