@@ -1,6 +1,7 @@
 // Keep browser regressions independent of live data providers.
 const originalFetch = global.fetch;
 const listing = JSON.parse(process.env.PANPANLE_TEST_QUOTE_LISTING || 'null')?.rows;
+const sinaRegion = JSON.parse(process.env.PANPANLE_TEST_SINA_REGION || 'null');
 const sinaBoards = JSON.parse(process.env.PANPANLE_TEST_SINA_BOARDS || 'null');
 const trends = JSON.parse(process.env.PANPANLE_TEST_TRENDS || 'null');
 if (trends?.now) {
@@ -15,6 +16,10 @@ global.fetch = async (input, options) => {
     const size = Math.min(100, Number(url.searchParams.get('pz')));
     const start = (Number(url.searchParams.get('pn')) - 1) * size;
     return Response.json({ data: { total: listing.length, diff: listing.slice(start, start + size) } });
+  }
+  if (sinaRegion && url.hostname === 'money.finance.sina.com.cn' &&
+      url.pathname === '/q/view/newFLJK.php' && url.searchParams.get('param') === 'area') {
+    return new Response(JSON.stringify(sinaRegion));
   }
   if (trends && url.hostname === 'push2his.eastmoney.com' && url.pathname === '/api/qt/stock/trends2/get') {
     return Response.json({ data: { preClose: 10, trends: trends.eastmoney[url.searchParams.get('secid')] || [] } });

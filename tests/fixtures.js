@@ -11,9 +11,10 @@ const test = base.extend({
   quoteSnapshot: [null, { scope: 'worker', option: true }],
   quoteListing: [null, { scope: 'worker', option: true }],
   sectorCache: [null, { scope: 'worker', option: true }],
+  sinaRegionFixture: [null, { scope: 'worker', option: true }],
   sinaBoards: [null, { scope: 'worker', option: true }],
   trendsFixture: [null, { scope: 'worker', option: true }],
-  appInstance: [async ({ quoteSnapshot, quoteListing, sectorCache, sinaBoards, trendsFixture }, use) => {
+  appInstance: [async ({ quoteSnapshot, quoteListing, sectorCache, sinaRegionFixture, sinaBoards, trendsFixture }, use) => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'panpanle-test-'));
     let child;
     let closed;
@@ -42,6 +43,7 @@ const test = base.extend({
           PANPANLE_MYSQL_HISTORY_URL: '',
           PANPANLE_ADMIN_USER: '恢复管理员',
           PANPANLE_TEST_QUOTE_LISTING: JSON.stringify(quoteListing),
+          PANPANLE_TEST_SINA_REGION: JSON.stringify(sinaRegionFixture),
           PANPANLE_TEST_SINA_BOARDS: JSON.stringify(sinaBoards),
           PANPANLE_TEST_TRENDS: JSON.stringify(trendsFixture),
         },

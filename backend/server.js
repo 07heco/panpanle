@@ -21,7 +21,7 @@ const cleanSessions = require('./modules/accounts')(app, PROJECT_ROOT, async (se
   }).map(point => ({ t: point.timestamp, price: point.close }));
 });
 const closeHistory = require('./modules/history')(app, fetchOnce);
-const { createMarketLight } = require('./modules/market-overview-light');
+const { createMarketLight, isTradingSession } = require('./modules/market-overview-light');
 require('./modules/offline')(app, PROJECT_ROOT);
 if (process.env.PANPANLE_DISABLE_EQUITY_SCHEDULER !== '1') {
   const { createEquityScheduler } = require('./modules/equity-scheduler');
@@ -3991,7 +3991,7 @@ app.get('/api/details', async (req, res) => {
 });
 
 // 搜索股票
-require('./modules/market')(app, { fetchOnce, fetchPush2, fetchTencent, toTxSymbol, regionCache, UT });
+require('./modules/market')(app, { fetchOnce, fetchPush2, fetchTencent, fetchSinaGbk, isTradingSession, toTxSymbol, regionCache, UT });
 const marketLight = createMarketLight({
   getEntries: () => {
     const entry = LIST_SKELETON.get(QB_FS_ALL);

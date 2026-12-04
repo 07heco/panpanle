@@ -7,6 +7,7 @@ type Overview = { total: number; listed?: number; up: number; flat: number; down
   buckets: { label: string; count: number; direction: number }[]; source: string; ts: number; dataTs?: number; stale: boolean; complete?: boolean };
 type Region = { code: string; name: string; pct: number | null; count?: number };
 type Response = { code: number; msg?: string; source?: string; cachedAge?: number; cachedAt?: number };
+type RegionResponse = Response & { list: Region[]; ts?: number };
 const overview = shallowRef<Overview>();
 const regions = shallowRef<Region[]>([]);
 const regionSource = shallowRef('');
@@ -39,7 +40,7 @@ async function refresh() {
   refreshing.value = true;
   const [market, boards] = await Promise.allSettled([
     apiJson<Overview & Response>('/api/market/overview', options),
-    apiJson<Response & { list: Region[] }>('/api/sectors?type=region', options),
+    loadRegions(options),
   ]);
   if (controller.signal.aborted) return;
   if (market.status === 'fulfilled' && market.value.code === 0) {
@@ -50,8 +51,9 @@ async function refresh() {
   }
   if (boards.status === 'fulfilled' && boards.value.code === 0 && boards.value.list.length) {
     regions.value = [...boards.value.list].sort((a, b) => (b.pct ?? -Infinity) - (a.pct ?? -Infinity));
-    regionSource.value = ({ eastmoney: '东方财富', sina: '新浪', 'em-cache': '东方财富缓存', 'local-calc': '本地行情计算' } as Record<string, string>)[boards.value.source ?? ''] ?? '';
+    regionSource.value = ({ eastmoney: '东方财富', sina: '新浪', 'sina-cache': '新浪缓存', 'em-cache': '东方财富缓存', 'local-calc': '本地行情计算' } as Record<string, string>)[boards.value.source ?? ''] ?? '';
     if (boards.value.cachedAt != null) regionSource.value += ` · 记录于 ${dateTime.format(boards.value.cachedAt)}`;
+    else if (boards.value.ts != null) regionSource.value += ` · 更新于 ${dateTime.format(boards.value.ts)}`;
     if (boards.value.cachedAge != null) regionSource.value += ` · 已缓存 ${boards.value.cachedAge} 分钟`;
     regionError.value = '';
   } else {
@@ -59,6 +61,16 @@ async function refresh() {
   }
   refreshing.value = false;
   if (!document.hidden) timer = setTimeout(refresh, refreshDelay());
+}
+
+async function loadRegions(options: { signal: AbortSignal; cache: 'no-store' }): Promise<RegionResponse> {
+  try {
+    const live = await apiJson<RegionResponse>('/api/market/region', options);
+    if (live.code === 0 && Array.isArray(live.list) && live.list.length) return live;
+  } catch (error) {
+    if (options.signal.aborted) throw error;
+  }
+  return apiJson<RegionResponse>('/api/sectors?type=region', options);
 }
 
 function openRegion(region: Region) {
