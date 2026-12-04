@@ -59,16 +59,26 @@ const activity = shallowRef<{ text: string; time: number; kind: string }[]>([]);
 const analytics = shallowRef<Analytics>({ available: false, scopes: [], hotPosts: [] });
 const selection = computed(() => ({ scope: scope.value, key: scope.value === 'all' ? '' : board.value }));
 function groupComments(comments: Comment[]) {
-  const threads: { comment: Comment; replies: Comment[] }[] = [];
-  const byId = new Map<string, (typeof threads)[number]>();
-  for (const comment of comments) {
-    const parent = comment.parentCommentId ? byId.get(comment.parentCommentId) : undefined;
-    if (parent) parent.replies.push(comment);
-    else {
-      const thread = { comment, replies: [] as Comment[] };
-      threads.push(thread);
-      byId.set(comment.id, thread);
+  const byId = new Map(comments.map(comment => [comment.id, comment]));
+  const rootIdFor = (id: string) => {
+    let current = byId.get(id);
+    const visited = new Set<string>();
+    while (current?.parentCommentId) {
+      if (visited.has(current.id)) return current.id;
+      visited.add(current.id);
+      const parent = byId.get(current.parentCommentId);
+      if (!parent) return current.id;
+      current = parent;
     }
+    return current?.id || id;
+  };
+  const roots = comments.filter(comment => rootIdFor(comment.id) === comment.id);
+  const threads = roots.map(comment => ({ comment, replies: [] as Comment[] }));
+  const byRoot = new Map(threads.map(thread => [thread.comment.id, thread]));
+  for (const comment of comments) {
+    const rootId = rootIdFor(comment.id);
+    if (rootId === comment.id) continue;
+    byRoot.get(rootId)?.replies.push(comment);
   }
   return threads;
 }
@@ -236,12 +246,19 @@ function publish() {
 }
 
 function comment(post: Post) {
+  const targetId = replyingTo.value?.id;
+  const threadId = targetId && groupComments(post.comments)
+    .find(item => item.comment.id === targetId || item.replies.some(replyItem => replyItem.id === targetId))?.comment.id;
+  let submitted = false;
   return act(async () => {
     await accountRequest('community/comment', { ...selection.value, postId: post.id, text: commentText.value,
-      ...(replyingTo.value ? { parentCommentId: replyingTo.value.id } : {}) });
+      ...(targetId ? { parentCommentId: targetId } : {}) });
+    submitted = true;
     commentTo.value = '';
     commentText.value = '';
     replyingTo.value = null;
+  }).then(() => {
+    if (submitted && threadId) expandedReplies.value = { ...expandedReplies.value, [post.id + ':' + threadId]: true };
   });
 }
 
@@ -497,7 +514,7 @@ onBeforeUnmount(() => {
                     <p class="comment-body"><span v-if="item.replyToNickname" class="reply-target">回复 {{ item.replyToNickname }}：</span>{{ item.text }}</p>
                     <div class="comment-footer">
                       <time v-if="item.time" :datetime="new Date(item.time).toISOString()">{{ displayPostTime(item.time) }}</time>
-                      <button v-if="!item.parentCommentId" class="comment-action" type="button" aria-label="回复评论" :disabled="busy" @click="reply(post, item)">回复</button>
+                      <button class="comment-action" type="button" aria-label="回复评论" :disabled="busy" @click="reply(post, item)">回复</button>
                       <button v-if="item.canDelete" class="comment-action comment-action-danger" type="button" aria-label="删除评论" :disabled="busy" @click="removeComment(post, item)">删除</button>
                     </div>
                   </div>

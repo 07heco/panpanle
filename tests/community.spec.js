@@ -405,8 +405,10 @@ test('community allows replies to replies while preserving the direct target', a
   await post('profile/save', { token: first.token, nickname: '首层用户' });
   await post('profile/save', { token: second.token, nickname: '二层用户' });
   await post('profile/save', { token: third.token, nickname: '三层用户' });
-  const board = { scope: 'stock', key: '1.' + Date.now().toString().slice(-6) };
-  const otherBoard = { scope: 'stock', key: '1.' + (Number(Date.now().toString().slice(-6)) + 1).toString().padStart(6, '0') };
+  const marketCode = Number(Date.now().toString().slice(-6));
+  const board = { scope: 'stock', key: '1.' + String(marketCode).padStart(6, '0') };
+  const otherMarketCode = marketCode === 999999 ? 999998 : marketCode + 1;
+  const otherBoard = { scope: 'stock', key: '1.' + String(otherMarketCode).padStart(6, '0') };
   const created = await post('community/post', { token: owner.token, ...board, text: '多层回复接口测试' });
   const other = await post('community/post', { token: owner.token, ...otherBoard, text: '跨帖回复目标测试' });
   await post('community/comment', { token: first.token, ...board, postId: created.post.id, text: '主评论' });
@@ -426,6 +428,12 @@ test('community allows replies to replies while preserving the direct target', a
   expect(await post('community/comment/delete', { token: owner.token, ...board, postId: created.post.id, commentId: firstReplyId })).toMatchObject({ code: 0 });
   const afterDelete = (await post('community/list', { token: owner.token, ...board })).posts[0].comments;
   expect(afterDelete[1]).toMatchObject({ text: '回复第一层回复', parentCommentId: parentId, replyToNickname: '首层用户' });
+  expect(await post('community/comment/delete', { token: owner.token, ...board, postId: created.post.id, commentId: parentId })).toMatchObject({ code: 0 });
+  const afterRootDelete = (await post('community/list', { token: owner.token, ...board })).posts[0].comments;
+  expect(afterRootDelete).toHaveLength(1);
+  expect(afterRootDelete[0]).toMatchObject({ text: '回复第一层回复' });
+  expect(afterRootDelete[0]).not.toHaveProperty('parentCommentId');
+  expect(afterRootDelete[0]).not.toHaveProperty('replyToNickname');
 });
 
 test('community marks post authors on comments without exposing account names', async ({ request, appUrl }) => {
@@ -470,6 +478,38 @@ test('community collapses and expands one-level replies without changing the top
   await expect(article.getByRole('button', { name: '收起回复' })).toBeVisible();
   await article.getByRole('button', { name: '收起回复' }).click();
   await expect(article.getByText(/回复内容3/)).toHaveCount(0);
+});
+
+test('community can reply to a visible reply from the thread', async ({ request, appUrl, page }) => {
+  const hash = createHash('sha256').update('community-reply-to-reply-ui-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const owner = await post('register', { user: '回复线程页面作者' + suffix, hash });
+  const first = await post('register', { user: '回复线程页面首评' + suffix, hash });
+  const second = await post('register', { user: '回复线程页面二评' + suffix, hash });
+  const actor = await post('register', { user: '回复线程页面回复者' + suffix, hash });
+  await post('profile/save', { token: second.token, nickname: '第二层目标' });
+  await post('profile/save', { token: actor.token, nickname: '当前回复者' });
+  const board = { scope: 'stock', key: '1.' + Date.now().toString().slice(-6) };
+  const created = await post('community/post', { token: owner.token, ...board, text: '回复回复页面测试' });
+  await post('community/comment', { token: first.token, ...board, postId: created.post.id, text: '主评论' });
+  const parentId = (await post('community/list', { token: owner.token, ...board })).posts[0].comments[0].id;
+  await post('community/comment', { token: second.token, ...board, postId: created.post.id, parentCommentId: parentId, text: '第一层回复' });
+  const firstReplyId = (await post('community/list', { token: owner.token, ...board })).posts[0].comments[1].id;
+  await post('community/comment', { token: actor.token, ...board, postId: created.post.id, parentCommentId: firstReplyId, text: '第二层回复' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(token => localStorage.setItem('tdx_token', token), actor.token);
+  await page.goto(appUrl + '/community/?secid=' + board.key);
+  const article = page.locator('article').filter({ hasText: '回复回复页面测试' });
+  const replyRow = article.locator('.comment-row').filter({ hasText: '第二层回复' });
+  await replyRow.getByRole('button', { name: '回复评论' }).click();
+  await expect(article.getByLabel('回复 当前回复者')).toBeVisible();
+  await article.getByLabel('回复 当前回复者').fill('第三层回复');
+  await article.getByRole('button', { name: '发送评论' }).click();
+  await expect(article.getByText(/回复 当前回复者：第三层回复/)).toBeVisible();
+  await expect(article.locator('.comment-thread')).toHaveCount(1);
+  await expect(article.locator('.comment-summary span')).toHaveText('4');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
 test('community composer clears reply context when opening a different post', async ({ request, appUrl, page }) => {
