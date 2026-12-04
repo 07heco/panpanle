@@ -5,7 +5,7 @@ const { mountCommunity } = require('./community');
 const { tradePerformance } = require('./trade-performance');
 const { mountRecent } = require('./recent');
 const { createEventLog } = require('./event-log');
-const { calculateSeries } = require('./asset-intraday');
+const { calculateSeries, matchBenchmark } = require('./asset-intraday');
 
 module.exports = function mountAccounts(app, root, resolveMinute = null) {
   // ===== 服务端账户体系：注册 / 登录 / 会话 / 改密 =====
@@ -109,7 +109,9 @@ module.exports = function mountAccounts(app, root, resolveMinute = null) {
       const quotes = {};
       for (const secid of secids) if (secid) quotes[secid] = await resolveMinute(secid, day);
       const points = calculateSeries(state, quotes, { day });
-      res.json({ code: 0, day, source: 'server', points, benchmark: [], partial: points.some(point => point.partial), reason: '' });
+      const benchmarkQuotes = await resolveMinute('1.000001', day).catch(() => []);
+      const benchmark = matchBenchmark(points, benchmarkQuotes);
+      res.json({ code: 0, day, source: 'server', points, benchmark, partial: points.some(point => point.partial), reason: '' });
     } catch (error) {
       res.json({ code: 2, day, source: 'server', points: [], benchmark: [], partial: true, reason: error.message || '分钟行情获取失败' });
     }

@@ -194,6 +194,19 @@ const AssetAnalysis = (() => {
             const values = [base, ...merged.map(point => point.v)];
             chart.account = values.map(value => metric === 'pct' ? ratio(value, base) : metric === 'pnl' ? value - base : value);
             chart.ends = [clockLabel.format(merged[0].t), clockLabel.format(merged.at(-1).t)];
+            const benchmark = (server.benchmark || []).map(point => Number(point.benchmark)).filter(Number.isFinite);
+            if (benchmark.length) {
+              const first = benchmark[0];
+              const returns = benchmark.map(value => ratio(value, first));
+              chart.index = [0, ...returns];
+              element('asset-index-return').textContent = percent(returns.at(-1));
+            }
+            const latestServer = merged.at(-1);
+            const serverChange = latestServer.v - base;
+            const serverPct = ratio(latestServer.v, base);
+            element('asset-pnl').textContent = amount(serverChange);
+            element('asset-return').textContent = percent(serverPct);
+            element('asset-exposure').textContent = latestServer.r == null ? '—' : percent(latestServer.r * 100);
             draw();
           }
         }
