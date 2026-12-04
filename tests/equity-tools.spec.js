@@ -3,6 +3,38 @@ const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const { rebuildState, beijingDate } = require('../backend/modules/equity-rebuild');
 
+test('user report includes rotated account events', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'panpanle-report-'));
+  fs.writeFileSync(path.join(root, 'accounts.json'), JSON.stringify({ report_user: { created: 1 } }));
+  fs.writeFileSync(path.join(root, 'user-events.jsonl.1'), JSON.stringify({ user: 'report_user', event: 'login', ts: 1 }) + '\n');
+  const result = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'user-report.js'), 'report_user', '--json'], { encoding: 'utf8', env: { ...process.env, PANPANLE_DATA_DIR: root } });
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.stdout).events).toBe(1);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('doctor detects orphan sessions, trade snapshots and rotated events', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const crypto = require('node:crypto');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'panpanle-doctor-orphans-'));
+  fs.writeFileSync(path.join(root, 'accounts.json'), JSON.stringify({ known_user: { created: 1 } }));
+  fs.writeFileSync(path.join(root, 'sessions.json'), JSON.stringify({ live: { user: 'missing_user', expires: Date.now() + 60000 } }));
+  const tradeDir = path.join(root, 'state', 'trade');
+  fs.mkdirSync(tradeDir, { recursive: true });
+  const orphanDigest = crypto.createHash('sha256').update('missing_user').digest('hex');
+  fs.writeFileSync(path.join(tradeDir, orphanDigest + '.json'), JSON.stringify({ cash: 1 }));
+  fs.writeFileSync(path.join(root, 'user-events.jsonl.1'), JSON.stringify({ user: 'missing_user', event: 'login', ts: 1 }) + '\n');
+  const result = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'doctor.js'), '--json'], { encoding: 'utf8', env: { ...process.env, PANPANLE_DATA_DIR: root } });
+  const items = JSON.parse(result.stdout).items;
+  expect(items.find(item => item.name === '会话表').detail).toContain('孤儿 1');
+  expect(items.find(item => item.name === '交易存档').detail).toContain('孤儿 1');
+  expect(items.find(item => item.name === '账户事件').detail).toContain('孤儿 1');
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
 test('equity rebuild fills only missing days from the latest intraday point', () => {
   const value = {
     equity: [{ d: '2026-12-01', v: 100 }],
