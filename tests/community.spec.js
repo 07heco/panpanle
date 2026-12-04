@@ -274,7 +274,7 @@ test('community write limits apply per account and reject immediate duplicate po
   const suffix = Date.now().toString(36);
   const first = (await post('register', { user: '限流甲' + suffix, hash })).token;
   const second = (await post('register', { user: '限流乙' + suffix, hash })).token;
-  const board = { scope: 'all' };
+  const board = { scope: 'stock', key: '1.' + Date.now().toString().slice(-6) };
 
   const firstPost = await post('community/post', { token: first, ...board, text: '内容去重校验' });
   expect(firstPost.code).toBe(0);
@@ -284,4 +284,30 @@ test('community write limits apply per account and reject immediate duplicate po
   }
   expect(await post('community/post', { token: first, ...board, text: '第六十一条' })).toMatchObject({ code: 1, msg: '操作过于频繁，请稍后再试' });
   expect((await post('community/post', { token: second, ...board, text: '另一个账号不受影响' })).code).toBe(0);
+});
+
+test('community reports and local admin moderation hide, restore and mute', async ({ request, appUrl }) => {
+  const hash = createHash('sha256').update('community-moderation-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const author = await post('register', { user: '举报作者' + suffix, hash });
+  const reader = await post('register', { user: '举报读者' + suffix, hash });
+  const adminHash = createHash('sha256').update('admin-password').digest('hex');
+  const registeredAdmin = await post('register', { user: '恢复管理员', hash: adminHash });
+  const admin = registeredAdmin.code === 0 ? registeredAdmin : await post('login', { user: '恢复管理员', hash: adminHash });
+  const board = { scope: 'stock', key: '1.' + Date.now().toString().slice(-6) };
+  const created = await post('community/post', { token: author.token, ...board, text: '待审核帖子' });
+  expect(created.code).toBe(0);
+  expect(await post('community/report', { token: reader.token, ...board, postId: created.post.id, reason: '不友善内容' })).toMatchObject({ code: 0, reported: true });
+  expect(await post('community/report', { token: reader.token, ...board, postId: created.post.id, reason: '重复举报' })).toMatchObject({ code: 1, msg: '你已举报过这条帖子' });
+  expect(await post('community/moderation/list', { token: reader.token })).toMatchObject({ code: 1 });
+  expect(await post('community/moderation/action', { token: admin.token, ...board, postId: created.post.id, action: 'hide' })).toMatchObject({ code: 0, updated: true });
+  expect((await post('community/list', { token: reader.token, ...board })).posts).toEqual([]);
+  expect((await post('community/list', { token: author.token, ...board })).posts[0]).toMatchObject({ id: created.post.id });
+  expect(await post('community/moderation/action', { token: admin.token, ...board, postId: created.post.id, action: 'restore' })).toMatchObject({ code: 0 });
+  expect((await post('community/list', { token: reader.token, ...board })).posts).toHaveLength(1);
+  expect(await post('community/moderation/action', { token: admin.token, action: 'mute', targetUser: reader.user, durationMinutes: 5 })).toMatchObject({ code: 0 });
+  expect(await post('community/comment', { token: reader.token, ...board, postId: created.post.id, text: '被禁言评论' })).toMatchObject({ code: 1, msg: '账号暂时无法发帖或评论' });
+  expect(await post('community/moderation/action', { token: admin.token, action: 'unmute', targetUser: reader.user })).toMatchObject({ code: 0 });
+  expect((await post('community/comment', { token: reader.token, ...board, postId: created.post.id, text: '解禁后评论' })).code).toBe(0);
 });

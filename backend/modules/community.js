@@ -19,6 +19,7 @@ function imageType(bytes) {
 
 function mountCommunity(app, directory, checkToken, accounts, saveAccounts, eventLog = null) {
   const file = path.join(directory, 'community.json');
+  const moderationFile = path.join(directory, 'community-moderation.json');
   const uploads = path.join(directory, 'community-uploads');
   const uploadParser = express.json({ limit: '7mb' });
   const writeWindows = new Map();
@@ -33,6 +34,12 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     if (recent.length >= limit) throw new Error('操作过于频繁，请稍后再试');
     return { key, recent, now };
   }
+  function isAdmin(req, user) {
+    const admin = String(process.env.PANPANLE_ADMIN_USER || '').trim();
+    const remote = String(req.ip || req.socket?.remoteAddress || '').replace(/^::ffff:/, '');
+    return Boolean(user && admin && user === admin && ['127.0.0.1', '::1'].includes(remote));
+  }
+  function moderation() { return readJson(moderationFile, { reports: [], mutes: {} }); }
   function storedImage(url, user) {
     if (typeof url !== 'string' || !url.startsWith(imagePrefix)) return false;
     const filename = url.slice(imagePrefix.length);
@@ -141,8 +148,9 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
   });
   const compareNewest = (left, right) => Number(right.time) - Number(left.time)
     || (left.id === right.id ? 0 : left.id < right.id ? 1 : -1);
-  route('community/list', (body, user) => {
-    const posts = readJson(file, {})[bucket(body)] || [];
+  route('community/list', (body, user, req) => {
+    const admin = isAdmin(req, user);
+    const posts = (readJson(file, {})[bucket(body)] || []).filter(post => !post.hidden || post.user === user || admin);
     if (body.limit === undefined) return { posts: posts.slice().sort(compareNewest).slice(0, 100).map(post => decorate(post, user)) };
 
     const limit = Number(body.limit);
@@ -178,6 +186,8 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     });
   }
   edit('post', (posts, body, user, req) => {
+    const meta = moderation();
+    if ((meta.mutes[user] || 0) > Date.now()) throw new Error('账号暂时无法发帖或评论');
     const text = clip(body.text, 1000);
     const images = Array.isArray(body.images) ? body.images : [];
     if (images.length > 3 || images.some(url => !storedImage(url, user))) throw new Error('请上传本账号的图片，最多三张');
@@ -202,6 +212,8 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     });
   }
   editPost('comment', (post, body, user, req) => {
+    const meta = moderation();
+    if ((meta.mutes[user] || 0) > Date.now()) throw new Error('账号暂时无法发帖或评论');
     const text = clip(body.text, 500);
     if (!text) throw new Error('请输入评论');
     post.comments.push({ id: randomUUID(), user, text, time: Date.now() });
@@ -242,6 +254,49 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     if (liked && !post.likes.includes(user)) post.likes.push(user);
     if (!liked) post.likes = post.likes.filter(name => name !== user);
     return { liked, likes: post.likes.length };
+  });
+  route('community/report', (body, user) => {
+    const key = bucket(body);
+    const data = readJson(file, {});
+    const post = (data[key] || []).find(item => item.id === body.postId);
+    if (!post) throw new Error('帖子不存在');
+    if (post.user === user) throw new Error('不能举报自己的帖子');
+    const meta = moderation();
+    if (meta.reports.some(item => item.postId === post.id && item.key === key && item.user === user)) throw new Error('你已举报过这条帖子');
+    meta.reports.push({ id: randomUUID(), key, postId: post.id, targetUser: post.user, user, reason: clip(body.reason, 120), time: Date.now(), status: 'open' });
+    if (meta.reports.length > 2000) meta.reports.splice(0, meta.reports.length - 2000);
+    writeJson(moderationFile, meta);
+    return { reported: true };
+  });
+  route('community/moderation/list', (body, user, req) => {
+    if (!isAdmin(req, user)) throw new Error('无权查看社区举报');
+    return { reports: moderation().reports.slice(-200).reverse() };
+  });
+  route('community/moderation/action', (body, user, req) => {
+    if (!isAdmin(req, user)) throw new Error('无权管理社区内容');
+    const action = String(body.action || '');
+    const data = readJson(file, {});
+    const key = bucket(body);
+    const post = (data[key] || []).find(item => item.id === body.postId);
+    const meta = moderation();
+    if (action === 'mute' || action === 'unmute') {
+      const target = clip(body.targetUser, 20);
+      if (!target || target === user) throw new Error('禁言目标无效');
+      if (action === 'mute') {
+        const duration = Number(body.durationMinutes);
+        if (!Number.isInteger(duration) || duration < 1 || duration > 10080) throw new Error('禁言时长须为 1~10080 分钟');
+        meta.mutes[target] = Date.now() + duration * 60000;
+      } else delete meta.mutes[target];
+    } else {
+      if (!post) throw new Error('帖子不存在');
+      if (action === 'hide') post.hidden = true;
+      else if (action === 'restore') delete post.hidden;
+      else throw new Error('管理操作无效');
+      writeJson(file, data);
+      for (const report of meta.reports) if (report.postId === post.id && report.key === key && report.status === 'open') report.status = action === 'hide' ? 'hidden' : 'restored';
+    }
+    writeJson(moderationFile, meta);
+    return { updated: true };
   });
 }
 

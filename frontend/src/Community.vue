@@ -7,6 +7,7 @@ import { accountRequest, uploadCommunityImage } from './community-api';
 type Comment = { id: string; nickname: string; text: string; time?: number; avatar?: string; deleted?: boolean; mine?: boolean; canDelete?: boolean };
 type Post = Comment & { avatar: string; images: string[]; likes: number; liked: boolean; mine?: boolean; editedAt?: number; comments: Comment[] };
 type Board = { code: string; name: string };
+type Report = { id: string; key: string; postId: string; targetUser: string; user: string; reason: string; time: number; status: string };
 const params = new URLSearchParams(location.search);
 const loginUrl = '/account/?' + new URLSearchParams({
   panel: 'login',
@@ -39,6 +40,8 @@ const commentTo = shallowRef('');
 const commentText = shallowRef('');
 const editingPost = shallowRef('');
 const editText = shallowRef('');
+const reports = shallowRef<Report[]>([]);
+const moderator = shallowRef(false);
 const selection = computed(() => ({ scope: scope.value, key: scope.value === 'all' ? '' : board.value }));
 let listRequest = 0;
 let boardRequest = 0;
@@ -73,6 +76,18 @@ async function refreshVisible() {
   const visibleCount = list.value.length;
   await refresh();
   while (nextCursor.value && list.value.length < visibleCount) await refresh(true);
+}
+
+async function refreshReports() {
+  if (!token.value) return;
+  try {
+    const result = await accountRequest<{ reports: Report[] }>('community/moderation/list', {});
+    reports.value = result.reports;
+    moderator.value = true;
+  } catch {
+    moderator.value = false;
+    reports.value = [];
+  }
 }
 
 function selectScope(next: typeof scopes[number]['key']) {
@@ -168,6 +183,29 @@ function like(post: Post) {
   return act(async () => { await accountRequest('community/like', { ...selection.value, postId: post.id, liked: !post.liked }); });
 }
 
+function report(post: Post) {
+  const reason = window.prompt('请输入举报原因（可选）', '')
+  if (reason === null) return;
+  return act(async () => {
+    await accountRequest('community/report', { ...selection.value, postId: post.id, reason });
+  });
+}
+
+function moderate(item: Report, action: 'hide' | 'restore') {
+  return act(async () => {
+    await accountRequest('community/moderation/action', { scope: item.key.split(':')[0], key: item.key.split(':').slice(1).join(':'), postId: item.postId, action });
+    await refreshReports();
+  });
+}
+
+function muteReporterTarget(item: Report) {
+  return act(async () => {
+    await accountRequest('community/moderation/action', { action: 'mute', targetUser: item.targetUser, durationMinutes: 1440 });
+    message.value = '已临时禁言 24 小时';
+    await refreshReports();
+  });
+}
+
 function accountChanged() {
   const next = sessionToken();
   if (next === token.value) return;
@@ -188,6 +226,7 @@ watch(selection, () => {
 onMounted(() => {
   void changeScope();
   void refresh();
+  void refreshReports();
   document.addEventListener('panpanle:account-changed', accountChanged);
 });
 onBeforeUnmount(() => {
@@ -209,6 +248,16 @@ onBeforeUnmount(() => {
         <button v-for="item in scopes" :key="item.key" type="button" :aria-pressed="scope === item.key"
           :disabled="busy" @click="selectScope(item.key)">{{ item.label }}</button>
       </div>
+      <section v-if="moderator" class="moderation-panel" aria-label="社区举报管理">
+        <header><strong>举报管理</strong><button type="button" :disabled="busy" @click="refreshReports">刷新</button></header>
+        <p v-if="!reports.length" class="notice">暂无举报记录。</p>
+        <div v-for="item in reports" :key="item.id" class="report-row">
+          <span>{{ item.reason || '未填写原因' }} · {{ item.status === 'open' ? '待处理' : item.status === 'hidden' ? '已隐藏' : '已恢复' }}</span>
+          <button v-if="item.status !== 'hidden'" type="button" :disabled="busy" @click="moderate(item, 'hide')">隐藏</button>
+          <button v-else type="button" :disabled="busy" @click="moderate(item, 'restore')">恢复</button>
+          <button type="button" :disabled="busy" @click="muteReporterTarget(item)">禁言 24 小时</button>
+        </div>
+      </section>
       <div v-if="scope !== 'all'" class="scope-fields">
         <label v-if="scope === 'stock'">证券代码（如 1.600000）
           <input :value="board" :disabled="busy" @change="board = ($event.target as HTMLInputElement).value.trim()">
@@ -251,6 +300,7 @@ onBeforeUnmount(() => {
             <button type="button" :disabled="busy" @click="commentTo = post.id; commentText = ''">评论 {{ post.comments.length }}</button>
             <button v-if="post.mine" type="button" aria-label="编辑帖子" :disabled="busy" @click="beginEdit(post)">编辑</button>
             <button v-if="post.mine" type="button" aria-label="删除帖子" :disabled="busy" @click="removePost(post)">删除</button>
+            <button v-else type="button" aria-label="举报帖子" :disabled="busy" @click="report(post)">举报</button>
           </div>
           <div v-for="item in post.comments" :key="item.id" class="comment-row">
             <p class="post-text"><strong>{{ item.nickname }}<span v-if="item.deleted">（已注销）</span></strong> {{ item.text }}</p>
@@ -276,6 +326,11 @@ onBeforeUnmount(() => {
 .community-head h2 { color: var(--yellow); font-size: 14px; line-height: 1.4; }
 .scope-tabs, .scope-fields, .compose-actions, .post-author, .section-actions { display: flex; align-items: center; gap: 6px; }
 .scope-tabs, .scope-fields { margin-bottom: 7px; }
+.moderation-panel { margin: 8px 0; padding: 7px 0; border-block: 1px solid var(--border); }
+.moderation-panel header, .report-row { display: flex; align-items: center; gap: 6px; }
+.moderation-panel header button { margin-left: auto; }
+.report-row { flex-wrap: wrap; padding: 4px 0; }
+.report-row span { flex: 1; min-width: 160px; }
 .scope-fields { row-gap: 8px; }
 .scope-tabs button[aria-pressed="true"] { color: var(--yellow); border-color: var(--yellow); background: rgb(246 195 67 / 10%); }
 .scope-fields, .compose-actions, time { color: var(--dim); }
