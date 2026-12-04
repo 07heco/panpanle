@@ -1388,13 +1388,15 @@ body.view-user #layout, body.view-user #quote-board { display: none; }
   padding: 0 14px; height: 46px;
 }
 .txl-row:focus-within { border-color: #1e6fff; }
-.txl-ico { font-size: 15px; opacity: .75; flex-shrink: 0; }
+.txl-ico { display: grid; place-items: center; color: var(--dim); opacity: .85; flex-shrink: 0; }
+.txl-ico .tool-icon { width: 16px; height: 16px; }
 .txl-row input {
   flex: 1; min-width: 0; height: 100%; background: none; border: none; outline: none;
   color: var(--text); font-size: 14px;
 }
 .txl-row input::placeholder { color: var(--dim); }
-.txl-eye { cursor: pointer; font-size: 14px; opacity: .6; filter: grayscale(1) brightness(1.6); }
+.txl-eye { display: inline-grid; place-items: center; cursor: pointer; opacity: .8; filter: none; }
+.txl-eye .tool-icon { width: 18px; height: 18px; }
 .txl-eye:hover { opacity: 1; }
 .txl-aux { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
 .txl-remember { display: flex; align-items: center; gap: 6px; color: var(--dim); cursor: pointer; }
