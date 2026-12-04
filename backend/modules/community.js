@@ -27,6 +27,25 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     if (!imageName.test(filename)) return false;
     return readJson(path.join(uploads, filename + '.json'), null)?.user === user;
   }
+  function removeUnreferencedImages(images, data) {
+    const used = new Set();
+    for (const posts of Object.values(data)) {
+      if (!Array.isArray(posts)) continue;
+      for (const post of posts) for (const url of post.images || []) used.add(url);
+    }
+    for (const account of Object.values(accounts)) if (account.profile?.avatar) used.add(account.profile.avatar);
+    for (const url of images) {
+      if (used.has(url) || typeof url !== 'string' || !url.startsWith(imagePrefix)) continue;
+      const filename = url.slice(imagePrefix.length);
+      if (!imageName.test(filename)) continue;
+      try {
+        fs.rmSync(path.join(uploads, filename), { force: true });
+        fs.rmSync(path.join(uploads, filename + '.json'), { force: true });
+      } catch {
+        // Image cleanup is best-effort after the community record is safely saved.
+      }
+    }
+  }
   function route(endpoint, run, parser = (_req, _res, next) => next()) {
     app.post('/api/user/' + endpoint, parser, (req, res) => {
       const user = checkToken(req);
@@ -34,7 +53,9 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
       try {
         return res.json({ code: 0, ...run(req.body, user, req) });
       } catch (error) {
-        const event = endpoint === 'profile/save' ? 'profile' : endpoint === 'community/post' ? 'post' : endpoint === 'community/comment' ? 'comment' : '';
+        const event = endpoint === 'profile/save' ? 'profile'
+          : ['community/post', 'community/post/edit', 'community/post/delete'].includes(endpoint) ? 'post'
+            : ['community/comment', 'community/comment/delete'].includes(endpoint) ? 'comment' : '';
         if (event) eventLog?.append({ event, user, ok: false, reason: error.code || 'operation-failed', ip: req.ip, ua: req.headers?.['user-agent'] });
         const msg = error.code || error instanceof SyntaxError ? '数据暂不可用，请重试' : error.message;
         return res.json({ code: 1, msg });
@@ -94,9 +115,11 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
   const author = user => ({ nickname: accounts[user]?.profile?.nickname || user.slice(0, 1) + '***',
     avatar: accounts[user]?.profile?.avatar || '', deleted: Boolean(accounts[user]?.deletedAt) });
   const decorate = (entry, user) => ({
-    id: entry.id, ...author(entry.user), text: entry.text, images: entry.images, time: entry.time,
+    id: entry.id, ...author(entry.user), mine: entry.user === user,
+    text: entry.text, images: entry.images, time: entry.time, editedAt: entry.editedAt || 0,
     likes: entry.likes.length, liked: entry.likes.includes(user),
-    comments: entry.comments.map(comment => ({ id: comment.id, ...author(comment.user), text: comment.text, time: comment.time })),
+    comments: entry.comments.map(comment => ({ id: comment.id, ...author(comment.user), mine: comment.user === user,
+      canDelete: comment.user === user || entry.user === user, text: comment.text, time: comment.time })),
   });
   route('community/list', (body, user) => ({
     posts: (readJson(file, {})[bucket(body)] || []).slice(-100).reverse().map(post => decorate(post, user)),
@@ -136,6 +159,34 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     if (post.comments.length > 200) post.comments.shift();
     eventLog?.append({ event: 'comment', user, ok: true, ip: req.ip, ua: req.headers?.['user-agent'] });
     return { count: post.comments.length };
+  });
+  editPost('post/edit', (post, body, user) => {
+    if (post.user !== user) throw new Error('只能编辑自己的帖子');
+    const text = clip(body.text, 1000);
+    if (!text && !(post.images || []).length) throw new Error('请输入正文或保留图片');
+    post.text = text;
+    post.editedAt = Date.now();
+    return { post: decorate(post, user) };
+  });
+  editPost('comment/delete', (post, body, user) => {
+    const index = post.comments.findIndex(comment => comment.id === body.commentId);
+    if (index < 0) throw new Error('评论不存在');
+    const comment = post.comments[index];
+    if (comment.user !== user && post.user !== user) throw new Error('无权删除这条评论');
+    post.comments.splice(index, 1);
+    return { deleted: true };
+  });
+  route('community/post/delete', (body, user) => {
+    const data = readJson(file, {});
+    const key = bucket(body);
+    const posts = data[key] || [];
+    const index = posts.findIndex(item => item.id === body.postId);
+    if (index < 0) throw new Error('帖子不存在');
+    if (posts[index].user !== user) throw new Error('只能删除自己的帖子');
+    const [post] = posts.splice(index, 1);
+    writeJson(file, data);
+    removeUnreferencedImages(post.images || [], data);
+    return { deleted: true };
   });
   editPost('like', (post, body, user) => {
     const liked = body.liked === true;

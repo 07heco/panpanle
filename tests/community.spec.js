@@ -94,3 +94,115 @@ test('profiles and scoped community actions use the same account and validate at
   await expect(page).toHaveURL(/terminal\/\?secid=1.600000/);
   await expect(page.locator('#chart-stage')).toBeVisible();
 });
+
+test('authors can edit only their own posts within a community', async ({ request, appUrl }) => {
+  const hash = createHash('sha256').update('community-edit-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const owner = (await post('register', { user: '社区作者' + suffix, hash })).token;
+  const reader = (await post('register', { user: '社区读者' + suffix, hash })).token;
+  const board = { scope: 'stock', key: '1.600519' };
+  const image = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/4gNnAAAAAElFTkSuQmCC';
+  const upload = await post('community/upload', { token: owner, data: 'data:image/png;base64,' + image });
+  const created = await post('community/post', { token: owner, ...board, text: '原始观点', images: [upload.url] });
+  expect(created.code).toBe(0);
+
+  const edited = await post('community/post/edit', {
+    token: owner, ...board, postId: created.post.id, text: '更新后的观点',
+  });
+  expect(edited).toMatchObject({ code: 0, post: { id: created.post.id, text: '更新后的观点', images: [upload.url] } });
+
+  const denied = await post('community/post/edit', {
+    token: reader, ...board, postId: created.post.id, text: '越权修改',
+  });
+  expect(denied.code).toBe(1);
+
+  const ownerList = await post('community/list', { token: owner, ...board });
+  const readerList = await post('community/list', { token: reader, ...board });
+  expect(ownerList.posts[0]).toMatchObject({ id: created.post.id, text: '更新后的观点', mine: true });
+  expect(readerList.posts[0]).toMatchObject({ id: created.post.id, text: '更新后的观点', mine: false });
+  expect(JSON.stringify(readerList.posts[0])).not.toContain('社区作者' + suffix);
+});
+
+test('authors can delete their own posts without breaking shared community images', async ({ request, appUrl }) => {
+  const hash = createHash('sha256').update('community-delete-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const owner = (await post('register', { user: '删帖作者' + suffix, hash })).token;
+  const reader = (await post('register', { user: '删帖读者' + suffix, hash })).token;
+  const image = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/4gNnAAAAAElFTkSuQmCC';
+  const uploaded = await post('community/upload', { token: owner, data: 'data:image/png;base64,' + image });
+  expect(uploaded.code).toBe(0);
+  await post('profile/save', { token: owner, avatar: uploaded.url });
+  const board = { scope: 'stock', key: '1.600519' };
+  const created = await post('community/post', { token: owner, ...board, text: '带图帖子', images: [uploaded.url] });
+  expect(created.code).toBe(0);
+
+  const denied = await post('community/post/delete', { token: reader, ...board, postId: created.post.id });
+  expect(denied.code).toBe(1);
+  const removed = await post('community/post/delete', { token: owner, ...board, postId: created.post.id });
+  expect(removed).toMatchObject({ code: 0, deleted: true });
+  const remaining = await post('community/list', { token: reader, ...board });
+  expect(remaining.posts.some(item => item.id === created.post.id)).toBe(false);
+  expect((await request.get(appUrl + uploaded.url)).status()).toBe(200);
+
+  const orphan = await post('community/upload', { token: owner, data: 'data:image/png;base64,' + image });
+  const orphanPost = await post('community/post', { token: owner, ...board, text: '独立图片', images: [orphan.url] });
+  await post('community/post/delete', { token: owner, ...board, postId: orphanPost.post.id });
+  expect((await request.get(appUrl + orphan.url)).status()).toBe(404);
+});
+
+test('comment authors and post authors can remove comments but unrelated users cannot', async ({ request, appUrl }) => {
+  const hash = createHash('sha256').update('community-comment-delete-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const author = (await post('register', { user: '楼主' + suffix, hash })).token;
+  const commenter = (await post('register', { user: '评论者' + suffix, hash })).token;
+  const stranger = (await post('register', { user: '路人' + suffix, hash })).token;
+  const board = { scope: 'stock', key: '1.600519' };
+  const created = await post('community/post', { token: author, ...board, text: '讨论' });
+  const comment = await post('community/comment', { token: commenter, ...board, postId: created.post.id, text: '待删除评论' });
+  expect(comment.code).toBe(0);
+  const listed = await post('community/list', { token: stranger, ...board });
+  const commentId = listed.posts[0].comments[0].id;
+
+  expect(listed.posts[0].comments[0]).toMatchObject({ mine: false, canDelete: false });
+  expect(await post('community/comment/delete', { token: stranger, ...board, postId: created.post.id, commentId })).toMatchObject({ code: 1 });
+  expect(await post('community/comment/delete', { token: commenter, ...board, postId: created.post.id, commentId })).toMatchObject({ code: 0, deleted: true });
+
+  const second = await post('community/comment', { token: commenter, ...board, postId: created.post.id, text: '楼主可管理' });
+  expect(second.code).toBe(0);
+  const latest = await post('community/list', { token: author, ...board });
+  const secondId = latest.posts[0].comments[0].id;
+  expect(latest.posts[0].comments[0]).toMatchObject({ mine: false, canDelete: true });
+  expect(await post('community/comment/delete', { token: author, ...board, postId: created.post.id, commentId: secondId })).toMatchObject({ code: 0, deleted: true });
+  expect((await post('community/list', { token: author, ...board })).posts[0].comments).toEqual([]);
+});
+
+test('community post authors can edit posts and moderate comments from the page', async ({ request, appUrl, page }) => {
+  const hash = createHash('sha256').update('community-page-management-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const owner = (await post('register', { user: '页面楼主' + suffix, hash })).token;
+  const commenter = (await post('register', { user: '页面评论者' + suffix, hash })).token;
+  const board = { scope: 'stock', key: '1.600519' };
+  const created = await post('community/post', { token: owner, ...board, text: '页面旧正文' });
+  await post('community/comment', { token: commenter, ...board, postId: created.post.id, text: '需要管理的评论' });
+
+  await page.addInitScript(token => localStorage.setItem('tdx_token', token), owner);
+  page.on('dialog', dialog => dialog.accept());
+  await page.goto(appUrl + '/community/?secid=1.600519');
+  const article = page.locator('article').filter({ hasText: '页面旧正文' });
+  await expect(article.getByRole('button', { name: '编辑帖子' })).toBeVisible();
+  await expect(article.getByRole('button', { name: '删除帖子' })).toBeVisible();
+  await article.getByRole('button', { name: '编辑帖子' }).click();
+  await page.getByLabel('编辑正文').fill('页面新正文');
+  await page.getByRole('button', { name: '保存修改' }).click();
+  await expect(page.locator('article').filter({ hasText: '页面新正文' })).toBeVisible();
+
+  const updated = page.locator('article').filter({ hasText: '页面新正文' });
+  await updated.getByRole('button', { name: '删除评论' }).click();
+  await expect(updated.getByText('需要管理的评论')).toHaveCount(0);
+  await updated.getByRole('button', { name: '删除帖子' }).click();
+  await expect(page.locator('article').filter({ hasText: '页面新正文' })).toHaveCount(0);
+});

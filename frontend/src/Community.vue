@@ -4,8 +4,8 @@ import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
 import { apiJson, errorMessage } from './api';
 import { accountRequest, uploadCommunityImage } from './community-api';
 
-type Comment = { id: string; nickname: string; text: string; time?: number; avatar?: string; deleted?: boolean };
-type Post = Comment & { avatar: string; images: string[]; likes: number; liked: boolean; comments: Comment[] };
+type Comment = { id: string; nickname: string; text: string; time?: number; avatar?: string; deleted?: boolean; mine?: boolean; canDelete?: boolean };
+type Post = Comment & { avatar: string; images: string[]; likes: number; liked: boolean; mine?: boolean; editedAt?: number; comments: Comment[] };
 type Board = { code: string; name: string };
 const params = new URLSearchParams(location.search);
 const loginUrl = '/account/?' + new URLSearchParams({
@@ -36,6 +36,8 @@ const loading = shallowRef(false);
 const message = shallowRef('');
 const commentTo = shallowRef('');
 const commentText = shallowRef('');
+const editingPost = shallowRef('');
+const editText = shallowRef('');
 const selection = computed(() => ({ scope: scope.value, key: scope.value === 'all' ? '' : board.value }));
 let listRequest = 0;
 let boardRequest = 0;
@@ -117,6 +119,34 @@ function comment(post: Post) {
   });
 }
 
+function beginEdit(post: Post) {
+  editingPost.value = post.id;
+  editText.value = post.text;
+}
+
+function saveEdit(post: Post) {
+  const text = editText.value;
+  return act(async () => {
+    await accountRequest('community/post/edit', { ...selection.value, postId: post.id, text });
+    editingPost.value = '';
+    editText.value = '';
+  });
+}
+
+function removePost(post: Post) {
+  if (!window.confirm('确定删除这条帖子？')) return;
+  return act(async () => {
+    await accountRequest('community/post/delete', { ...selection.value, postId: post.id });
+  });
+}
+
+function removeComment(post: Post, item: Comment) {
+  if (!window.confirm('确定删除这条评论？')) return;
+  return act(async () => {
+    await accountRequest('community/comment/delete', { ...selection.value, postId: post.id, commentId: item.id });
+  });
+}
+
 function like(post: Post) {
   return act(async () => { await accountRequest('community/like', { ...selection.value, postId: post.id, liked: !post.liked }); });
 }
@@ -126,6 +156,7 @@ function accountChanged() {
   if (next === token.value) return;
   token.value = next;
   text.value = commentText.value = commentTo.value = '';
+  editingPost.value = editText.value = '';
   files.value = [];
   message.value = '';
   void refresh();
@@ -134,6 +165,7 @@ function accountChanged() {
 watch(selection, () => {
   message.value = '';
   commentTo.value = commentText.value = '';
+  editingPost.value = editText.value = '';
   void refresh();
 });
 onMounted(() => {
@@ -190,13 +222,23 @@ onBeforeUnmount(() => {
             <strong>{{ post.nickname }}<span v-if="post.deleted">（已注销）</span></strong>
             <time v-if="post.time" :datetime="new Date(post.time).toISOString()">{{ displayPostTime(post.time) }}</time>
           </header>
-          <p class="post-text">{{ post.text }}</p>
+          <p v-if="editingPost !== post.id" class="post-text">{{ post.text }} <small v-if="post.editedAt">（已编辑）</small></p>
+          <form v-else class="form-panel" @submit.prevent="saveEdit(post)">
+            <label>编辑正文 <textarea v-model="editText" :disabled="busy" maxlength="1000" rows="3"></textarea></label>
+            <button type="submit" :disabled="busy || !editText.trim()">保存修改</button>
+            <button type="button" :disabled="busy" @click="editingPost = ''; editText = ''">取消</button>
+          </form>
           <img v-for="image in post.images" :key="image" :src="image" alt="帖子图片" class="post-image" loading="lazy">
           <div class="section-actions">
             <button type="button" :aria-pressed="post.liked" :disabled="busy" @click="like(post)">点赞 {{ post.likes }}</button>
             <button type="button" :disabled="busy" @click="commentTo = post.id; commentText = ''">评论 {{ post.comments.length }}</button>
+            <button v-if="post.mine" type="button" aria-label="编辑帖子" :disabled="busy" @click="beginEdit(post)">编辑</button>
+            <button v-if="post.mine" type="button" aria-label="删除帖子" :disabled="busy" @click="removePost(post)">删除</button>
           </div>
-          <p v-for="item in post.comments" :key="item.id" class="post-text"><strong>{{ item.nickname }}<span v-if="item.deleted">（已注销）</span></strong> {{ item.text }}</p>
+          <div v-for="item in post.comments" :key="item.id" class="comment-row">
+            <p class="post-text"><strong>{{ item.nickname }}<span v-if="item.deleted">（已注销）</span></strong> {{ item.text }}</p>
+            <button v-if="item.canDelete" type="button" aria-label="删除评论" :disabled="busy" @click="removeComment(post, item)">删除</button>
+          </div>
           <form v-if="commentTo === post.id" class="form-panel" @submit.prevent="comment(post)">
             <label>评论内容 <textarea v-model="commentText" :disabled="busy" maxlength="500" rows="2"></textarea></label>
             <button type="submit" :disabled="busy || !commentText.trim()">发送评论</button>
@@ -230,6 +272,9 @@ onBeforeUnmount(() => {
 .post-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0; }
 .post-image { display: inline-block; width: auto; max-width: min(100%, 240px); max-height: 200px; margin-right: 6px; object-fit: contain; }
 .section-actions { padding-top: 4px; border-top: 1px solid var(--border); }
+.comment-row { display: flex; align-items: center; gap: 8px; }
+.comment-row .post-text { flex: 1; min-width: 0; }
+.comment-row button { flex: none; }
 .section-actions [aria-pressed="true"] { color: #ffb84d; }
 button, :is(input, textarea, select) { padding: 3px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); font: inherit; }
 button { cursor: pointer; }
