@@ -79,7 +79,7 @@ test('profiles and scoped community actions use the same account and validate at
   await expect(article.getByRole('button', { name: '编辑帖子' })).toHaveCount(0);
   await expect(article.getByRole('button', { name: '删除帖子' })).toHaveCount(0);
   await expect(article.getByText('样本评论')).toBeVisible();
-  await expect(article.locator('time')).toHaveAttribute('datetime', /T/);
+  await expect(article.locator('.post-author time')).toHaveAttribute('datetime', /T/);
   await expect(article.getByRole('button', { name: '点赞 1' })).toHaveAttribute('aria-pressed', 'true');
   await article.getByRole('button', { name: '点赞 1' }).click();
   await expect(article.getByRole('button', { name: '点赞 0' })).toBeVisible();
@@ -391,6 +391,20 @@ test('community supports one-level replies to comments and rejects invalid reply
   expect(await post('community/comment', { token: replier.token, ...board, postId: created.post.id, parentCommentId: 'missing-comment', text: '非法回复' })).toMatchObject({ code: 1, msg: '被回复的评论不存在' });
   const latest = (await post('community/list', { token: owner.token, ...board })).posts[0];
   expect(latest.comments[1]).toMatchObject({ text: '回复第一条', parentCommentId: parentId, replyToNickname: '首位用户' });
+});
+
+test('community marks post authors on comments without exposing account names', async ({ request, appUrl }) => {
+  const hash = createHash('sha256').update('community-comment-author-badge-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const ownerName = '评论作者身份' + suffix;
+  const owner = await post('register', { user: ownerName, hash });
+  const board = { scope: 'stock', key: '1.' + Date.now().toString().slice(-6) };
+  const created = await post('community/post', { token: owner.token, ...board, text: '作者标记测试帖子' });
+  await post('community/comment', { token: owner.token, ...board, postId: created.post.id, text: '作者自己的评论' });
+  const comment = (await post('community/list', { token: owner.token, ...board })).posts[0].comments[0];
+  expect(comment).toMatchObject({ nickname: '用户', isAuthor: true, text: '作者自己的评论' });
+  expect(JSON.stringify(comment)).not.toContain(ownerName);
 });
 
 test('community supports follows and personal activity summaries', async ({ request, appUrl }) => {

@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
 import { apiJson, errorMessage } from './api';
 import { accountRequest, uploadCommunityImage } from './community-api';
 
-type Comment = { id: string; nickname: string; text: string; time?: number; avatar?: string; deleted?: boolean; mine?: boolean; canDelete?: boolean; parentCommentId?: string; replyToNickname?: string };
+type Comment = { id: string; nickname: string; text: string; time?: number; avatar?: string; deleted?: boolean; isAuthor?: boolean; mine?: boolean; canDelete?: boolean; parentCommentId?: string; replyToNickname?: string };
 type Post = Comment & { avatar: string; images: string[]; likes: number; liked: boolean; mine?: boolean; editedAt?: number; comments: Comment[] };
 type Board = { code: string; name: string };
 type Report = { id: string; key: string; postId: string; targetUser: string; user: string; reason: string; time: number; status: string };
@@ -426,13 +426,27 @@ onBeforeUnmount(() => {
             <button v-if="post.mine" type="button" aria-label="删除帖子" :disabled="busy" @click="removePost(post)">删除</button>
             <button v-else type="button" aria-label="举报帖子" :disabled="busy" @click="report(post)">举报</button>
           </div>
-          <div v-for="item in post.comments" :key="item.id" class="comment-row" :class="{ 'comment-reply': item.parentCommentId }">
-            <img v-if="item.avatar" :src="item.avatar" alt="" class="comment-avatar">
-            <span v-else class="comment-avatar comment-avatar-placeholder" aria-hidden="true">{{ item.nickname.slice(0, 1) }}</span>
-            <p class="post-text"><strong>{{ item.nickname }}<span v-if="item.deleted">（已注销）</span></strong><span v-if="item.replyToNickname" class="reply-target"> 回复 {{ item.replyToNickname }}</span> {{ item.text }}</p>
-            <button v-if="!item.parentCommentId" type="button" aria-label="回复评论" :disabled="busy" @click="reply(post, item)">回复</button>
-            <button v-if="item.canDelete" type="button" aria-label="删除评论" :disabled="busy" @click="removeComment(post, item)">删除</button>
-          </div>
+          <section class="comment-section" aria-label="评论列表">
+            <header class="comment-summary"><strong>评论</strong><span>{{ post.comments.length }}</span></header>
+            <div class="comment-list" role="list">
+              <div v-for="item in post.comments" :key="item.id" class="comment-row" :class="{ 'comment-reply': item.parentCommentId }" role="listitem">
+                <img v-if="item.avatar" :src="item.avatar" alt="" class="comment-avatar">
+                <span v-else class="comment-avatar comment-avatar-placeholder" aria-hidden="true">{{ item.nickname.slice(0, 1) }}</span>
+                <div class="comment-content">
+                  <div class="comment-meta">
+                    <strong class="comment-author">{{ item.nickname }}<span v-if="item.deleted">（已注销）</span></strong>
+                    <span v-if="item.isAuthor" class="author-badge">作者</span>
+                  </div>
+                  <p class="comment-body"><span v-if="item.replyToNickname" class="reply-target">回复 {{ item.replyToNickname }}：</span>{{ item.text }}</p>
+                  <div class="comment-footer">
+                    <time v-if="item.time" :datetime="new Date(item.time).toISOString()">{{ displayPostTime(item.time) }}</time>
+                    <button v-if="!item.parentCommentId" class="comment-action" type="button" aria-label="回复评论" :disabled="busy" @click="reply(post, item)">回复</button>
+                    <button v-if="item.canDelete" class="comment-action comment-action-danger" type="button" aria-label="删除评论" :disabled="busy" @click="removeComment(post, item)">删除</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
           <form v-if="commentTo === post.id" class="form-panel" @submit.prevent="comment(post)">
             <label>{{ replyingTo ? `回复 ${replyingTo.nickname}` : '评论内容' }} <textarea v-model="commentText" :disabled="busy" maxlength="500" rows="2"></textarea></label>
             <button type="submit" :disabled="busy || !commentText.trim()">发送评论</button>
@@ -490,13 +504,26 @@ onBeforeUnmount(() => {
 .post-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0; }
 .post-image { display: inline-block; width: auto; max-width: min(100%, 240px); max-height: 200px; margin-right: 6px; object-fit: contain; }
 .section-actions { margin-top: 14px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--border) 75%, transparent); }
-.comment-row { display: flex; align-items: flex-start; gap: 8px; }
-.comment-reply { margin-left: 34px; }
-.comment-avatar { flex: none; width: 26px; height: 26px; border-radius: 8px; object-fit: cover; }
-.comment-avatar-placeholder { display: grid; place-items: center; background: #315d8c; color: white; font-size: 12px; font-weight: 700; }
-.reply-target { color: #91a9c3; font-size: 12px; }
-.comment-row .post-text { flex: 1; min-width: 0; }
-.comment-row button { flex: none; }
+.comment-section { margin-top: 16px; }
+.comment-summary { display: flex; align-items: baseline; gap: 6px; padding: 12px 0 8px; color: #e5edf6; font-size: 14px; }
+.comment-summary span { color: #8193a7; font-size: 12px; font-variant-numeric: tabular-nums; }
+.comment-list { border-top: 1px solid #273547; }
+.comment-row { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: flex-start; gap: 12px; padding: 15px 0; border-bottom: 1px solid #273547; }
+.comment-row:last-child { border-bottom: 0; }
+.comment-reply { padding-left: 48px; }
+.comment-avatar { flex: none; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
+.comment-avatar-placeholder { display: grid; place-items: center; background: #315d8c; color: white; font-size: 14px; font-weight: 700; }
+.comment-content { min-width: 0; }
+.comment-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-height: 20px; }
+.comment-author { color: #aebdcd; font-size: 14px; font-weight: 650; }
+.author-badge { padding: 2px 6px; border-radius: 999px; background: rgb(241 199 91 / 15%); color: #f1c75b; font-size: 10px; font-weight: 700; }
+.comment-body { margin: 4px 0 8px; color: #edf2f7; font-size: 15px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.reply-target { color: #91a9c3; }
+.comment-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: #8193a7; font-size: 11px; }
+.comment-footer time { color: inherit; font-variant-numeric: tabular-nums; }
+.comment-action { min-height: 28px; padding: 3px 6px; border-color: transparent; background: transparent; color: #9aabbc; font-size: 12px; }
+.comment-action:hover:not(:disabled) { color: #f1c75b; background: #202c3a; transform: none; }
+.comment-action-danger:hover:not(:disabled) { color: #f08b8b; }
 .section-actions [aria-pressed="true"] { color: #ffb84d; }
 button, :is(input, textarea, select) { padding: 7px 10px; border: 1px solid #314154; border-radius: 8px; background: #151e29; color: var(--text); font: inherit; transition: border-color .18s, background .18s, transform .18s; }
 button { cursor: pointer; }
@@ -511,6 +538,7 @@ textarea { width: 100%; resize: vertical; }
   .scope-fields label { width: 100%; }
   .community-layout :is(input:not([type="file"]), select, textarea) { max-width: 100%; font-size: 16px; }
   .community-layout button { min-height: 44px; }
+  .comment-action { min-height: 44px; }
   .analytics-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .analytics-post { grid-template-columns: 24px 1fr; }
   .analytics-post small { grid-column: 2; }

@@ -156,7 +156,7 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     const byId = new Map(entry.comments.map(comment => [comment.id, comment]));
     return entry.comments.map(comment => {
       const parent = byId.get(comment.parentCommentId);
-      return { id: comment.id, ...author(comment.user), mine: comment.user === user,
+      return { id: comment.id, ...author(comment.user), isAuthor: comment.user === entry.user, mine: comment.user === user,
         canDelete: comment.user === user || entry.user === user, text: comment.text, time: comment.time,
         ...(parent ? { parentCommentId: parent.id, replyToNickname: author(parent.user).nickname } : {}) };
     });
