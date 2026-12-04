@@ -132,6 +132,15 @@ module.exports = function mountAccounts(app, root, resolveMinute = null) {
     const result = eventLog.read({ user, event: body.event, ok: body.ok, since: body.since, until: body.until, limit: body.limit });
     res.json({ code: 0, user, ...result });
   });
+  app.post('/api/user/events/summary', (req, res) => {
+    const user = checkToken(req);
+    if (!user) return res.json({ code: 1, msg: '请先登录后再查看摘要' });
+    const events = eventLog.read({ user, limit: 5000 }).list;
+    const since = Date.now() - 24 * 3600 * 1000;
+    const recentFails = events.filter(item => item.event === 'login' && item.ok === false && item.ts >= since);
+    const devices = [...new Set(events.filter(item => item.event === 'login' && item.ok).map(item => `${item.ip || ''}|${item.ua || ''}`))];
+    res.json({ code: 0, user, suspicious: recentFails.length >= 5, fails24h: recentFails.length, devices: devices.length, lastFailIp: recentFails.at(-1)?.ip || '' });
+  });
   app.post('/api/user/account', (req, res) => {
     const user = checkToken(req);
     if (!user || !accounts[user]) return res.json({ code: 1, msg: '请先登录后再查看账户信息' });

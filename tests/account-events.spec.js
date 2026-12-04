@@ -59,6 +59,15 @@ appTest('account endpoints record and expose only the current account events', a
   appExpect(raw).not.toContain('event-password');
 });
 
+appTest('security summary flags repeated recent login failures', async ({ request, appUrl }) => {
+  const hash = createHash('sha256').update('security-password').digest('hex');
+  const registered = await (await request.post(appUrl + '/api/user/register', { data: { user: '安全摘要用户', hash } })).json();
+  for (let i = 0; i < 5; i++) await request.post(appUrl + '/api/user/login', { data: { user: '安全摘要用户', hash: '0'.repeat(64) } });
+  const summary = await (await request.post(appUrl + '/api/user/events/summary', { data: { token: registered.token } })).json();
+  appExpect(summary.code).toBe(0);
+  appExpect(summary.suspicious).toBe(true);
+});
+
 appTest('event filters accept boolean strings and rotated logs remain queryable', async ({ request, appUrl, appInstance }) => {
   const logFile = path.join(appInstance.dataDir, 'user-events.jsonl');
   await fs.mkdir(appInstance.dataDir, { recursive: true });

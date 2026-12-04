@@ -25,8 +25,8 @@ const AccountRecord = {
     if (status) status.textContent = '正在读取…';
     try {
       const token = UserMod.token();
-      const [account, events] = await Promise.all([
-        UserMod.call('account', { token }), UserMod.call('events', { token, limit: 40 })
+      const [account, events, security] = await Promise.all([
+        UserMod.call('account', { token }), UserMod.call('events', { token, limit: 40 }), UserMod.call('events/summary', { token })
       ]);
       if (token !== UserMod.token()) return;
       if (account.code !== 0 || events.code !== 0) throw new Error(account.msg || events.msg || '读取失败');
@@ -39,7 +39,7 @@ const AccountRecord = {
       table.innerHTML = '<thead><tr><th>时间</th><th>事件</th><th>结果</th><th>来源</th></tr></thead><tbody>' +
         (events.list || []).slice().reverse().map(item => `<tr><td>${this.esc(this.time(item.ts))}</td><td>${this.esc(labels[item.event] || item.event)}</td><td>${item.ok === false ? '失败' : '成功'}</td><td>${this.esc(item.ip || item.ua || '—')}</td></tr>`).join('') +
         '</tbody>';
-      if (status) status.textContent = a.deletedAt ? '账号已注销，数据已保留' : `最近 ${events.list?.length || 0} 条事件`;
+      if (status) status.textContent = security.suspicious ? `最近 24 小时失败登录 ${security.fails24h} 次` : (a.deletedAt ? '账号已注销，数据已保留' : `最近 ${events.list?.length || 0} 条事件`);
     } catch (error) {
       if (status) status.textContent = error.message || '账户档案读取失败';
     }
