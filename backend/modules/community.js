@@ -121,9 +121,34 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     comments: entry.comments.map(comment => ({ id: comment.id, ...author(comment.user), mine: comment.user === user,
       canDelete: comment.user === user || entry.user === user, text: comment.text, time: comment.time })),
   });
-  route('community/list', (body, user) => ({
-    posts: (readJson(file, {})[bucket(body)] || []).slice(-100).reverse().map(post => decorate(post, user)),
-  }));
+  const compareNewest = (left, right) => Number(right.time) - Number(left.time)
+    || (left.id === right.id ? 0 : left.id < right.id ? 1 : -1);
+  route('community/list', (body, user) => {
+    const posts = readJson(file, {})[bucket(body)] || [];
+    if (body.limit === undefined) return { posts: posts.slice().sort(compareNewest).slice(0, 100).map(post => decorate(post, user)) };
+
+    const limit = Number(body.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new Error('每页数量须为 1~50');
+    let cursor = null;
+    if (body.cursor !== undefined && body.cursor !== null) {
+      if (typeof body.cursor !== 'string' || body.cursor.length > 256) throw new Error('分页位置无效');
+      try { cursor = JSON.parse(Buffer.from(body.cursor, 'base64url').toString('utf8')); }
+      catch { throw new Error('分页位置无效'); }
+      if (!cursor || !Number.isFinite(cursor.time) || typeof cursor.id !== 'string' || !cursor.id || cursor.id.length > 80) {
+        throw new Error('分页位置无效');
+      }
+    }
+    const ordered = posts.slice().sort(compareNewest).filter(post => !cursor
+      || Number(post.time) < cursor.time || (Number(post.time) === cursor.time && post.id < cursor.id));
+    const page = ordered.slice(0, limit + 1);
+    const hasMore = page.length > limit;
+    const visible = page.slice(0, limit);
+    const last = visible[visible.length - 1];
+    const nextCursor = hasMore && last
+      ? Buffer.from(JSON.stringify({ time: Number(last.time), id: last.id })).toString('base64url')
+      : null;
+    return { posts: visible.map(post => decorate(post, user)), nextCursor };
+  });
   function edit(endpoint, apply) {
     route('community/' + endpoint, (body, user, req) => {
       const data = readJson(file, {});
@@ -139,7 +164,8 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     const images = Array.isArray(body.images) ? body.images : [];
     if (images.length > 3 || images.some(url => !storedImage(url, user))) throw new Error('请上传本账号的图片，最多三张');
     if (!text && !images.length) throw new Error('请输入正文或上传图片');
-    const post = { id: randomUUID(), user, text, images, time: Date.now(), comments: [], likes: [] };
+    const latestTime = posts.reduce((latest, item) => Math.max(latest, Number(item.time) || 0), 0);
+    const post = { id: randomUUID(), user, text, images, time: Math.max(Date.now(), latestTime + 1), comments: [], likes: [] };
     posts.push(post);
     if (posts.length > 500) posts.shift();
     eventLog?.append({ event: 'post', user, ok: true, scope: body.scope || 'all', key: body.key || '', count: images.length, ip: req.ip, ua: req.headers?.['user-agent'] });

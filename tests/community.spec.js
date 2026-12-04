@@ -206,3 +206,55 @@ test('community post authors can edit posts and moderate comments from the page'
   await updated.getByRole('button', { name: '删除帖子' }).click();
   await expect(page.locator('article').filter({ hasText: '页面新正文' })).toHaveCount(0);
 });
+
+test('community list supports stable cursor pages and preserves the default response', async ({ request, appUrl }) => {
+  const hash = createHash('sha256').update('community-pagination-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const token = (await post('register', { user: '分页测试' + suffix, hash })).token;
+  const board = { scope: 'stock', key: '1.' + Date.now().toString().slice(-6) };
+  for (let index = 0; index < 35; index++) {
+    const created = await post('community/post', { token, ...board, text: '分页帖子' + index });
+    expect(created.code).toBe(0);
+  }
+
+  const legacy = await post('community/list', { token, ...board });
+  expect(legacy.posts).toHaveLength(35);
+  expect(legacy).not.toHaveProperty('nextCursor');
+
+  const first = await post('community/list', { token, ...board, limit: 12 });
+  expect(first.posts).toHaveLength(12);
+  expect(typeof first.nextCursor).toBe('string');
+  const pages = [...first.posts];
+  const inserted = await post('community/post', { token, ...board, text: '分页后新增帖子' });
+  expect(inserted.code).toBe(0);
+  let cursor = first.nextCursor;
+  while (cursor) {
+    const next = await post('community/list', { token, ...board, limit: 12, cursor });
+    pages.push(...next.posts);
+    cursor = next.nextCursor;
+  }
+  expect(new Set(pages.map(item => item.id)).size).toBe(35);
+  expect(pages.map(item => item.id)).toEqual(legacy.posts.map(item => item.id));
+  expect(pages.some(item => item.id === inserted.post.id)).toBe(false);
+  expect(await post('community/list', { token, ...board, limit: 12, cursor: 'invalid' })).toMatchObject({ code: 1 });
+});
+
+test('community page appends the next post page without replacing visible posts', async ({ request, appUrl, page }) => {
+  const hash = createHash('sha256').update('community-page-pagination-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const token = (await post('register', { user: '页面分页' + suffix, hash })).token;
+  const secid = '1.' + Date.now().toString().slice(-6);
+  for (let index = 0; index < 35; index++) {
+    await post('community/post', { token, scope: 'stock', key: secid, text: '页面分页帖子' + index });
+  }
+
+  await page.addInitScript(value => localStorage.setItem('tdx_token', value), token);
+  await page.goto(appUrl + '/community/?secid=' + secid);
+  await expect(page.locator('article')).toHaveCount(30);
+  await page.getByRole('button', { name: '加载更多' }).click();
+  await expect(page.locator('article')).toHaveCount(35);
+  await expect(page.getByRole('button', { name: '加载更多' })).toHaveCount(0);
+  await expect(page.locator('article').getByText('页面分页帖子0', { exact: true })).toHaveCount(1);
+});

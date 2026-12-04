@@ -33,6 +33,7 @@ const files = shallowRef<File[]>([]);
 const list = shallowRef<Post[]>([]);
 const busy = shallowRef(false);
 const loading = shallowRef(false);
+const nextCursor = shallowRef<string | null>(null);
 const message = shallowRef('');
 const commentTo = shallowRef('');
 const commentText = shallowRef('');
@@ -42,15 +43,25 @@ const selection = computed(() => ({ scope: scope.value, key: scope.value === 'al
 let listRequest = 0;
 let boardRequest = 0;
 
-async function refresh() {
+async function refresh(append = false) {
+  if (append && !nextCursor.value) return;
   const request = ++listRequest;
   const current = selection.value;
-  list.value = [];
+  const cursor = append ? nextCursor.value : null;
+  if (!append) {
+    list.value = [];
+    nextCursor.value = null;
+  }
   if (!token.value || (current.scope !== 'all' && !current.key)) { loading.value = false; return; }
   loading.value = true;
   try {
-    const result = await accountRequest<{ posts: Post[] }>('community/list', current);
-    if (request === listRequest) list.value = result.posts;
+    const result = await accountRequest<{ posts: Post[]; nextCursor?: string | null }>('community/list', {
+      ...current, limit: 30, ...(cursor ? { cursor } : {}),
+    });
+    if (request === listRequest) {
+      list.value = append ? [...list.value, ...result.posts] : result.posts;
+      nextCursor.value = result.nextCursor || null;
+    }
   } catch (cause) {
     if (request === listRequest) message.value = errorMessage(cause);
   } finally {
@@ -184,7 +195,7 @@ onBeforeUnmount(() => {
   <section class="community-layout">
     <header class="community-head">
       <h2>💬 社区</h2>
-      <button v-if="token" type="button" aria-label="刷新帖子" :disabled="busy || loading" @click="refresh">↻</button>
+      <button v-if="token" type="button" aria-label="刷新帖子" :disabled="busy || loading" @click="() => refresh()">↻</button>
     </header>
     <p v-if="!token" class="notice"><a :href="loginUrl">登录后查看社区</a></p>
     <template v-else>
@@ -245,6 +256,9 @@ onBeforeUnmount(() => {
             <button type="button" @click="commentTo = ''; commentText = ''">取消</button>
           </form>
         </article>
+        <button v-if="nextCursor" type="button" class="load-more" :disabled="busy || loading" @click="() => refresh(true)">
+          {{ loading ? '正在加载…' : '加载更多' }}
+        </button>
       </template>
     </template>
   </section>
@@ -288,4 +302,5 @@ textarea { width: 100%; resize: vertical; }
   .community-layout button { min-height: 44px; }
 }
 .notice { padding: 8px 0; }
+.load-more { display: block; min-width: 120px; margin: 10px auto; }
 </style>
