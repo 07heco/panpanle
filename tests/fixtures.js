@@ -34,6 +34,7 @@ const test = base.extend({
           PANPANLE_RELEASES_DIR: path.join(root, 'releases'),
           PANPANLE_OFFLINE_DIR: path.join(__dirname, 'fixtures', 'offline'),
           PANPANLE_MYSQL_HISTORY_URL: '',
+          PANPANLE_ADMIN_USER: '恢复管理员',
           PANPANLE_TEST_QUOTE_LISTING: JSON.stringify(quoteListing),
           PANPANLE_TEST_SINA_BOARDS: JSON.stringify(sinaBoards),
           PANPANLE_TEST_TRENDS: JSON.stringify(trendsFixture),

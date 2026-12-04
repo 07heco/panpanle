@@ -80,3 +80,28 @@ appTest('soft deletion invalidates the account and excludes it from the ranking'
   const login = await (await request.post(appUrl + '/api/user/login', { data: { user: '注销用户', hash } })).json();
   appExpect(login.code).toBe(1);
 });
+
+appTest('password change keeps the current session and invalidates other devices', async ({ request, appUrl }) => {
+  const oldHash = createHash('sha256').update('old-password').digest('hex');
+  const newHash = createHash('sha256').update('new-password').digest('hex');
+  const registered = await (await request.post(appUrl + '/api/user/register', { data: { user: '改密用户', hash: oldHash } })).json();
+  const second = await (await request.post(appUrl + '/api/user/login', { data: { user: '改密用户', hash: oldHash } })).json();
+  const changed = await (await request.post(appUrl + '/api/user/password', { data: { token: registered.token, oldHash, newHash } })).json();
+  appExpect(changed.code).toBe(0);
+  appExpect((await (await request.post(appUrl + '/api/user/session', { data: { token: registered.token } })).json()).code).toBe(0);
+  appExpect((await (await request.post(appUrl + '/api/user/session', { data: { token: second.token } })).json()).code).toBe(1);
+  appExpect((await (await request.post(appUrl + '/api/user/login', { data: { user: '改密用户', hash: newHash } })).json()).code).toBe(0);
+});
+
+appTest('admin restore requires configured local admin and never revives prior sessions', async ({ request, appUrl }) => {
+  const adminHash = createHash('sha256').update('admin-password').digest('hex');
+  const userHash = createHash('sha256').update('user-password').digest('hex');
+  const admin = await (await request.post(appUrl + '/api/user/register', { data: { user: '恢复管理员', hash: adminHash } })).json();
+  const user = await (await request.post(appUrl + '/api/user/register', { data: { user: '待恢复账号', hash: userHash } })).json();
+  await request.post(appUrl + '/api/user/remove', { data: { token: user.token, hash: userHash } });
+  const restored = await (await request.post(appUrl + '/api/user/account/restore', { data: { token: admin.token, user: '待恢复账号' } })).json();
+  appExpect(restored.code).toBe(0);
+  appExpect((await (await request.post(appUrl + '/api/user/session', { data: { token: user.token } })).json()).code).toBe(1);
+  const result = await (await request.post(appUrl + '/api/user/login', { data: { user: '待恢复账号', hash: userHash } })).json();
+  appExpect(result.code).toBe(0);
+});

@@ -37,6 +37,8 @@ module.exports = function mountAccounts(app, root) {
     const t = req.body && req.body.token;
     const s = typeof t === 'string' && sessions[t];
     if (!s || s.expires < Date.now()) return null;
+    const account = accounts[s.user];
+    if (!account || account.deletedAt || (s.version || 0) !== (account.sessionVersion || 0)) return null;
     return s.user;
   }
 
@@ -53,7 +55,7 @@ module.exports = function mountAccounts(app, root) {
     accounts[u] = { salt, hash: sha(salt + h), created: Date.now() };
     saveAccounts();
     const token = crypto.randomBytes(24).toString('hex');
-    sessions[token] = { user: u, expires: Date.now() + SESSION_TTL };
+    sessions[token] = { user: u, expires: Date.now() + SESSION_TTL, version: accounts[u].sessionVersion || 0 };
     saveSessions();
     eventLog.append({ event: 'register', user: u, ok: true });
     res.json({ code: 0, token, user: u });
@@ -67,7 +69,7 @@ module.exports = function mountAccounts(app, root) {
     if (acc.deletedAt) { eventLog.append({ event: 'login', user: u, ok: false, reason: 'deleted' }); return res.json({ code: 1, msg: '该账号已注销，如需恢复请联系管理员' }); }
     if (!h || sha(acc.salt + h) !== acc.hash) { eventLog.append({ event: 'login', user: u, ok: false, reason: 'bad-password' }); return res.json({ code: 1, msg: '密码错误' }); }
     const token = crypto.randomBytes(24).toString('hex');
-    sessions[token] = { user: u, expires: Date.now() + SESSION_TTL };
+    sessions[token] = { user: u, expires: Date.now() + SESSION_TTL, version: acc.sessionVersion || 0 };
     saveSessions();
     eventLog.append({ event: 'login', user: u, ok: true });
     res.json({ code: 0, token, user: u });
@@ -153,6 +155,26 @@ module.exports = function mountAccounts(app, root) {
     eventLog.append({ event: 'remove', user, ok: true });
     res.json({ code: 0, deletedAt: acc.deletedAt });
   });
+  app.post('/api/user/account/restore', (req, res) => {
+    const actor = checkToken(req);
+    const remote = String(req.ip || req.socket?.remoteAddress || '').replace(/^::ffff:/, '');
+    const admin = String(process.env.PANPANLE_ADMIN_USER || '').trim();
+    if (!actor || !admin || actor !== admin || !['127.0.0.1', '::1'].includes(remote)) {
+      return res.json({ code: 1, msg: '无权执行账号恢复' });
+    }
+    const target = String(req.body?.user || '').trim();
+    const account = accounts[target];
+    if (!target || !account) return res.json({ code: 1, msg: '账号不存在' });
+    if (!account.deletedAt) return res.json({ code: 1, msg: '账号未注销，无需恢复' });
+    account.deletedAt = 0;
+    account.restoredAt = Date.now();
+    account.sessionVersion = (account.sessionVersion || 0) + 1;
+    saveAccounts();
+    for (const token of Object.keys(sessions)) if (sessions[token]?.user === target) delete sessions[token];
+    saveSessions();
+    eventLog.append({ event: 'restore', user: target, ok: true, actor });
+    res.json({ code: 0, restoredAt: account.restoredAt });
+  });
 
   app.post('/api/user/password', async (req, res) => {
     const u = checkToken(req);
@@ -164,7 +186,15 @@ module.exports = function mountAccounts(app, root) {
     if (!oldHash || sha(acc.salt + oldHash) !== acc.hash) { eventLog.append({ event: 'password', user: u, ok: false, reason: 'bad-password' }); return res.json({ code: 1, msg: '原密码错误' }); }
     const salt = crypto.randomBytes(16).toString('hex');
     acc.salt = salt; acc.hash = sha(salt + newHash);
+    acc.sessionVersion = (acc.sessionVersion || 0) + 1;
+    const currentToken = req.body.token;
+    for (const token of Object.keys(sessions)) {
+      if (sessions[token]?.user !== u) continue;
+      if (token === currentToken) sessions[token].version = acc.sessionVersion;
+      else delete sessions[token];
+    }
     saveAccounts();
+    saveSessions();
     eventLog.append({ event: 'password', user: u, ok: true });
     res.json({ code: 0 });
   });
