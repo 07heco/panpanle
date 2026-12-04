@@ -20,6 +20,10 @@ function shade(value?: number | null) {
   const intensity = 26 + Math.min(9, Math.abs(value)) * 3.5;
   return value > 0 ? `hsl(0 65% ${intensity}%)` : `hsl(146 55% ${intensity}%)`;
 }
+
+function openFromKeyboard(shape: (typeof provinces.value)[number]) {
+  if (shape.region) emit('open', shape.region);
+}
 </script>
 
 <template>
@@ -27,8 +31,11 @@ function shade(value?: number | null) {
     <svg :viewBox="`0 0 ${map.w} ${map.h}`" role="group" aria-label="省级地区涨跌图">
       <path v-for="shape in provinces" :key="shape.a" :d="shape.d" :fill="shade(shape.region?.pct)"
         :role="shape.region ? 'button' : 'img'" :tabindex="shape.region ? 0 : undefined"
-        :aria-label="shape.full" :aria-pressed="shape.region ? selected === shape.a : undefined"
-        @click="selected = shape.a" @keydown.enter.prevent="selected = shape.a"
+        :aria-label="shape.full" :aria-keyshortcuts="shape.region ? 'Enter Space' : undefined"
+        :aria-pressed="shape.region ? selected === shape.a : undefined"
+        @click="selected = shape.a"
+        @keydown.enter.prevent="openFromKeyboard(shape)"
+        @keydown.space.prevent="openFromKeyboard(shape)"
         @dblclick="shape.region && emit('open', shape.region)">
         <title>{{ shape.full }} {{ shape.region?.pct == null ? '暂无行情' : shape.region.pct.toFixed(2) + '%' }}</title>
       </path>
