@@ -526,6 +526,7 @@ const App = {
   // ===== 选中股票：头部摘要 + 盘口 + 图表 =====
   async selectSymbol(secid, name) {
     const selection = this.symbolSelection = (this.symbolSelection || 0) + 1;
+    if (typeof QuoteBoard !== 'undefined') QuoteBoard.activeSecid = secid;
     void this.recordRecent(secid, name);
     // 分析页内直接换股（板块卡片/分时排行等路径）也是一步导航，供 ESC 回退；
     // enterAnalysis 已压过栈，用 _suppress 避免同一次跳转记两步；
@@ -913,7 +914,7 @@ function setView(v) {
   App.view = v;
   if (typeof QuoteBoard !== 'undefined') {
     if (v !== 'quote') QuoteBoard.stopLive();
-    else if (QuoteBoard.kind === 'quote' && QuoteBoard._vbData) QuoteBoard.startLive();
+    else if (QuoteBoard.kind === 'quote' && QuoteBoard._vbData) { QuoteBoard.startLive(); QuoteBoard.resumeBackground?.(); }
   }
   document.body.classList.toggle('view-quote', v === 'quote');
   document.body.classList.toggle('view-analysis', v === 'analysis');
