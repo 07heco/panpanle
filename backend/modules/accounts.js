@@ -16,6 +16,7 @@ module.exports = function mountAccounts(app, root, resolveMinute = null) {
   const ACC_FILE = path.join(ACC_DIR, 'accounts.json');
   const SES_FILE = path.join(ACC_DIR, 'sessions.json');
   const eventLog = createEventLog(path.join(ACC_DIR, 'user-events.jsonl'));
+  const requestMeta = req => ({ ip: String(req.ip || req.socket?.remoteAddress || '').replace(/^::ffff:/, ''), ua: String(req.headers?.['user-agent'] || '').slice(0, 120) });
   const SESSION_TTL = 7 * 24 * 3600 * 1000;   // 会话有效期：7 天
 
   const accounts = Object.assign(Object.create(null), readJson(ACC_FILE, {}));
@@ -58,7 +59,7 @@ module.exports = function mountAccounts(app, root, resolveMinute = null) {
     const token = crypto.randomBytes(24).toString('hex');
     sessions[token] = { user: u, expires: Date.now() + SESSION_TTL, version: accounts[u].sessionVersion || 0 };
     saveSessions();
-    eventLog.append({ event: 'register', user: u, ok: true });
+    eventLog.append({ event: 'register', user: u, ok: true, ...requestMeta(req) });
     res.json({ code: 0, token, user: u });
   });
 
@@ -70,9 +71,13 @@ module.exports = function mountAccounts(app, root, resolveMinute = null) {
     if (acc.deletedAt) { eventLog.append({ event: 'login', user: u, ok: false, reason: 'deleted' }); return res.json({ code: 1, msg: '该账号已注销，如需恢复请联系管理员' }); }
     if (!h || sha(acc.salt + h) !== acc.hash) { eventLog.append({ event: 'login', user: u, ok: false, reason: 'bad-password' }); return res.json({ code: 1, msg: '密码错误' }); }
     const token = crypto.randomBytes(24).toString('hex');
+    acc.lastLogin = Date.now();
+    acc.loginCount = (acc.loginCount || 0) + 1;
+    Object.assign(acc, requestMeta(req));
+    saveAccounts();
     sessions[token] = { user: u, expires: Date.now() + SESSION_TTL, version: acc.sessionVersion || 0 };
     saveSessions();
-    eventLog.append({ event: 'login', user: u, ok: true });
+    eventLog.append({ event: 'login', user: u, ok: true, ...requestMeta(req) });
     res.json({ code: 0, token, user: u });
   });
 
@@ -88,7 +93,7 @@ module.exports = function mountAccounts(app, root, resolveMinute = null) {
     const t = req.body && req.body.token;
     const user = t && sessions[t]?.user;
     if (t && sessions[t]) { delete sessions[t]; saveSessions(); }
-    if (user) eventLog.append({ event: 'logout', user, ok: true });
+    if (user) eventLog.append({ event: 'logout', user, ok: true, ...requestMeta(req) });
     res.json({ code: 0 });
   });
 
@@ -141,7 +146,7 @@ module.exports = function mountAccounts(app, root, resolveMinute = null) {
     };
     res.json({ code: 0, account: {
       user, created: accounts[user].created || 0, lastLogin: accounts[user].lastLogin || 0,
-      profile: accounts[user].profile || {}, hasPassword: Boolean(accounts[user].hash), deletedAt: accounts[user].deletedAt || 0,
+      profile: accounts[user].profile || {}, hasPassword: Boolean(accounts[user].hash), deletedAt: accounts[user].deletedAt || 0, loginCount: accounts[user].loginCount || 0,
       sessions: Object.values(sessions).filter(item => item?.user === user && item.expires >= Date.now()).length,
     }, stats });
   });
@@ -196,7 +201,7 @@ module.exports = function mountAccounts(app, root, resolveMinute = null) {
     saveAccounts();
     for (const token of Object.keys(sessions)) if (sessions[token]?.user === target) delete sessions[token];
     saveSessions();
-    eventLog.append({ event: 'restore', user: target, ok: true, actor });
+    eventLog.append({ event: 'restore', user: target, ok: true, actor, ...requestMeta(req) });
     res.json({ code: 0, restoredAt: account.restoredAt });
   });
 
@@ -219,7 +224,7 @@ module.exports = function mountAccounts(app, root, resolveMinute = null) {
     }
     saveAccounts();
     saveSessions();
-    eventLog.append({ event: 'password', user: u, ok: true });
+    eventLog.append({ event: 'password', user: u, ok: true, ...requestMeta(req) });
     res.json({ code: 0 });
   });
   cleanSessions();

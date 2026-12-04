@@ -32,7 +32,7 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
       const user = checkToken(req);
       if (!user) return res.json({ code: 1, msg: '请先登录' });
       try {
-        return res.json({ code: 0, ...run(req.body, user) });
+        return res.json({ code: 0, ...run(req.body, user, req) });
       } catch (error) {
         const msg = error.code || error instanceof SyntaxError ? '数据暂不可用，请重试' : error.message;
         return res.json({ code: 1, msg });
@@ -40,7 +40,7 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     });
   }
   route('profile/get', (_, user) => ({ profile: accounts[user].profile || {} }));
-  route('profile/save', (body, user) => {
+  route('profile/save', (body, user, req) => {
     const { avatar = '' } = body;
     if (avatar && !storedImage(avatar, user)) throw new Error('请重新上传本账号的头像');
     const birthday = clip(body.birthday, 10);
@@ -54,7 +54,7 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     const previous = accounts[user].profile;
     accounts[user].profile = profile;
     try { saveAccounts(); } catch (error) { accounts[user].profile = previous; throw error; }
-    eventLog?.append({ event: 'profile', user, ok: true, fields: Object.keys(profile).filter(key => profile[key]) });
+    eventLog?.append({ event: 'profile', user, ok: true, fields: Object.keys(profile).filter(key => profile[key]), ip: req.ip, ua: req.headers?.['user-agent'] });
     return { profile };
   });
   route('community/upload', (body, user) => {
@@ -100,16 +100,16 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     posts: (readJson(file, {})[bucket(body)] || []).slice(-100).reverse().map(post => decorate(post, user)),
   }));
   function edit(endpoint, apply) {
-    route('community/' + endpoint, (body, user) => {
+    route('community/' + endpoint, (body, user, req) => {
       const data = readJson(file, {});
       const key = bucket(body);
       const posts = data[key] ||= [];
-      const result = apply(posts, body, user);
+      const result = apply(posts, body, user, req);
       writeJson(file, data);
       return result;
     });
   }
-  edit('post', (posts, body, user) => {
+  edit('post', (posts, body, user, req) => {
     const text = clip(body.text, 1000);
     const images = Array.isArray(body.images) ? body.images : [];
     if (images.length > 3 || images.some(url => !storedImage(url, user))) throw new Error('请上传本账号的图片，最多三张');
@@ -117,22 +117,22 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     const post = { id: randomUUID(), user, text, images, time: Date.now(), comments: [], likes: [] };
     posts.push(post);
     if (posts.length > 500) posts.shift();
-    eventLog?.append({ event: 'post', user, ok: true, scope: body.scope || 'all', key: body.key || '', count: images.length });
+    eventLog?.append({ event: 'post', user, ok: true, scope: body.scope || 'all', key: body.key || '', count: images.length, ip: req.ip, ua: req.headers?.['user-agent'] });
     return { post: decorate(post, user) };
   });
   function editPost(endpoint, apply) {
-    edit(endpoint, (posts, body, user) => {
+    edit(endpoint, (posts, body, user, req) => {
       const post = posts.find(item => item.id === body.postId);
       if (!post) throw new Error('帖子不存在');
-      return apply(post, body, user);
+      return apply(post, body, user, req);
     });
   }
-  editPost('comment', (post, body, user) => {
+  editPost('comment', (post, body, user, req) => {
     const text = clip(body.text, 500);
     if (!text) throw new Error('请输入评论');
     post.comments.push({ id: randomUUID(), user, text, time: Date.now() });
     if (post.comments.length > 200) post.comments.shift();
-    eventLog?.append({ event: 'comment', user, ok: true });
+    eventLog?.append({ event: 'comment', user, ok: true, ip: req.ip, ua: req.headers?.['user-agent'] });
     return { count: post.comments.length };
   });
   editPost('like', (post, body, user) => {

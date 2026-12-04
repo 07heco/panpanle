@@ -53,8 +53,23 @@ appTest('account endpoints record and expose only the current account events', a
   const account = await (await request.post(appUrl + '/api/user/account', { data: { token } })).json();
   appExpect(account.code).toBe(0);
   appExpect(account.account.user).toBe('事件甲');
+  appExpect(account.account.lastLogin).toBeGreaterThan(0);
+  appExpect(account.account.loginCount).toBeGreaterThan(0);
   const raw = await fs.readFile(path.join(appInstance.dataDir, 'user-events.jsonl'), 'utf8');
   appExpect(raw).not.toContain('event-password');
+});
+
+appTest('event filters accept boolean strings and rotated logs remain queryable', async ({ request, appUrl, appInstance }) => {
+  const logFile = path.join(appInstance.dataDir, 'user-events.jsonl');
+  await fs.mkdir(appInstance.dataDir, { recursive: true });
+  await fs.appendFile(logFile, JSON.stringify({ ts: 1, event: 'login', user: '历史用户', ok: true }) + '\n');
+  await fs.rename(logFile, logFile + '.1');
+  await fs.writeFile(logFile, JSON.stringify({ ts: 2, event: 'login', user: '历史用户', ok: false }) + '\n');
+  const hash = createHash('sha256').update('filter-password').digest('hex');
+  const register = await (await request.post(appUrl + '/api/user/register', { data: { user: '过滤用户', hash } })).json();
+  const result = await (await request.post(appUrl + '/api/user/events', { data: { token: register.token, ok: 'true' } })).json();
+  appExpect(result.code).toBe(0);
+  appExpect(result.list.every(item => item.ok === true)).toBe(true);
 });
 
 appTest('classic account record panel displays the signed-in account summary and events', async ({ page, appUrl }) => {

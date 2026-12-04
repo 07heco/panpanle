@@ -17,7 +17,7 @@ function cleanEvent(event) {
 function safeRecord(record) {
   const result = { ts: Number(record?.ts) || Date.now(), event: cleanEvent(record?.event) };
   if (record?.user != null) result.user = cleanUser(record.user);
-  for (const key of ['ok', 'reason', 'ip', 'ua', 'scope', 'key', 'fields', 'count', 'kicked']) {
+  for (const key of ['ok', 'reason', 'ip', 'ua', 'scope', 'key', 'fields', 'count', 'kicked', 'actor']) {
     if (record?.[key] !== undefined) result[key] = record[key];
   }
   return result;
@@ -50,21 +50,27 @@ function createEventLog(file, options = {}) {
 
   function read(options = {}) {
     const limit = Math.max(1, Math.min(Number(options.limit) || 200, 5000));
-    let raw;
-    try { raw = fs.readFileSync(file, 'utf8'); } catch { return { total: 0, list: [] }; }
+    const files = [];
+    try {
+      files.push(...fs.readdirSync(path.dirname(file)).filter(name => name.startsWith(path.basename(file) + '.')).map(name => path.join(path.dirname(file), name)).sort(), file);
+    } catch { return { total: 0, list: [] }; }
     const list = [];
-    for (const line of raw.split('\n')) {
+    for (const source of files) {
+      let raw;
+      try { raw = fs.readFileSync(source, 'utf8'); } catch { continue; }
+      for (const line of raw.split('\n')) {
       if (!line.trim()) continue;
       try {
         const item = JSON.parse(line);
         if (options.user && item.user !== options.user) continue;
         if (options.event && item.event !== options.event) continue;
-        if (options.ok !== undefined && Boolean(item.ok) !== Boolean(options.ok)) continue;
+        if (options.ok !== undefined && item.ok !== (options.ok === true || options.ok === 'true')) continue;
         if (options.since && Number(item.ts) < Number(options.since)) continue;
         if (options.until && Number(item.ts) > Number(options.until)) continue;
         list.push(item);
       } catch {
         // A truncated JSONL line must not hide the remaining events.
+      }
       }
     }
     return { total: list.length, list: list.slice(-limit) };
