@@ -34,6 +34,8 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
       try {
         return res.json({ code: 0, ...run(req.body, user, req) });
       } catch (error) {
+        const event = endpoint === 'profile/save' ? 'profile' : endpoint === 'community/post' ? 'post' : endpoint === 'community/comment' ? 'comment' : '';
+        if (event) eventLog?.append({ event, user, ok: false, reason: error.code || 'operation-failed', ip: req.ip, ua: req.headers?.['user-agent'] });
         const msg = error.code || error instanceof SyntaxError ? '数据暂不可用，请重试' : error.message;
         return res.json({ code: 1, msg });
       }
