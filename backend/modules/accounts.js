@@ -4,6 +4,7 @@ const { mountAccountState, readJson, writeJson } = require('./account-state');
 const { mountCommunity } = require('./community');
 const { tradePerformance } = require('./trade-performance');
 const { mountRecent } = require('./recent');
+const { createEventLog } = require('./event-log');
 
 module.exports = function mountAccounts(app, root) {
   // ===== 服务端账户体系：注册 / 登录 / 会话 / 改密 =====
@@ -13,6 +14,7 @@ module.exports = function mountAccounts(app, root) {
   const ACC_DIR = process.env.PANPANLE_DATA_DIR ? path.resolve(process.env.PANPANLE_DATA_DIR) : path.join(root, 'data');
   const ACC_FILE = path.join(ACC_DIR, 'accounts.json');
   const SES_FILE = path.join(ACC_DIR, 'sessions.json');
+  const eventLog = createEventLog(path.join(ACC_DIR, 'user-events.jsonl'));
   const SESSION_TTL = 7 * 24 * 3600 * 1000;   // 会话有效期：7 天
 
   const accounts = Object.assign(Object.create(null), readJson(ACC_FILE, {}));
@@ -44,15 +46,16 @@ module.exports = function mountAccounts(app, root) {
   app.post('/api/user/register', async (req, res) => {
     const u = String((req.body && req.body.user) || '').trim();
     const h = req.body && req.body.hash;
-    if (!USER_RE.test(u)) return res.json({ code: 1, msg: '用户名须为 2~20 位字母/数字/下划线/中文' });
-    if (pwdErr(h)) return res.json({ code: 1, msg: '密码至少 6 位' });
-    if (accounts[u]) return res.json({ code: 1, msg: '该用户名已被注册' });
+    if (!USER_RE.test(u)) { eventLog.append({ event: 'register', user: u, ok: false, reason: 'invalid-user' }); return res.json({ code: 1, msg: '用户名须为 2~20 位字母/数字/下划线/中文' }); }
+    if (pwdErr(h)) { eventLog.append({ event: 'register', user: u, ok: false, reason: 'invalid-password' }); return res.json({ code: 1, msg: '密码至少 6 位' }); }
+    if (accounts[u]) { eventLog.append({ event: 'register', user: u, ok: false, reason: 'duplicate' }); return res.json({ code: 1, msg: '该用户名已被注册' }); }
     const salt = crypto.randomBytes(16).toString('hex');
     accounts[u] = { salt, hash: sha(salt + h), created: Date.now() };
     saveAccounts();
     const token = crypto.randomBytes(24).toString('hex');
     sessions[token] = { user: u, expires: Date.now() + SESSION_TTL };
     saveSessions();
+    eventLog.append({ event: 'register', user: u, ok: true });
     res.json({ code: 0, token, user: u });
   });
 
@@ -60,11 +63,12 @@ module.exports = function mountAccounts(app, root) {
     const u = String((req.body && req.body.user) || '').trim();
     const h = req.body && req.body.hash;
     const acc = accounts[u];
-    if (!acc) return res.json({ code: 1, msg: '用户不存在，请先注册' });
-    if (!h || sha(acc.salt + h) !== acc.hash) return res.json({ code: 1, msg: '密码错误' });
+    if (!acc) { eventLog.append({ event: 'login', user: u, ok: false, reason: 'no-user' }); return res.json({ code: 1, msg: '用户不存在，请先注册' }); }
+    if (!h || sha(acc.salt + h) !== acc.hash) { eventLog.append({ event: 'login', user: u, ok: false, reason: 'bad-password' }); return res.json({ code: 1, msg: '密码错误' }); }
     const token = crypto.randomBytes(24).toString('hex');
     sessions[token] = { user: u, expires: Date.now() + SESSION_TTL };
     saveSessions();
+    eventLog.append({ event: 'login', user: u, ok: true });
     res.json({ code: 0, token, user: u });
   });
 
@@ -78,13 +82,42 @@ module.exports = function mountAccounts(app, root) {
 
   app.post('/api/user/logout', (req, res) => {
     const t = req.body && req.body.token;
+    const user = t && sessions[t]?.user;
     if (t && sessions[t]) { delete sessions[t]; saveSessions(); }
+    if (user) eventLog.append({ event: 'logout', user, ok: true });
     res.json({ code: 0 });
   });
 
   const loadTrade = mountAccountState(app, ACC_DIR, checkToken, () => Object.keys(accounts));
   mountRecent(app, ACC_DIR, checkToken);
-  mountCommunity(app, ACC_DIR, checkToken, accounts, saveAccounts);
+  mountCommunity(app, ACC_DIR, checkToken, accounts, saveAccounts, eventLog);
+  app.post('/api/user/events', (req, res) => {
+    const user = checkToken(req);
+    if (!user) return res.json({ code: 1, msg: '请先登录后再查看日志' });
+    const body = req.body || {};
+    const requested = String(body.user || '').trim();
+    if (requested && requested !== user) return res.json({ code: 1, msg: '只能查看自己的事件' });
+    const result = eventLog.read({ user, event: body.event, ok: body.ok, since: body.since, until: body.until, limit: body.limit });
+    res.json({ code: 0, user, ...result });
+  });
+  app.post('/api/user/account', (req, res) => {
+    const user = checkToken(req);
+    if (!user || !accounts[user]) return res.json({ code: 1, msg: '请先登录后再查看账户信息' });
+    const result = eventLog.read({ user, limit: 5000 });
+    const events = result.list;
+    const stats = {
+      logins: events.filter(item => item.event === 'login' && item.ok).length + events.filter(item => item.event === 'register' && item.ok).length,
+      fails: events.filter(item => (item.event === 'login' || item.event === 'register') && item.ok === false).length,
+      posts: events.filter(item => item.event === 'post' && item.ok !== false).length,
+      comments: events.filter(item => item.event === 'comment' && item.ok !== false).length,
+      lastActive: events.reduce((max, item) => Math.max(max, Number(item.ts) || 0), 0),
+    };
+    res.json({ code: 0, account: {
+      user, created: accounts[user].created || 0, lastLogin: accounts[user].lastLogin || 0,
+      profile: accounts[user].profile || {}, hasPassword: Boolean(accounts[user].hash), deletedAt: accounts[user].deletedAt || 0,
+      sessions: Object.values(sessions).filter(item => item?.user === user && item.expires >= Date.now()).length,
+    }, stats });
+  });
   app.post('/api/user/rank/list', (req, res) => {
     const me = checkToken(req);
     if (!me) return res.json({ code: 1, msg: '请先登录查看收益榜' });
@@ -108,11 +141,12 @@ module.exports = function mountAccounts(app, root) {
     const { oldHash, newHash } = req.body || {};
     const acc = accounts[u];
     if (!acc) return res.json({ code: 1, msg: '账户数据异常' });
-    if (pwdErr(newHash)) return res.json({ code: 1, msg: '新密码至少 6 位' });
-    if (!oldHash || sha(acc.salt + oldHash) !== acc.hash) return res.json({ code: 1, msg: '原密码错误' });
+    if (pwdErr(newHash)) { eventLog.append({ event: 'password', user: u, ok: false, reason: 'invalid-password' }); return res.json({ code: 1, msg: '新密码至少 6 位' }); }
+    if (!oldHash || sha(acc.salt + oldHash) !== acc.hash) { eventLog.append({ event: 'password', user: u, ok: false, reason: 'bad-password' }); return res.json({ code: 1, msg: '原密码错误' }); }
     const salt = crypto.randomBytes(16).toString('hex');
     acc.salt = salt; acc.hash = sha(salt + newHash);
     saveAccounts();
+    eventLog.append({ event: 'password', user: u, ok: true });
     res.json({ code: 0 });
   });
   cleanSessions();

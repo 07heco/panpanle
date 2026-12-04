@@ -17,7 +17,7 @@ function imageType(bytes) {
   return null;
 }
 
-function mountCommunity(app, directory, checkToken, accounts, saveAccounts) {
+function mountCommunity(app, directory, checkToken, accounts, saveAccounts, eventLog = null) {
   const file = path.join(directory, 'community.json');
   const uploads = path.join(directory, 'community-uploads');
   const uploadParser = express.json({ limit: '7mb' });
@@ -54,6 +54,7 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts) {
     const previous = accounts[user].profile;
     accounts[user].profile = profile;
     try { saveAccounts(); } catch (error) { accounts[user].profile = previous; throw error; }
+    eventLog?.append({ event: 'profile', user, ok: true, fields: Object.keys(profile).filter(key => profile[key]) });
     return { profile };
   });
   route('community/upload', (body, user) => {
@@ -116,6 +117,7 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts) {
     const post = { id: randomUUID(), user, text, images, time: Date.now(), comments: [], likes: [] };
     posts.push(post);
     if (posts.length > 500) posts.shift();
+    eventLog?.append({ event: 'post', user, ok: true, scope: body.scope || 'all', key: body.key || '', count: images.length });
     return { post: decorate(post, user) };
   });
   function editPost(endpoint, apply) {
@@ -130,6 +132,7 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts) {
     if (!text) throw new Error('请输入评论');
     post.comments.push({ id: randomUUID(), user, text, time: Date.now() });
     if (post.comments.length > 200) post.comments.shift();
+    eventLog?.append({ event: 'comment', user, ok: true });
     return { count: post.comments.length };
   });
   editPost('like', (post, body, user) => {
