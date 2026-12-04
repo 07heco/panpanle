@@ -393,6 +393,41 @@ test('community supports one-level replies to comments and rejects invalid reply
   expect(latest.comments[1]).toMatchObject({ text: '回复第一条', parentCommentId: parentId, replyToNickname: '首位用户' });
 });
 
+test('community allows replies to replies while preserving the direct target', async ({ request, appUrl }) => {
+  const hash = createHash('sha256').update('community-comment-thread-api-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const owner = await post('register', { user: '多层回复作者' + suffix, hash });
+  const first = await post('register', { user: '多层回复首层' + suffix, hash });
+  const second = await post('register', { user: '多层回复二层' + suffix, hash });
+  const third = await post('register', { user: '多层回复三层' + suffix, hash });
+  await post('profile/save', { token: owner.token, nickname: '帖子作者' });
+  await post('profile/save', { token: first.token, nickname: '首层用户' });
+  await post('profile/save', { token: second.token, nickname: '二层用户' });
+  await post('profile/save', { token: third.token, nickname: '三层用户' });
+  const board = { scope: 'stock', key: '1.' + Date.now().toString().slice(-6) };
+  const otherBoard = { scope: 'stock', key: '1.' + (Number(Date.now().toString().slice(-6)) + 1).toString().padStart(6, '0') };
+  const created = await post('community/post', { token: owner.token, ...board, text: '多层回复接口测试' });
+  const other = await post('community/post', { token: owner.token, ...otherBoard, text: '跨帖回复目标测试' });
+  await post('community/comment', { token: first.token, ...board, postId: created.post.id, text: '主评论' });
+  const parentId = (await post('community/list', { token: owner.token, ...board })).posts[0].comments[0].id;
+  const firstReply = await post('community/comment', { token: second.token, ...board, postId: created.post.id, parentCommentId: parentId, text: '第一层回复' });
+  expect(firstReply).toMatchObject({ code: 0 });
+  const replies = (await post('community/list', { token: owner.token, ...board })).posts[0].comments;
+  const firstReplyId = replies[1].id;
+  const nested = await post('community/comment', { token: third.token, ...board, postId: created.post.id, parentCommentId: firstReplyId, text: '回复第一层回复' });
+  expect(nested).toMatchObject({ code: 0 });
+  expect(await post('community/comment', { token: third.token, ...otherBoard, postId: other.post.id, parentCommentId: parentId, text: '跨帖回复' })).toMatchObject({ code: 1, msg: '被回复的评论不存在' });
+  const latest = (await post('community/list', { token: owner.token, ...board })).posts[0];
+  expect(latest.comments[2]).toMatchObject({ text: '回复第一层回复', parentCommentId: firstReplyId, replyToNickname: '二层用户' });
+  const notifications = await post('community/notifications', { token: second.token });
+  expect(notifications.notifications.some(item => item.type === 'comment' && item.actor === '多层回复三层' + suffix)).toBe(true);
+  expect(JSON.stringify(latest.comments)).not.toContain('多层回复三层' + suffix);
+  expect(await post('community/comment/delete', { token: owner.token, ...board, postId: created.post.id, commentId: firstReplyId })).toMatchObject({ code: 0 });
+  const afterDelete = (await post('community/list', { token: owner.token, ...board })).posts[0].comments;
+  expect(afterDelete[1]).toMatchObject({ text: '回复第一层回复', parentCommentId: parentId, replyToNickname: '首层用户' });
+});
+
 test('community marks post authors on comments without exposing account names', async ({ request, appUrl }) => {
   const hash = createHash('sha256').update('community-comment-author-badge-password').digest('hex');
   const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();

@@ -263,7 +263,6 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     const parentCommentId = clip(body.parentCommentId, 80);
     const parent = parentCommentId ? post.comments.find(comment => comment.id === parentCommentId) : null;
     if (parentCommentId && !parent) throw new Error('被回复的评论不存在');
-    if (parent?.parentCommentId) throw new Error('暂不支持嵌套回复');
     post.comments.push({ id: randomUUID(), user, text, time: Date.now(), ...(parent ? { parentCommentId: parent.id } : {}) });
     if (post.comments.length > 200) post.comments.shift();
     notify(parent?.user || post.user, { type: 'comment', actor: user, postId: post.id, text: text.slice(0, 80) });
@@ -286,7 +285,10 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     const comment = post.comments[index];
     if (comment.user !== user && post.user !== user) throw new Error('无权删除这条评论');
     post.comments.splice(index, 1);
-    for (const reply of post.comments) if (reply.parentCommentId === comment.id) delete reply.parentCommentId;
+    for (const reply of post.comments) if (reply.parentCommentId === comment.id) {
+      if (comment.parentCommentId) reply.parentCommentId = comment.parentCommentId;
+      else delete reply.parentCommentId;
+    }
     logAction('comment_delete', user, req, { scope: body.scope || 'all', key: body.key || '', postId: analyticsId(post.id) });
     return { deleted: true };
   });
