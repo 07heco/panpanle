@@ -1,8 +1,22 @@
 # 盘盘乐
 
+## 新手快速体验
+
+在 `盘盘乐` 目录使用 Node.js 22.12 及以上版本，推荐使用 Node.js 24 LTS。首次克隆后按下面顺序安装并启动演示环境：
+
+```powershell
+npm.cmd ci
+npm.cmd --prefix frontend ci
+npm.cmd --prefix backend ci
+npm.cmd run build:web
+npm.cmd run demo
+```
+
+`demo` 会在本地没有演示数据时自动导入固定种子到 `restored-data/demo-users/`，已有演示账户时复用；如果目标目录包含其他账户，命令会停止并保护原数据。演示账户为 `test_user_01`、`test_user_02`、`test_user_03`，统一使用测试密码 `PanPanle-Test-Only-2026!`。也可以运行 `npm.cmd run demo:setup` 只初始化数据，再运行 `npm.cmd run demo:start` 启动演示服务。演示数据与手动导入的 `restored-data/three-users/` 相互独立。
+
 ## 运行盘盘乐
 
-在 `盘盘乐` 目录使用 Node.js 22.12 及以上版本，推荐使用 Node.js 24 LTS。
+上面的 `npm.cmd start` 不会自动导入演示账户，仍按原有方式读取项目 `data/`。已有本地账户或正式数据时继续使用该命令。
 
 ```powershell
 npm.cmd ci
