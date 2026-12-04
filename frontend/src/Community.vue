@@ -31,6 +31,8 @@ const scope = shallowRef(params.has('secid') ? 'stock' : requestedScope === 'reg
 const board = shallowRef(params.get('secid') || params.get('key') || '');
 const boards = shallowRef<Board[]>([]);
 const text = shallowRef('');
+const keyword = shallowRef('');
+const sort = shallowRef<'newest' | 'hot'>('newest');
 const files = shallowRef<File[]>([]);
 const list = shallowRef<Post[]>([]);
 const busy = shallowRef(false);
@@ -64,7 +66,7 @@ async function refresh(append = false) {
   loading.value = true;
   try {
     const result = await accountRequest<{ posts: Post[]; nextCursor?: string | null }>('community/list', {
-      ...current, limit: 30, ...(cursor ? { cursor } : {}),
+      ...current, keyword: keyword.value, sort: sort.value, limit: 30, ...(cursor ? { cursor } : {}),
     });
     if (request === listRequest) {
       list.value = append ? [...list.value, ...result.posts] : result.posts;
@@ -134,6 +136,10 @@ async function changeScope() {
   } catch (cause) {
     if (request === boardRequest) message.value = errorMessage(cause);
   }
+}
+
+function search() {
+  void refresh();
 }
 
 async function act(work: () => Promise<void>) {
@@ -305,6 +311,10 @@ onBeforeUnmount(() => {
       </div>
       <p v-if="message" class="notice" role="alert">{{ message }}</p>
       <template v-if="scope === 'all' || board">
+        <div class="feed-controls">
+          <form @submit.prevent="search"><label>搜索帖子 <input v-model="keyword" maxlength="40" placeholder="关键词"></label><button type="submit" :disabled="busy">搜索</button></form>
+          <label>排序 <select v-model="sort" :disabled="busy" @change="search"><option value="newest">最新</option><option value="hot">热门</option></select></label>
+        </div>
         <form class="compose" @submit.prevent="publish">
           <textarea v-model="text" aria-label="正文" :disabled="busy" maxlength="1000" rows="2" placeholder="分享你的观点…（文字 / 图片）"></textarea>
           <div class="compose-actions">
@@ -360,6 +370,8 @@ onBeforeUnmount(() => {
 .community-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .community-head h2 { color: var(--yellow); font-size: 14px; line-height: 1.4; }
 .scope-tabs, .scope-fields, .compose-actions, .post-author, .section-actions { display: flex; align-items: center; gap: 6px; }
+.feed-controls, .feed-controls form { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.feed-controls { justify-content: space-between; margin: 8px 0; }
 .scope-tabs, .scope-fields { margin-bottom: 7px; }
 .moderation-panel { margin: 8px 0; padding: 7px 0; border-block: 1px solid var(--border); }
 .notification-panel { position: relative; margin: 6px 0; }

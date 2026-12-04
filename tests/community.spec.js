@@ -333,3 +333,20 @@ test('community notifications cover comments, likes, moderation and read state',
   notifications = await post('community/notifications', { token: author.token });
   expect(notifications.unread).toBe(2);
 });
+
+test('community list filters keywords and supports stable hot sorting', async ({ request, appUrl }) => {
+  const hash = createHash('sha256').update('community-search-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const author = await post('register', { user: '搜索作者' + suffix, hash });
+  const reader = await post('register', { user: '搜索读者' + suffix, hash });
+  const board = { scope: 'stock', key: '1.' + Date.now().toString().slice(-6) };
+  const hot = await post('community/post', { token: author.token, ...board, text: '热门关键词' });
+  await post('community/post', { token: author.token, ...board, text: '普通关键词' });
+  await post('community/like', { token: reader.token, ...board, postId: hot.post.id, liked: true });
+  const filtered = await post('community/list', { token: reader.token, ...board, keyword: '热门', sort: 'newest', limit: 10 });
+  expect(filtered.posts).toHaveLength(1);
+  expect(filtered.posts[0].id).toBe(hot.post.id);
+  const sorted = await post('community/list', { token: reader.token, ...board, sort: 'hot', limit: 10 });
+  expect(sorted.posts[0].id).toBe(hot.post.id);
+});
