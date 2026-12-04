@@ -10,17 +10,8 @@ function args(argv) {
     if (!value.startsWith('--')) continue;
     result[value.slice(2)] = argv[index + 1]?.startsWith('--') ? true : argv[++index];
   }
-  if (!result.input || !result.output) throw new Error('用法：node export-community-events.js --input <data-dir> --output <dir> [--since <ts>] [--until <ts>]');
+  if (!result.input || !result.output) throw new Error('用法：node export-community-events.js --input <community.json> --output <dir>');
   return result;
-}
-
-function filesFor(input) {
-  const stat = fs.statSync(input);
-  if (stat.isFile()) return [input];
-  const base = path.join(input, 'user-events.jsonl');
-  const names = fs.existsSync(input) ? fs.readdirSync(input) : [];
-  return names.filter(name => name === 'user-events.jsonl' || name.startsWith('user-events.jsonl.'))
-    .sort().map(name => path.join(input, name)).concat(fs.existsSync(base) ? [] : []);
 }
 
 function cleanScope(value) {
@@ -31,39 +22,38 @@ function cleanKey(value) {
   return typeof value === 'string' && value.length <= 80 && /^[\w.:-]*$/.test(value) ? value : '';
 }
 
-function digest(value) { return crypto.createHash('sha256').update(String(value || '')).digest('hex'); }
+function digest(value, salt = '') { return crypto.createHash('sha256').update(salt).update(String(value || '')).digest('hex'); }
 
-function exportEvents(input, output, options = {}) {
-  const since = options.since == null ? -Infinity : Number(options.since);
-  const until = options.until == null ? Infinity : Number(options.until);
-  if (!Number.isFinite(since) && since !== -Infinity) throw new Error('--since 必须是时间戳');
-  if (!Number.isFinite(until) && until !== Infinity) throw new Error('--until 必须是时间戳');
+function snapshotRows(file, salt) {
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
   const rows = [];
-  let invalid = 0;
-  const allowedActions = new Set(['post', 'post_edit', 'post_delete', 'comment', 'comment_delete', 'like', 'unlike',
-    'follow', 'unfollow', 'report', 'hide', 'restore', 'mute', 'unmute']);
-  for (const file of filesFor(input)) {
-    let content;
-    try { content = fs.readFileSync(file, 'utf8'); } catch { continue; }
-    for (const line of content.split(/\r?\n/)) {
-      if (!line.trim()) continue;
-      let record;
-      try { record = JSON.parse(line); } catch { invalid++; continue; }
-      if (record.event !== 'community') continue;
-      if (typeof record.action !== 'string' || !allowedActions.has(record.action)) { invalid++; continue; }
-      const ts = Number(record.ts);
-      if (!Number.isFinite(ts) || ts < since || ts > until) continue;
-      rows.push({
-        ts, action: record.action, userId: digest(record.user),
-        scope: cleanScope(record.scope), key: cleanKey(record.key),
-        postId: typeof record.postId === 'string' && /^[a-f0-9]{64}$/.test(record.postId) ? record.postId : '',
-        targetId: typeof record.targetId === 'string' && /^[a-f0-9]{64}$/.test(record.targetId) ? record.targetId : '',
-        contentLength: Number.isInteger(record.contentLength) ? Math.max(0, Math.min(record.contentLength, 1000)) : 0,
-        durationMinutes: Number.isInteger(record.durationMinutes) ? Math.max(0, Math.min(record.durationMinutes, 10080)) : 0,
-      });
+  for (const [scopeKey, posts] of Object.entries(data)) {
+    if (!Array.isArray(posts)) continue;
+    const split = scopeKey.indexOf(':');
+    const scope = split < 0 ? scopeKey : scopeKey.slice(0, split);
+    const key = split < 0 ? '' : scopeKey.slice(split + 1);
+    for (const post of posts) {
+      if (!post || post.hidden || typeof post.id !== 'string' || typeof post.user !== 'string') continue;
+      const postId = digest(post.id);
+      const time = Number(post.time) || 0;
+      rows.push({ ts: time, action: 'post', userId: digest(post.user, salt), scope: cleanScope(scope), key: cleanKey(key), postId, targetId: '', contentLength: typeof post.text === 'string' ? Math.min(post.text.length, 1000) : 0, durationMinutes: 0 });
+      for (const user of new Set(Array.isArray(post.likes) ? post.likes : [])) rows.push({ ts: time, action: 'like', userId: digest(user, salt), scope: cleanScope(scope), key: cleanKey(key), postId, targetId: '', contentLength: 0, durationMinutes: 0 });
+      for (const comment of Array.isArray(post.comments) ? post.comments : []) {
+        if (!comment || typeof comment.user !== 'string') continue;
+        rows.push({ ts: Number(comment.time) || time, action: 'comment', userId: digest(comment.user, salt), scope: cleanScope(scope), key: cleanKey(key), postId, targetId: '', contentLength: typeof comment.text === 'string' ? Math.min(comment.text.length, 500) : 0, durationMinutes: 0 });
+      }
     }
   }
-  rows.sort((left, right) => left.ts - right.ts || left.action.localeCompare(right.action));
+  return rows;
+}
+
+function exportEvents(input, output) {
+  let rows;
+  let invalid = 0;
+  const runSalt = crypto.randomBytes(32).toString('hex');
+  try { rows = snapshotRows(input, runSalt); } catch { rows = []; invalid = 1; }
+  const actionOrder = { post: 0, like: 1, comment: 2 };
+  rows.sort((left, right) => left.ts - right.ts || (actionOrder[left.action] ?? 3) - (actionOrder[right.action] ?? 3) || left.action.localeCompare(right.action));
   fs.mkdirSync(output, { recursive: true });
   fs.writeFileSync(path.join(output, 'events.jsonl'), rows.map(row => JSON.stringify(row)).join('\n') + (rows.length ? '\n' : ''), { encoding: 'utf8' });
   const actions = {};
@@ -102,4 +92,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { exportEvents, validateExport };
+module.exports = { exportEvents, validateExport, snapshotRows };

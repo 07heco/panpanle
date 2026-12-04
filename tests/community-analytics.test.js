@@ -6,28 +6,31 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { exportEvents, validateExport } = require('../scripts/export-community-events');
 
-test('community event export filters, redacts and validates its manifest', () => {
+test('community snapshot export includes visible current activity and redacts private fields', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'community-export-'));
-  const input = path.join(root, 'data');
+  const input = path.join(root, 'community.json');
   const output = path.join(root, 'out');
-  fs.mkdirSync(input);
-  const records = [
-    { ts: 200, event: 'community', action: 'comment', user: '用户甲', scope: 'stock', key: '1.600519', postId: 'a'.repeat(64), contentLength: 12, text: '不应导出' },
-    { ts: 100, event: 'community', action: 'like', user: '用户乙', scope: 'stock', key: '1.600519', postId: 'b'.repeat(64) },
-    { ts: 300, event: 'login', user: '用户甲' },
-    '{broken json',
-  ];
-  fs.writeFileSync(path.join(input, 'user-events.jsonl'), records.map(row => typeof row === 'string' ? row : JSON.stringify(row)).join('\n'));
-  const manifest = exportEvents(input, output, { since: 150, until: 250 });
-  assert.equal(manifest.rows, 1);
-  assert.equal(manifest.invalidLines, 1);
+  const postId = '7d0cdb34-6841-4d0a-9c0a-21c0d306f8d3';
+  fs.writeFileSync(input, JSON.stringify({ 'stock:1.600519': [
+    { id: postId, user: '用户甲', text: '不可导出的帖子正文', time: 200, likes: ['用户乙'], comments: [
+      { id: 'comment-1', user: '用户乙', text: '不可导出的评论正文', time: 250 },
+    ] },
+    { id: 'hidden-post', user: '用户丙', text: '隐藏正文', time: 300, likes: [], comments: [], hidden: true },
+  ] }));
+  const manifest = exportEvents(input, output);
+  assert.equal(manifest.rows, 3);
+  assert.equal(manifest.invalidLines, 0);
   const lines = fs.readFileSync(path.join(output, 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
-  assert.equal(lines[0].action, 'comment');
+  assert.deepEqual(lines.map(row => row.action), ['post', 'like', 'comment']);
   assert.match(lines[0].userId, /^[a-f0-9]{64}$/);
-  assert.equal(lines[0].postId, 'a'.repeat(64));
+  assert.match(lines[0].postId, /^[a-f0-9]{64}$/);
+  assert.equal(lines[1].userId, lines[2].userId);
   assert.equal('text' in lines[0], false);
-  assert.equal(validateExport(output).rows, 1);
-  fs.writeFileSync(path.join(output, 'manifest.json'), JSON.stringify({ ...manifest, rows: 2 }));
+  assert.equal(JSON.stringify(lines).includes('用户甲'), false);
+  assert.equal(JSON.stringify(lines).includes('不可导出'), false);
+  assert.equal(JSON.stringify(lines).includes('hidden-post'), false);
+  assert.equal(validateExport(output).rows, 3);
+  fs.writeFileSync(path.join(output, 'manifest.json'), JSON.stringify({ ...manifest, rows: 4 }));
   assert.throws(() => validateExport(output), /row count/);
   fs.rmSync(root, { recursive: true, force: true });
 });
