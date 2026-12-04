@@ -26,3 +26,11 @@ test('doctor reports an isolated empty data directory as an actionable error', (
   expect(doctor.status).toBe(1);
   expect(JSON.parse(doctor.stdout).summary.err).toBeGreaterThan(0);
 });
+
+test('equity command line tools expose help without scanning data', () => {
+  for (const file of ['rebuild-equity.js', 'fix-equity-gap.js', 'equity-task.js']) {
+    const result = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', file), '--help'], { encoding: 'utf8' });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Usage:');
+  }
+});

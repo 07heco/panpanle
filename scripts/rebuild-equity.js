@@ -3,6 +3,10 @@ const path = require('node:path');
 const { rebuildState } = require('../backend/modules/equity-rebuild');
 
 const root = path.resolve(process.env.PANPANLE_DATA_DIR || path.join(__dirname, '..', 'data'));
+if (process.argv.includes('--help') || process.argv.includes('-h')) {
+  console.log('Usage: node scripts/rebuild-equity.js [--dry-run]');
+  process.exit(0);
+}
 const tradeDir = path.join(root, 'state', 'trade');
 const dry = process.argv.includes('--dry-run') || process.argv.includes('--dry');
 const files = fs.existsSync(tradeDir) ? fs.readdirSync(tradeDir).filter(name => /^[a-f0-9]{64}\.json$/i.test(name)) : [];
