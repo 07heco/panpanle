@@ -23,7 +23,7 @@ test('Chinese accounts have separate storage and stale revisions cannot overwrit
 
 test('trade state rejects new index activity but keeps old orders cancellable', async ({ request, appUrl, appInstance }) => {
   const post = async (route, data) => (await request.post(appUrl + '/api/' + route, { data })).json();
-  const owner = '指数存档兼容';
+  const owner = 'legacy_index_compat';
   const { token } = await post('user/register', { user: owner, hash });
   const get = () => post('trade/getstate', { token, versioned: true });
   const save = (state, revision) => post('trade/state', { token, revision, state });

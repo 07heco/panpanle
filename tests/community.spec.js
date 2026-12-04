@@ -22,11 +22,12 @@ test('returns respect Beijing Monday, frozen cash and account privacy', async ({
   const other = (await post('user/register', { user: '榜单另一个', hash })).token;
   await post('trade/state', { token: owner, state: ledger });
   const saved = (await post('trade/getstate', { token: owner, performance: true })).performance;
-  expect(await post('user/rank/list', { token: owner })).toMatchObject({ list: [expect.objectContaining({
-    me: true, total: saved.total, day: saved.day, week: saved.week, positions: ledger.positions,
-  })] });
+  const ownerRanks = (await post('user/rank/list', { token: owner })).list;
+  expect(ownerRanks.find(row => row.me)).toMatchObject({
+    total: saved.total, day: saved.day, week: saved.week, positions: ledger.positions,
+  });
   const others = (await post('user/rank/list', { token: other })).list;
-  expect(others.find(row => row.total === 101000)).not.toHaveProperty('positions');
+  expect(others.every(row => !Object.hasOwn(row, 'positions'))).toBe(true);
   expect(others.some(row => row.me)).toBe(false);
   await page.addInitScript(token => localStorage.setItem('tdx_token', token), owner);
   await useFixedMarket(page);

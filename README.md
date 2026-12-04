@@ -71,6 +71,17 @@ Windows 已安装 Edge 时测试可直接运行。其他环境先执行 `npx.cmd
 - 模拟盘审计写入账户数据目录下的 `state/trade/_audit.jsonl`，记录操作时间、账户摘要、操作类型及已知版本号。审计写入失败时服务端输出日志，存档接口仍以实际保存结果为准。
 - 旧版服务端存档按原用户名读取。旧文件名可能对应多个账户时，保留旧文件，分别初始化账户的独立存档。
 - 在服务停止写入期间，可用 `node scripts/account-backup.js backup data backup-data` 备份。用 `node scripts/account-backup.js restore backup-data restored-data` 恢复到新目录。通过 `PANPANLE_DATA_DIR` 指定要读取的数据目录。
+- 三用户测试导出可先用 `node scripts/import-user-data.js <导出目录> restored-data/three-users --dry-run` 预检，再去掉 `--dry-run` 写入新的本地目录。导入工具会校验清单、转换账户级存档和头像归属，不覆盖已有目录；会话、社区帖子和事件日志不会从导出包伪造恢复。隔离预览使用独立端口和缓存，避免与常规服务共用运行状态：
+
+```powershell
+$env:PANPANLE_DATA_DIR = (Join-Path (Get-Location) 'restored-data/three-users')
+$env:PANPANLE_CACHE_DIR = (Join-Path (Get-Location) 'restored-data/three-users-cache')
+$env:PANPANLE_DISABLE_EQUITY_SCHEDULER = '1'
+$env:PORT = '3001'
+npm.cmd start
+```
+
+结束服务后在同一 PowerShell 窗口清除以上变量，再启动常规服务。
 
 ## 本地数据配置
 
