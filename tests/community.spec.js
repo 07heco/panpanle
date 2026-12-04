@@ -311,3 +311,25 @@ test('community reports and local admin moderation hide, restore and mute', asyn
   expect(await post('community/moderation/action', { token: admin.token, action: 'unmute', targetUser: reader.user })).toMatchObject({ code: 0 });
   expect((await post('community/comment', { token: reader.token, ...board, postId: created.post.id, text: '解禁后评论' })).code).toBe(0);
 });
+
+test('community notifications cover comments, likes, moderation and read state', async ({ request, appUrl }) => {
+  const hash = createHash('sha256').update('community-notification-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const author = await post('register', { user: '通知作者' + suffix, hash });
+  const reader = await post('register', { user: '通知读者' + suffix, hash });
+  const adminHash = createHash('sha256').update('admin-password').digest('hex');
+  const registeredAdmin = await post('register', { user: '恢复管理员', hash: adminHash });
+  const admin = registeredAdmin.code === 0 ? registeredAdmin : await post('login', { user: '恢复管理员', hash: adminHash });
+  const board = { scope: 'stock', key: '1.' + Date.now().toString().slice(-6) };
+  const created = await post('community/post', { token: author.token, ...board, text: '通知帖子' });
+  await post('community/comment', { token: reader.token, ...board, postId: created.post.id, text: '通知评论' });
+  await post('community/like', { token: reader.token, ...board, postId: created.post.id, liked: true });
+  let notifications = await post('community/notifications', { token: author.token });
+  expect(notifications).toMatchObject({ code: 0, unread: 2 });
+  expect(notifications.notifications.map(item => item.type).sort()).toEqual(['comment', 'like']);
+  expect(await post('community/notifications/read', { token: author.token, ids: [notifications.notifications[0].id] })).toMatchObject({ code: 0, unread: 1 });
+  expect(await post('community/moderation/action', { token: admin.token, ...board, postId: created.post.id, action: 'hide' })).toMatchObject({ code: 0 });
+  notifications = await post('community/notifications', { token: author.token });
+  expect(notifications.unread).toBe(2);
+});

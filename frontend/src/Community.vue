@@ -8,6 +8,7 @@ type Comment = { id: string; nickname: string; text: string; time?: number; avat
 type Post = Comment & { avatar: string; images: string[]; likes: number; liked: boolean; mine?: boolean; editedAt?: number; comments: Comment[] };
 type Board = { code: string; name: string };
 type Report = { id: string; key: string; postId: string; targetUser: string; user: string; reason: string; time: number; status: string };
+type Notification = { id: string; type: string; text: string; time: number; read: boolean };
 const params = new URLSearchParams(location.search);
 const loginUrl = '/account/?' + new URLSearchParams({
   panel: 'login',
@@ -42,9 +43,13 @@ const editingPost = shallowRef('');
 const editText = shallowRef('');
 const reports = shallowRef<Report[]>([]);
 const moderator = shallowRef(false);
+const notifications = shallowRef<Notification[]>([]);
+const unread = shallowRef(0);
+const showNotifications = shallowRef(false);
 const selection = computed(() => ({ scope: scope.value, key: scope.value === 'all' ? '' : board.value }));
 let listRequest = 0;
 let boardRequest = 0;
+let notificationTimer = 0;
 
 async function refresh(append = false) {
   if (append && !nextCursor.value) return;
@@ -88,6 +93,25 @@ async function refreshReports() {
     moderator.value = false;
     reports.value = [];
   }
+}
+
+async function refreshNotifications() {
+  if (!token.value) return;
+  try {
+    const result = await accountRequest<{ notifications: Notification[]; unread: number }>('community/notifications', {});
+    notifications.value = result.notifications;
+    unread.value = result.unread;
+  } catch {
+    notifications.value = [];
+    unread.value = 0;
+  }
+}
+
+async function markNotificationsRead() {
+  if (!notifications.value.length || !unread.value) return;
+  await accountRequest('community/notifications/read', { ids: notifications.value.filter(item => !item.read).map(item => item.id) });
+  notifications.value = notifications.value.map(item => ({ ...item, read: true }));
+  unread.value = 0;
 }
 
 function selectScope(next: typeof scopes[number]['key']) {
@@ -227,11 +251,14 @@ onMounted(() => {
   void changeScope();
   void refresh();
   void refreshReports();
+  void refreshNotifications();
+  notificationTimer = window.setInterval(refreshNotifications, 60000);
   document.addEventListener('panpanle:account-changed', accountChanged);
 });
 onBeforeUnmount(() => {
   listRequest++;
   boardRequest++;
+  window.clearInterval(notificationTimer);
   document.removeEventListener('panpanle:account-changed', accountChanged);
 });
 </script>
@@ -248,6 +275,14 @@ onBeforeUnmount(() => {
         <button v-for="item in scopes" :key="item.key" type="button" :aria-pressed="scope === item.key"
           :disabled="busy" @click="selectScope(item.key)">{{ item.label }}</button>
       </div>
+      <section class="notification-panel">
+        <button type="button" :aria-expanded="showNotifications" @click="showNotifications = !showNotifications">通知{{ unread ? ` (${unread})` : '' }}</button>
+        <div v-if="showNotifications" class="notification-list">
+          <p v-if="!notifications.length" class="notice">暂无通知。</p>
+          <p v-for="item in notifications" :key="item.id" :class="{ unread: !item.read }">{{ item.text || (item.type === 'comment' ? '有人评论了你的帖子' : item.type === 'like' ? '有人点赞了你的帖子' : '社区内容状态已更新') }}</p>
+          <button v-if="unread" type="button" @click="markNotificationsRead">全部标为已读</button>
+        </div>
+      </section>
       <section v-if="moderator" class="moderation-panel" aria-label="社区举报管理">
         <header><strong>举报管理</strong><button type="button" :disabled="busy" @click="refreshReports">刷新</button></header>
         <p v-if="!reports.length" class="notice">暂无举报记录。</p>
@@ -327,6 +362,10 @@ onBeforeUnmount(() => {
 .scope-tabs, .scope-fields, .compose-actions, .post-author, .section-actions { display: flex; align-items: center; gap: 6px; }
 .scope-tabs, .scope-fields { margin-bottom: 7px; }
 .moderation-panel { margin: 8px 0; padding: 7px 0; border-block: 1px solid var(--border); }
+.notification-panel { position: relative; margin: 6px 0; }
+.notification-list { max-width: 520px; padding: 6px 0; }
+.notification-list p { margin: 3px 0; padding: 4px 6px; }
+.notification-list .unread { color: var(--yellow); }
 .moderation-panel header, .report-row { display: flex; align-items: center; gap: 6px; }
 .moderation-panel header button { margin-left: auto; }
 .report-row { flex-wrap: wrap; padding: 4px 0; }

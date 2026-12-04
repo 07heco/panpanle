@@ -39,7 +39,15 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     const remote = String(req.ip || req.socket?.remoteAddress || '').replace(/^::ffff:/, '');
     return Boolean(user && admin && user === admin && ['127.0.0.1', '::1'].includes(remote));
   }
-  function moderation() { return readJson(moderationFile, { reports: [], mutes: {} }); }
+  function moderation() { return readJson(moderationFile, { reports: [], mutes: {}, notifications: {} }); }
+  function notify(target, item) {
+    if (!target || target === item.actor) return;
+    const meta = moderation();
+    const items = meta.notifications[target] ||= [];
+    items.push({ id: randomUUID(), ...item, time: Date.now(), read: false });
+    if (items.length > 100) items.splice(0, items.length - 100);
+    writeJson(moderationFile, meta);
+  }
   function storedImage(url, user) {
     if (typeof url !== 'string' || !url.startsWith(imagePrefix)) return false;
     const filename = url.slice(imagePrefix.length);
@@ -218,6 +226,7 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     if (!text) throw new Error('请输入评论');
     post.comments.push({ id: randomUUID(), user, text, time: Date.now() });
     if (post.comments.length > 200) post.comments.shift();
+    notify(post.user, { type: 'comment', actor: user, postId: post.id, text: text.slice(0, 80) });
     eventLog?.append({ event: 'comment', user, ok: true, ip: req.ip, ua: req.headers?.['user-agent'] });
     return { count: post.comments.length };
   });
@@ -251,7 +260,10 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
   });
   editPost('like', (post, body, user) => {
     const liked = body.liked === true;
-    if (liked && !post.likes.includes(user)) post.likes.push(user);
+    if (liked && !post.likes.includes(user)) {
+      post.likes.push(user);
+      notify(post.user, { type: 'like', actor: user, postId: post.id, text: '' });
+    }
     if (!liked) post.likes = post.likes.filter(name => name !== user);
     return { liked, likes: post.likes.length };
   });
@@ -286,6 +298,9 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
         const duration = Number(body.durationMinutes);
         if (!Number.isInteger(duration) || duration < 1 || duration > 10080) throw new Error('禁言时长须为 1~10080 分钟');
         meta.mutes[target] = Date.now() + duration * 60000;
+        const items = meta.notifications[target] ||= [];
+        items.push({ id: randomUUID(), type: 'mute', actor: user, postId: '', text: '账号已被临时禁言', time: Date.now(), read: false });
+        if (items.length > 100) items.splice(0, items.length - 100);
       } else delete meta.mutes[target];
     } else {
       if (!post) throw new Error('帖子不存在');
@@ -293,10 +308,29 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
       else if (action === 'restore') delete post.hidden;
       else throw new Error('管理操作无效');
       writeJson(file, data);
+      if (post.user !== user) {
+        const items = meta.notifications[post.user] ||= [];
+        items.push({ id: randomUUID(), type: action, actor: user, postId: post.id,
+          text: action === 'hide' ? '帖子已被管理员隐藏' : '帖子已被管理员恢复', time: Date.now(), read: false });
+        if (items.length > 100) items.splice(0, items.length - 100);
+      }
       for (const report of meta.reports) if (report.postId === post.id && report.key === key && report.status === 'open') report.status = action === 'hide' ? 'hidden' : 'restored';
     }
     writeJson(moderationFile, meta);
     return { updated: true };
+  });
+  route('community/notifications', (body, user) => {
+    const meta = moderation();
+    const items = meta.notifications[user] || [];
+    return { notifications: items.slice().reverse(), unread: items.filter(item => !item.read).length };
+  });
+  route('community/notifications/read', (body, user) => {
+    const meta = moderation();
+    const items = meta.notifications[user] || [];
+    const ids = new Set(Array.isArray(body.ids) ? body.ids.filter(id => typeof id === 'string').slice(0, 100) : []);
+    for (const item of items) if (!ids.size || ids.has(item.id)) item.read = true;
+    writeJson(moderationFile, meta);
+    return { unread: items.filter(item => !item.read).length };
   });
 }
 
