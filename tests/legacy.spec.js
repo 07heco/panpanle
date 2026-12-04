@@ -77,6 +77,19 @@ test('the existing login API and page restore a saved paper-trading account', as
   await expect.poll(() => page.evaluate(() => [UserMod.current(), Trade.state.cash])).toEqual([user, 54321]);
 });
 
+test('login help explains the configured server data and unsupported password recovery', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  await page.goto(appUrl + '/?view=user&panel=trade');
+  const note = page.locator('.txl-note');
+  await expect(note).toContainText('当前服务端配置的数据目录');
+  await expect(note).toContainText('同一服务端');
+  await expect(note).not.toContainText('tdx-app/data');
+
+  await page.getByRole('button', { name: '密码找回说明' }).click();
+  await expect(page.locator('#um-toast')).toContainText('当前版本不支持找回密码');
+  await expect(page.locator('#um-toast')).toContainText('原账号数据不会迁移');
+});
+
 test('the existing data center loads the published summary and opens a stock', async ({ page, appUrl }) => {
   await useFixedMarket(page);
   const date = '20261127';

@@ -130,7 +130,7 @@ const UserMod = {
       p.type = p.type === 'password' ? 'text' : 'password';
     });
     $('login-forgot').addEventListener('click', () =>
-      this.toast('本机模拟环境无密码找回：请直接重新注册一个新账号'));
+      this.toast('当前版本不支持找回密码；重新注册会创建新账号，原账号数据不会迁移'));
 
     // 登录
     $('login-submit').addEventListener('click', async () => {
