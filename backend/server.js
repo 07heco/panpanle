@@ -22,6 +22,16 @@ const cleanSessions = require('./modules/accounts')(app, PROJECT_ROOT, async (se
 });
 const closeHistory = require('./modules/history')(app, fetchOnce);
 require('./modules/offline')(app, PROJECT_ROOT);
+if (process.env.PANPANLE_DISABLE_EQUITY_SCHEDULER !== '1') {
+  const { createEquityScheduler } = require('./modules/equity-scheduler');
+  const { rebuildAll } = require('./modules/equity-rebuild');
+  const equityState = {};
+  const dataDir = path.resolve(process.env.PANPANLE_DATA_DIR || path.join(PROJECT_ROOT, 'data'));
+  createEquityScheduler({
+    state: equityState,
+    rebuild: ({ write }) => rebuildAll(path.join(dataDir, 'state', 'trade'), { write }),
+  }).start();
+}
 
 const UA = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',

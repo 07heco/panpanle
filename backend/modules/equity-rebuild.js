@@ -23,4 +23,26 @@ function rebuildState(value, options = {}) {
   return { changed: true, added: added.length, value };
 }
 
-module.exports = { beijingDate, intradayDailyPoints, rebuildState };
+function rebuildAll(directory, options = {}) {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const files = fs.existsSync(directory) ? fs.readdirSync(directory).filter(name => /^[a-f0-9]{64}\.json$/i.test(name)) : [];
+  const results = [];
+  for (const name of files) {
+    const file = path.join(directory, name);
+    let envelope;
+    try { envelope = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { results.push({ file: name, error: 'parse' }); continue; }
+    const result = rebuildState(envelope.value, options);
+    if (!result.changed) continue;
+    if (options.write === true) {
+      fs.copyFileSync(file, `${file}.bak-equity-${Date.now()}`);
+      const temp = `${file}.${process.pid}.tmp`;
+      fs.writeFileSync(temp, JSON.stringify(envelope), { mode: 0o600 });
+      fs.renameSync(temp, file);
+    }
+    results.push({ file: name, added: result.added });
+  }
+  return results;
+}
+
+module.exports = { beijingDate, intradayDailyPoints, rebuildState, rebuildAll };

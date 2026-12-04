@@ -11,7 +11,8 @@
     "test": "npm run build:web && playwright test",
     "equity:rebuild": "node scripts/rebuild-equity.js",
     "equity:fix": "node scripts/fix-equity-gap.js",
-    "doctor": "node scripts/doctor.js"
+    "doctor": "node scripts/doctor.js",
+    "equity:task": "node scripts/equity-task.js --dry-run"
   },
   "dependencies": {
     "express": "^4.22.3"
