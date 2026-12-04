@@ -805,14 +805,15 @@ const QuoteBoard = {
     }).join('');
     const rows = list.map(x => {
       const l = x.leader;
+      const sectorValue = value => value == null ? '暂无数据' : value;
       return `<tr data-bk="${x.code}" data-name="${x.name}">
         <td class="wl-name">${x.name}</td>
         <td class="num ${cls(x.pct)}">${fmtPct(x.pct)}</td>
-        <td class="num">${x.count != null ? x.count : '--'}</td>
-        <td class="num up-n">${x.up != null ? x.up : '--'}</td>
-        <td class="num flat-n">${x.flat != null ? x.flat : '--'}</td>
-        <td class="num down-n">${x.down != null ? x.down : '--'}</td>
-        <td class="wl-name lstock">${l ? `${l.name} ${fmtPct(l.pct)}` : '--'}</td>
+        <td class="num">${sectorValue(x.count)}</td>
+        <td class="num up-n">${sectorValue(x.up)}</td>
+        <td class="num flat-n">${sectorValue(x.flat)}</td>
+        <td class="num down-n">${sectorValue(x.down)}</td>
+        <td class="wl-name lstock">${l ? `${l.name} ${fmtPct(l.pct)}` : '暂无数据'}</td>
       </tr>`;
     }).join('');
     const tb = document.getElementById('qb-table');
