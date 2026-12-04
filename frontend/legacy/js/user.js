@@ -127,10 +127,17 @@ const UserMod = {
     } catch (e) {}
     $('login-eye').addEventListener('click', () => {
       const p = $('login-pwd');
-      p.type = p.type === 'password' ? 'text' : 'password';
+      const visible = p.type === 'password';
+      p.type = visible ? 'text' : 'password';
+      const label = visible ? '隐藏密码' : '显示密码';
+      const eye = $('login-eye');
+      eye.setAttribute('aria-label', label);
+      eye.setAttribute('aria-pressed', String(visible));
+      eye.title = label;
+      eye.querySelector('use').setAttribute('href', '/icons/account.svg#' + (visible ? 'eye-off' : 'eye'));
     });
     $('login-forgot').addEventListener('click', () =>
-      this.toast('本机模拟环境无密码找回：请直接重新注册一个新账号'));
+      this.toast('当前版本不支持找回密码；重新注册会创建新账号，原账号数据不会迁移'));
 
     // 登录
     $('login-submit').addEventListener('click', async () => {

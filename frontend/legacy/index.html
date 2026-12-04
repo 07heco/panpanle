@@ -409,22 +409,24 @@
     <div class="tx-login">
       <div class="txl-title">交易登录</div>
       <div class="txl-broker">
-        <span class="txl-logo">盘</span>
+        <img class="txl-logo" src="/assets/panpanle.ico" width="34" height="34" alt="">
         <span class="txl-broker-name">盘盘乐<em>(模拟交易)</em></span>
       </div>
       <div class="txl-form" id="login-form-box">
         <div class="txl-row">
-          <span class="txl-ico">👤</span>
+          <span class="txl-ico" aria-hidden="true"><svg class="tool-icon"><use href="/icons/navigation.svg#user-round"></use></svg></span>
           <input id="login-user" aria-label="账号" type="text" name="username" autocomplete="username" maxlength="20" placeholder="资金账号（2~20 位字符）">
         </div>
         <div class="txl-row">
-          <span class="txl-ico">🔒</span>
+          <span class="txl-ico" aria-hidden="true"><svg class="tool-icon"><use href="/icons/account.svg#key-round"></use></svg></span>
           <input id="login-pwd" aria-label="交易密码" type="password" name="password" autocomplete="current-password" placeholder="交易密码（至少 6 位）">
-          <button type="button" class="txl-eye" id="login-eye" aria-label="显示或隐藏密码" title="显示 / 隐藏密码">◉</button>
+          <button type="button" class="txl-eye" id="login-eye" aria-label="显示密码" aria-pressed="false" title="显示密码">
+            <svg class="tool-icon" aria-hidden="true"><use href="/icons/account.svg#eye"></use></svg>
+          </button>
         </div>
         <div class="txl-aux">
           <label class="txl-remember"><input type="checkbox" id="login-remember" checked> 记住账号</label>
-          <button type="button" class="txl-forgot" id="login-forgot">忘记密码？</button>
+          <button type="button" class="txl-forgot" id="login-forgot">密码找回说明</button>
         </div>
         <fieldset class="txl-retention" id="login-retention">
           <legend>保持在线时间</legend>
@@ -434,8 +436,8 @@
         </fieldset>
         <button id="login-submit" type="button" class="txl-login-btn">登 录</button>
         <button id="register-submit" type="button" class="txl-reg-btn">免费注册新账号</button>
-        <div class="txl-msg" id="login-msg"></div>
-        <div class="txl-note">注册 / 登录数据保存在服务端（tdx-app/data/），任意浏览器登录同一账号即可共用；密码经双重 SHA-256 散列存储，明文不留存；可在账户设置中选择保持在线时间。</div>
+        <div class="txl-msg" id="login-msg" role="status" aria-live="polite"></div>
+        <div class="txl-note">账户及模拟交易数据保存在当前服务端配置的数据目录；同一服务端下的浏览器登录同一账号后可共用数据。密码经客户端 SHA-256 散列和服务端加盐散列处理，明文不留存；可在本页选择保持在线时间。</div>
       </div>
     </div>
   </div>
@@ -451,13 +453,13 @@
 <section id="bottom-panel">
   <div id="panel-rank" class="panel-page">
     <div class="rank-tabs" id="rank-scope">
-      <button data-fs="m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048" class="active">全部A股<i class="kbd">6</i></button>
-      <button data-fs="m:1+t:2,m:1+t:23">沪市<i class="kbd">60</i></button>
-      <button data-fs="m:0+t:6">深市<i class="kbd">00</i></button>
-      <button data-fs="m:0+t:80">创业板<i class="kbd">30</i></button>
-      <button data-fs="m:1+t:23">科创板<i class="kbd">68</i></button>
-      <button data-fs="m:0+t:81+s:2048">北交所<i class="kbd">92</i></button>
-      <span class="rank-hint">数字+回车切换</span>
+      <button data-fs="m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048" class="active">全部A股<kbd class="kbd" aria-label="快捷键 6">6</kbd></button>
+      <button data-fs="m:1+t:2,m:1+t:23">沪市<kbd class="kbd" aria-label="快捷键 60">60</kbd></button>
+      <button data-fs="m:0+t:6">深市<kbd class="kbd" aria-label="快捷键 00">00</kbd></button>
+      <button data-fs="m:0+t:80">创业板<kbd class="kbd" aria-label="快捷键 30">30</kbd></button>
+      <button data-fs="m:1+t:23">科创板<kbd class="kbd" aria-label="快捷键 68">68</kbd></button>
+      <button data-fs="m:0+t:81+s:2048">北交所<kbd class="kbd" aria-label="快捷键 92">92</kbd></button>
+      <span class="rank-hint">快捷键：输入数字后按回车切换</span>
       <button type="button" id="quote-rank-size">⤢ 全屏</button>
       <button type="button" id="quote-rank-close">收起 ▾</button>
       <button type="button" id="rank-back">← 返回</button>

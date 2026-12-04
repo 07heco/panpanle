@@ -594,8 +594,17 @@ body.bottom-collapsed #h-split { height: 3px; }
   display: inline-flex; flex-direction: column; align-items: center; gap: 1px;
   padding: 2px 12px 1px; line-height: 1.25;
 }
-#rank-scope button .kbd { font: 10px/1 Consolas, monospace; font-style: normal; color: var(--dim); opacity: .8; }
-#rank-scope button.active .kbd { color: var(--yellow); opacity: 1; }
+#rank-scope button .kbd {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; height: 16px; padding: 0 4px;
+  border: 1px solid rgba(148, 163, 184, .35); border-radius: 3px;
+  background: rgba(15, 23, 42, .45);
+  font: 10px/1 Consolas, monospace; color: var(--dim); opacity: .9;
+}
+#rank-scope button.active .kbd {
+  border-color: rgba(234, 179, 8, .55); background: rgba(234, 179, 8, .1);
+  color: var(--yellow); opacity: 1;
+}
 .rank-hint { margin-left: auto; color: var(--dim); font-size: 11px; align-self: center; }
 .rank-hint b { color: var(--yellow); font-family: Consolas, monospace; }
 .panel-page .table-wrap { margin-top: 6px; }
@@ -1375,9 +1384,8 @@ body.view-user #layout, body.view-user #quote-board { display: none; }
   margin: 22px 0 26px;
 }
 .txl-logo {
-  display: grid; place-items: center; flex: none; width: 34px; height: 34px;
-  border-radius: 8px; background: linear-gradient(135deg, #e63946, #ff7b54);
-  color: #fff; font-size: 16px; font-weight: bold;
+  display: block; flex: none; width: 34px; height: 34px;
+  border-radius: 8px; object-fit: contain;
 }
 .txl-broker-name { font-size: 17px; font-weight: 600; color: var(--text); }
 .txl-broker-name em { font-style: normal; font-weight: normal; color: var(--dim); }
@@ -1388,13 +1396,15 @@ body.view-user #layout, body.view-user #quote-board { display: none; }
   padding: 0 14px; height: 46px;
 }
 .txl-row:focus-within { border-color: #1e6fff; }
-.txl-ico { font-size: 15px; opacity: .75; flex-shrink: 0; }
+.txl-ico { display: grid; place-items: center; color: var(--dim); opacity: .85; flex-shrink: 0; }
+.txl-ico .tool-icon { width: 16px; height: 16px; }
 .txl-row input {
   flex: 1; min-width: 0; height: 100%; background: none; border: none; outline: none;
   color: var(--text); font-size: 14px;
 }
 .txl-row input::placeholder { color: var(--dim); }
-.txl-eye { cursor: pointer; font-size: 14px; opacity: .6; filter: grayscale(1) brightness(1.6); }
+.txl-eye { display: inline-grid; place-items: center; cursor: pointer; opacity: .8; filter: none; }
+.txl-eye .tool-icon { width: 18px; height: 18px; }
 .txl-eye:hover { opacity: 1; }
 .txl-aux { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
 .txl-remember { display: flex; align-items: center; gap: 6px; color: var(--dim); cursor: pointer; }

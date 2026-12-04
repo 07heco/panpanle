@@ -76,6 +76,39 @@ test('desktop map and ranking share data and open the quote board', async ({ pag
   await expect(page.getByRole('heading', { name: '地区涨跌榜' })).toBeVisible();
 });
 
+test('keyboard opens a region from the map', async ({ page, appUrl }) => {
+  await mockRegions(page);
+  await page.goto(appUrl + '/market/');
+  const shape = page.getByRole('button', { name: '北京市' });
+  await expect(shape).toHaveAttribute('aria-keyshortcuts', 'Enter Space');
+  await shape.press('Enter');
+  await expect(page).toHaveURL(/terminal\/\?region=diyu_110000/);
+});
+
+test('space opens a region from the map', async ({ page, appUrl }) => {
+  await mockRegions(page);
+  await page.goto(appUrl + '/market/');
+  await page.getByRole('button', { name: '北京市' }).press('Space');
+  await expect(page).toHaveURL(/terminal\/\?region=diyu_110000/);
+});
+
+test('sector list labels unavailable statistics without hiding zero values', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  await page.route('**/api/sectors?type=industry', route => route.fulfill({ json: {
+    code: 0,
+    list: [
+      { code: 'BK0001', name: '缺失统计行业', pct: 1.2, count: 3, up: null, flat: null, down: null, leader: null },
+      { code: 'BK0002', name: '零值统计行业', pct: 0, count: 2, up: 0, flat: 2, down: 0, leader: null },
+    ],
+  } }));
+  await page.goto(appUrl + '/terminal/');
+  await page.getByRole('button', { name: '板块', exact: true }).click();
+  const table = page.locator('#qb-table');
+  await expect(table).toContainText('暂无数据');
+  await expect(table.locator('tr[data-bk="BK0002"]')).toContainText('0');
+  await expect(table).not.toContainText('--');
+});
+
 test('Eastmoney cached board names map to the same provinces and values as the ranking', async ({ page, appUrl }) => {
   await mockRegions(page);
   await page.route('**/api/sectors?type=region', route => route.fulfill({ json: {

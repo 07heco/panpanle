@@ -156,6 +156,20 @@ test('quote rankings move the wide table to the bottom panel and keep scope on r
   await expect(page.locator('#rank-wide-host')).toBeHidden();
 });
 
+test('ranking scope labels identify keyboard shortcuts instead of stock counts', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  await page.route('**/api/list?*', route => route.fulfill({ json: {
+    code: 0, total: 1, list: [{ f12: '600000', f13: 1, f14: '沪市样本', f2: 12, f3: 1 }],
+  } }));
+  await page.goto(appUrl + '/terminal/');
+  await page.getByRole('button', { name: '个股排行榜', exact: true }).click();
+  await expect(page.locator('.rank-hint')).toHaveText('快捷键：输入数字后按回车切换');
+  await expect(page.locator('#rank-scope button').filter({ hasText: '全部A股' }).locator('.kbd')).toHaveAttribute('aria-label', '快捷键 6');
+  await page.keyboard.type('6');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#rank-scope button.active')).toContainText('全部A股');
+});
+
 test('a watchlist over 50 stocks updates both batches and retains data when one fails', async ({ page, appUrl }) => {
   const ids = Array.from({ length: 60 }, (_, index) => '1.' + (600100 + index));
   await useFixedMarket(page);

@@ -77,6 +77,54 @@ test('the existing login API and page restore a saved paper-trading account', as
   await expect.poll(() => page.evaluate(() => [UserMod.current(), Trade.state.cash])).toEqual([user, 54321]);
 });
 
+test('login help explains the configured server data and unsupported password recovery', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  await page.goto(appUrl + '/?view=user&panel=trade');
+  const note = page.locator('.txl-note');
+  await expect(note).toContainText('当前服务端配置的数据目录');
+  await expect(note).toContainText('同一服务端');
+  await expect(note).not.toContainText('tdx-app/data');
+
+  await page.getByRole('button', { name: '密码找回说明' }).click();
+  await expect(page.locator('#um-toast')).toContainText('当前版本不支持找回密码');
+  await expect(page.locator('#um-toast')).toContainText('原账号数据不会迁移');
+});
+
+test('login icons and password feedback stay accessible and consistent', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  await page.goto(appUrl + '/?view=user&panel=trade');
+
+  const logo = page.locator('.txl-logo');
+  await expect(logo).toHaveAttribute('src', '/assets/panpanle.ico');
+  await expect(logo).toHaveAttribute('alt', '');
+  await expect.poll(() => logo.evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
+
+  const icons = page.locator('.txl-ico');
+  await expect(icons).toHaveCount(2);
+  await expect(icons.nth(0)).toHaveAttribute('aria-hidden', 'true');
+  await expect(icons.nth(1)).toHaveAttribute('aria-hidden', 'true');
+  await expect(icons.nth(0).locator('use')).toHaveAttribute('href', '/icons/navigation.svg#user-round');
+  await expect(icons.nth(1).locator('use')).toHaveAttribute('href', '/icons/account.svg#key-round');
+
+  const password = page.locator('#login-pwd');
+  const toggle = page.locator('#login-eye');
+  await expect(page.getByRole('button', { name: '显示密码' })).toHaveCount(1);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(toggle.locator('use')).toHaveAttribute('href', '/icons/account.svg#eye');
+  await toggle.click();
+  await expect(password).toHaveAttribute('type', 'text');
+  await expect(page.getByRole('button', { name: '隐藏密码' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle.locator('use')).toHaveAttribute('href', '/icons/account.svg#eye-off');
+
+  const message = page.locator('#login-msg');
+  await expect(message).toHaveAttribute('role', 'status');
+  await expect(message).toHaveAttribute('aria-live', 'polite');
+  await page.locator('#login-user').fill('missing_login_user');
+  await password.fill('test-password');
+  await page.locator('#login-submit').click();
+  await expect(message).toContainText('用户不存在');
+});
+
 test('the existing data center loads the published summary and opens a stock', async ({ page, appUrl }) => {
   await useFixedMarket(page);
   const date = '20261127';
