@@ -145,6 +145,7 @@ onBeforeUnmount(() => window.removeEventListener('storage', sessionChanged));
     <template v-else>
       <div class="section-actions">
         <strong>{{ user }}</strong>
+        <a href="/?view=user&panel=record">账户档案与安全摘要</a>
         <a href="/?view=user&panel=trade">打开模拟交易</a>
         <ElButton :disabled="pending" @click="run(loadAccount)">刷新</ElButton>
         <ElButton :disabled="pending" @click="changeOpen = !changeOpen">修改密码</ElButton>

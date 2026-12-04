@@ -1,5 +1,40 @@
 const { test, expect, useFixedMarket, candles } = require('./fixtures');
 
+for (const mode of ['24h', '3h', 'off']) test(`login form applies ${mode} retention to registration and login`, async ({ page, context, appUrl }) => {
+  await useFixedMarket(page);
+  await page.goto(appUrl + '/account/');
+  const group = page.getByRole('group', { name: '保持在线时间', exact: true });
+  await expect(group.getByRole('radio')).toHaveCount(3);
+  await group.locator(`input[value="${mode}"]`).check();
+  const user = '登录时长_' + mode;
+  await page.locator('#login-user').fill(user);
+  await page.locator('#login-pwd').fill('retention-password');
+  await page.locator('#register-submit').click();
+  await expect(page.locator('#panel-account')).toBeVisible();
+  const checkStorage = async () => {
+    const saved = await page.evaluate(() => ({ pref: localStorage.getItem('tdx_keepalive'), token: !!localStorage.getItem('tdx_token'), temporary: !!sessionStorage.getItem('tdx_token'), remaining: Number(localStorage.getItem('tdx_session_exp')) - Date.now() }));
+    expect(saved.pref).toBe(mode);
+    expect(saved.token).toBe(mode !== 'off');
+    expect(saved.temporary).toBe(mode === 'off');
+    if (mode !== 'off') expect(saved.remaining).toBeGreaterThan((mode === '3h' ? 3 : 24) * 3600000 - 15000);
+  };
+  await checkStorage();
+  await page.reload();
+  await expect(page.locator('#panel-account')).toBeVisible();
+  await checkStorage();
+  const other = await context.newPage();
+  await useFixedMarket(other);
+  await other.goto(appUrl + '/account/');
+  await expect(other.locator(mode === 'off' ? '#panel-login' : '#panel-account')).toBeVisible();
+  await other.close();
+  await page.locator('#ah-logout').click();
+  await expect(group.locator(`input[value="${mode}"]`)).toBeChecked();
+  await page.locator('#login-pwd').fill('retention-password');
+  await page.locator('#login-submit').click();
+  await expect(page.locator('#panel-account')).toBeVisible();
+  await checkStorage();
+});
+
 test('account registers, restores an existing snapshot and shares the classic session', async ({ page, request, appUrl }) => {
   await useFixedMarket(page);
   await page.goto(appUrl + '/account/');

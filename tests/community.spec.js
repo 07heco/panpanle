@@ -2,6 +2,15 @@ const { createHash } = require('node:crypto');
 const { test, expect, useFixedMarket } = require('./fixtures');
 const { tradePerformance } = require('../backend/modules/trade-performance');
 
+test('failed community writes are included in the account event log', async ({ request, appUrl }) => {
+  const hash = createHash('sha256').update('community-audit-password').digest('hex');
+  const registered = await (await request.post(appUrl + '/api/user/register', { data: { user: '社区失败审计', hash } })).json();
+  const failed = await (await request.post(appUrl + '/api/user/community/post', { data: { token: registered.token, text: '' } })).json();
+  expect(failed.code).toBe(1);
+  const events = await (await request.post(appUrl + '/api/user/events', { data: { token: registered.token, event: 'post' } })).json();
+  expect(events.list.at(-1)).toMatchObject({ event: 'post', ok: false });
+});
+
 test('returns respect Beijing Monday, frozen cash and account privacy', async ({ request, page, appUrl }) => {
   const ledger = { cash: 98000, capital: 100000, positions: { '1.600000': { shares: 100, price: 20, name: '我的样本' } },
     pending: [{ secid: '1.600000', side: 'B', price: 10, shares: 100, frozen: 1000 }],
