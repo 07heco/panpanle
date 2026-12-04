@@ -5,6 +5,7 @@ import { apiJson, errorMessage } from './api';
 import { accountRequest, uploadCommunityImage } from './community-api';
 
 type Comment = { id: string; nickname: string; text: string; time?: number; avatar?: string; deleted?: boolean; isAuthor?: boolean; mine?: boolean; canDelete?: boolean; parentCommentId?: string; replyToNickname?: string };
+type CommentThread = { key: string; comment: Comment; replies: Comment[]; visibleComments: Comment[]; remaining: number; expanded: boolean };
 type Post = Comment & { avatar: string; images: string[]; likes: number; liked: boolean; mine?: boolean; editedAt?: number; comments: Comment[] };
 type Board = { code: string; name: string };
 type Report = { id: string; key: string; postId: string; targetUser: string; user: string; reason: string; time: number; status: string };
@@ -44,6 +45,7 @@ const message = shallowRef('');
 const commentTo = shallowRef('');
 const replyingTo = shallowRef<Comment | null>(null);
 const commentText = shallowRef('');
+const expandedReplies = shallowRef<Record<string, boolean>>({});
 const editingPost = shallowRef('');
 const editText = shallowRef('');
 const reports = shallowRef<Report[]>([]);
@@ -56,6 +58,33 @@ const activityKind = shallowRef<'posts' | 'comments' | 'likes' | ''>('');
 const activity = shallowRef<{ text: string; time: number; kind: string }[]>([]);
 const analytics = shallowRef<Analytics>({ available: false, scopes: [], hotPosts: [] });
 const selection = computed(() => ({ scope: scope.value, key: scope.value === 'all' ? '' : board.value }));
+function groupComments(comments: Comment[]) {
+  const threads: { comment: Comment; replies: Comment[] }[] = [];
+  const byId = new Map<string, (typeof threads)[number]>();
+  for (const comment of comments) {
+    const parent = comment.parentCommentId ? byId.get(comment.parentCommentId) : undefined;
+    if (parent) parent.replies.push(comment);
+    else {
+      const thread = { comment, replies: [] as Comment[] };
+      threads.push(thread);
+      byId.set(comment.id, thread);
+    }
+  }
+  return threads;
+}
+const commentThreads = computed(() => {
+  const byPost = new Map<string, CommentThread[]>();
+  for (const post of list.value) {
+    byPost.set(post.id, groupComments(post.comments).map(thread => {
+      const key = post.id + ':' + thread.comment.id;
+      const expanded = Boolean(expandedReplies.value[key]);
+      const shownReplies = expanded ? thread.replies : thread.replies.slice(0, 2);
+      return { ...thread, key, visibleComments: [thread.comment, ...shownReplies],
+        remaining: thread.replies.length - shownReplies.length, expanded };
+    }));
+  }
+  return byPost;
+});
 let listRequest = 0;
 let boardRequest = 0;
 let notificationTimer = 0;
@@ -69,6 +98,7 @@ async function refresh(append = false) {
   if (!append) {
     list.value = [];
     nextCursor.value = null;
+    expandedReplies.value = {};
   }
   if (!token.value || (current.scope !== 'all' && !current.key)) { loading.value = false; return; }
   loading.value = true;
@@ -221,6 +251,13 @@ function reply(post: Post, item: Comment) {
   commentText.value = '';
 }
 
+function toggleReplies(key: string) {
+  const next = { ...expandedReplies.value };
+  if (next[key]) delete next[key];
+  else next[key] = true;
+  expandedReplies.value = next;
+}
+
 function beginEdit(post: Post) {
   editingPost.value = post.id;
   editText.value = post.text;
@@ -282,6 +319,7 @@ function accountChanged() {
   token.value = next;
   text.value = commentText.value = commentTo.value = '';
   replyingTo.value = null;
+  expandedReplies.value = {};
   editingPost.value = editText.value = '';
   files.value = [];
   message.value = '';
@@ -292,6 +330,7 @@ watch(selection, () => {
   message.value = '';
   commentTo.value = commentText.value = '';
   replyingTo.value = null;
+  expandedReplies.value = {};
   editingPost.value = editText.value = '';
   void refresh();
   void refreshAnalytics();
@@ -429,21 +468,26 @@ onBeforeUnmount(() => {
           <section class="comment-section" aria-label="评论列表">
             <header class="comment-summary"><strong>评论</strong><span>{{ post.comments.length }}</span></header>
             <div class="comment-list" role="list">
-              <div v-for="item in post.comments" :key="item.id" class="comment-row" :class="{ 'comment-reply': item.parentCommentId }" role="listitem">
-                <img v-if="item.avatar" :src="item.avatar" alt="" class="comment-avatar">
-                <span v-else class="comment-avatar comment-avatar-placeholder" aria-hidden="true">{{ item.nickname.slice(0, 1) }}</span>
-                <div class="comment-content">
-                  <div class="comment-meta">
-                    <strong class="comment-author">{{ item.nickname }}<span v-if="item.deleted">（已注销）</span></strong>
-                    <span v-if="item.isAuthor" class="author-badge">作者</span>
-                  </div>
-                  <p class="comment-body"><span v-if="item.replyToNickname" class="reply-target">回复 {{ item.replyToNickname }}：</span>{{ item.text }}</p>
-                  <div class="comment-footer">
-                    <time v-if="item.time" :datetime="new Date(item.time).toISOString()">{{ displayPostTime(item.time) }}</time>
-                    <button v-if="!item.parentCommentId" class="comment-action" type="button" aria-label="回复评论" :disabled="busy" @click="reply(post, item)">回复</button>
-                    <button v-if="item.canDelete" class="comment-action comment-action-danger" type="button" aria-label="删除评论" :disabled="busy" @click="removeComment(post, item)">删除</button>
+              <div v-for="thread in commentThreads.get(post.id) || []" :key="thread.comment.id" class="comment-thread">
+                <div v-for="item in thread.visibleComments" :key="item.id" class="comment-row" :class="{ 'comment-reply': item.parentCommentId }" role="listitem">
+                  <img v-if="item.avatar" :src="item.avatar" alt="" class="comment-avatar">
+                  <span v-else class="comment-avatar comment-avatar-placeholder" aria-hidden="true">{{ item.nickname.slice(0, 1) }}</span>
+                  <div class="comment-content">
+                    <div class="comment-meta">
+                      <strong class="comment-author">{{ item.nickname }}<span v-if="item.deleted">（已注销）</span></strong>
+                      <span v-if="item.isAuthor" class="author-badge">作者</span>
+                    </div>
+                    <p class="comment-body"><span v-if="item.replyToNickname" class="reply-target">回复 {{ item.replyToNickname }}：</span>{{ item.text }}</p>
+                    <div class="comment-footer">
+                      <time v-if="item.time" :datetime="new Date(item.time).toISOString()">{{ displayPostTime(item.time) }}</time>
+                      <button v-if="!item.parentCommentId" class="comment-action" type="button" aria-label="回复评论" :disabled="busy" @click="reply(post, item)">回复</button>
+                      <button v-if="item.canDelete" class="comment-action comment-action-danger" type="button" aria-label="删除评论" :disabled="busy" @click="removeComment(post, item)">删除</button>
+                    </div>
                   </div>
                 </div>
+                <button v-if="thread.replies.length > 2" class="reply-disclosure" type="button" :aria-expanded="thread.expanded" @click="toggleReplies(thread.key)">
+                  {{ thread.expanded ? '收起回复' : `展开剩余 ${thread.remaining} 条回复` }}
+                </button>
               </div>
             </div>
           </section>
@@ -508,6 +552,7 @@ onBeforeUnmount(() => {
 .comment-summary { display: flex; align-items: baseline; gap: 6px; padding: 12px 0 8px; color: #e5edf6; font-size: 14px; }
 .comment-summary span { color: #8193a7; font-size: 12px; font-variant-numeric: tabular-nums; }
 .comment-list { border-top: 1px solid #273547; }
+.comment-thread + .comment-thread { border-top: 1px solid #273547; }
 .comment-row { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: flex-start; gap: 12px; padding: 15px 0; border-bottom: 1px solid #273547; }
 .comment-row:last-child { border-bottom: 0; }
 .comment-reply { padding-left: 48px; }
@@ -524,6 +569,8 @@ onBeforeUnmount(() => {
 .comment-action { min-height: 28px; padding: 3px 6px; border-color: transparent; background: transparent; color: #9aabbc; font-size: 12px; }
 .comment-action:hover:not(:disabled) { color: #f1c75b; background: #202c3a; transform: none; }
 .comment-action-danger:hover:not(:disabled) { color: #f08b8b; }
+.reply-disclosure { margin: 0 0 10px 52px; padding: 3px 0; border-color: transparent; background: transparent; color: #8ea6be; font-size: 12px; }
+.reply-disclosure:hover:not(:disabled) { border-color: transparent; background: transparent; color: #f1c75b; transform: none; }
 .section-actions [aria-pressed="true"] { color: #ffb84d; }
 button, :is(input, textarea, select) { padding: 7px 10px; border: 1px solid #314154; border-radius: 8px; background: #151e29; color: var(--text); font: inherit; transition: border-color .18s, background .18s, transform .18s; }
 button { cursor: pointer; }

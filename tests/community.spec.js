@@ -407,6 +407,31 @@ test('community marks post authors on comments without exposing account names', 
   expect(JSON.stringify(comment)).not.toContain(ownerName);
 });
 
+test('community collapses and expands one-level replies without changing the top-level feed', async ({ request, appUrl, page }) => {
+  const hash = createHash('sha256').update('community-comment-thread-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const owner = await post('register', { user: '评论线程作者' + suffix, hash });
+  const replier = await post('register', { user: '评论线程回复者' + suffix, hash });
+  const board = { scope: 'stock', key: '1.' + Date.now().toString().slice(-6) };
+  const created = await post('community/post', { token: owner.token, ...board, text: '回复展示测试帖子' });
+  await post('community/comment', { token: replier.token, ...board, postId: created.post.id, text: '顶层评论' });
+  const parentId = (await post('community/list', { token: owner.token, ...board })).posts[0].comments[0].id;
+  for (let index = 1; index <= 3; index++) {
+    expect(await post('community/comment', { token: replier.token, ...board, postId: created.post.id, parentCommentId: parentId, text: '回复内容' + index })).toMatchObject({ code: 0 });
+  }
+  await page.addInitScript(token => localStorage.setItem('tdx_token', token), owner.token);
+  await page.goto(appUrl + '/community/?secid=' + board.key);
+  const article = page.locator('article').filter({ hasText: '回复展示测试帖子' });
+  await expect(article.getByRole('button', { name: '展开剩余 1 条回复' })).toBeVisible();
+  await expect(article.getByText(/回复内容3/)).toHaveCount(0);
+  await article.getByRole('button', { name: '展开剩余 1 条回复' }).click();
+  await expect(article.getByText(/回复内容3/)).toBeVisible();
+  await expect(article.getByRole('button', { name: '收起回复' })).toBeVisible();
+  await article.getByRole('button', { name: '收起回复' }).click();
+  await expect(article.getByText(/回复内容3/)).toHaveCount(0);
+});
+
 test('community supports follows and personal activity summaries', async ({ request, appUrl }) => {
   const hash = createHash('sha256').update('community-follow-password').digest('hex');
   const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
