@@ -46,6 +46,10 @@ function rebuildAll(directory, options = {}) {
     }
     results.push({ file: name, added: result.added });
   }
+  if (options.write === true && options.keepBackups) {
+    const backups = fs.readdirSync(directory).filter(name => name.includes('.bak-equity-')).sort();
+    while (backups.length > options.keepBackups) fs.unlinkSync(path.join(directory, backups.shift()));
+  }
   return results;
 }
 

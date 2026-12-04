@@ -40,3 +40,12 @@ test('equity command line tools expose help without scanning data', () => {
     expect(result.stdout).toContain('Usage:');
   }
 });
+
+test('doctor and user report expose help without reading production data', () => {
+  const doctor = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'doctor.js'), '--help'], { encoding: 'utf8' });
+  expect(doctor.status).toBe(0);
+  expect(doctor.stdout).toContain('Usage:');
+  const report = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'user-report.js'), '--help'], { encoding: 'utf8' });
+  expect(report.status).toBe(0);
+  expect(report.stdout).toContain('Usage:');
+});

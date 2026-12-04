@@ -31,7 +31,7 @@ if (process.env.PANPANLE_DISABLE_EQUITY_SCHEDULER !== '1') {
   const logFile = path.join(dataDir, 'logs', 'equity-scheduler.log');
   createEquityScheduler({
     state: equityState,
-    rebuild: ({ write }) => rebuildAll(path.join(dataDir, 'state', 'trade'), { write }),
+    rebuild: ({ write }) => rebuildAll(path.join(dataDir, 'state', 'trade'), { write, keepBackups: 3 }),
     lockPath: path.join(dataDir, '.equity-rebuild.lock'),
     log: entry => { fs.mkdirSync(path.dirname(logFile), { recursive: true }); fs.appendFileSync(logFile, JSON.stringify({ ts: Date.now(), ...entry }) + '\n'); },
   }).start();

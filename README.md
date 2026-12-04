@@ -55,6 +55,14 @@ Windows 已安装 Edge 时测试可直接运行。其他环境先执行 `npx.cmd
 ## 单机练习和账户存档
 
 - 现有 Hadoop 练习用 1990 年分区即可，包含 29 行、9 个交易日。单机运行与结果转换见 [Hadoop 离线链路](hadoop/README.md)。
+
+## 账户与净值运维
+
+- `npm run doctor -- --json`：只读检查账户、会话、交易存档、事件日志和净值备份。
+- `node scripts/user-report.js <账号> --json`：输出脱敏账户摘要和事件类型，不输出密码、令牌或交易明细。
+- `npm run equity:task`：以 dry-run 方式检查净值缺口；正式任务使用 `node scripts/equity-task.js`，任务与服务内调度共享锁文件。
+- `powershell -File scripts/install-equity-task.ps1 -GenerateOnly`：只生成 Windows 任务配置，不注册任务。
+- 事件日志、账户数据、净值备份和任务生成文件属于运行数据，不提交到 Git；修复前先使用 `--dry-run`。
 - 登录后，自选股和模拟盘存档按账户同步。同一账号从多端更新时，过期版本会被拒绝，页面会载入最新存档并提示重试。原浏览器的访客存档仍可在退出后读取。
 - 经典账户页的「模拟盘存档历史」可恢复最近 50 个已覆盖版本。恢复沿用当前账号，生成新版本，并保留操作前已保存的存档。
 - 模拟盘审计写入账户数据目录下的 `state/trade/_audit.jsonl`，记录操作时间、账户摘要、操作类型及已知版本号。审计写入失败时服务端输出日志，存档接口仍以实际保存结果为准。

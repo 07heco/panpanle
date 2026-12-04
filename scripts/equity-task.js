@@ -13,7 +13,7 @@ let handle;
 try {
   fs.mkdirSync(dataDir, { recursive: true });
   handle = fs.openSync(lockFile, 'wx');
-  const results = rebuildAll(tradeDir, { write: !dry, before: process.env.PANPANLE_REBUILD_BEFORE || '', today: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date()), allowToday: process.argv.includes('--allow-today') });
+  const results = rebuildAll(tradeDir, { write: !dry, keepBackups: 3, before: process.env.PANPANLE_REBUILD_BEFORE || '', today: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date()), allowToday: process.argv.includes('--allow-today') });
   const output = JSON.stringify({ dryRun: dry, tradeDir, results });
   fs.mkdirSync(path.join(dataDir, 'logs'), { recursive: true });
   fs.appendFileSync(path.join(dataDir, 'logs', 'equity-task.log'), new Date().toISOString() + ' ' + output + '\n');
