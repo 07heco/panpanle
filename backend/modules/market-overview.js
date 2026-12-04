@@ -35,41 +35,19 @@ function quoteIsStale(dataTs) {
   return !dataTs || Date.now() - dataTs > quoteMaxAge;
 }
 
-function mountMarketOverview(app, getSnapshot, getSkeleton, getBasicSample) {
-  let pending;
-  let lastSample;
-  let sampledAt = 0;
-  async function readBasicSample() {
-    if (Date.now() - sampledAt < 60000) return lastSample;
-    if (!pending) {
-      pending = getBasicSample().catch(() => null).then(sample => {
-        lastSample = sample || lastSample;
-        sampledAt = Date.now();
-        return lastSample;
-      }).finally(() => { pending = null; });
-    }
-    return pending;
-  }
+function mountMarketOverview(app, getSnapshot, getSkeleton, getLight) {
 
   app.get('/api/market/overview', async (_req, res) => {
+    const light = getLight ? await getLight().catch(() => null) : null;
     const snapshot = getSnapshot();
     const skeleton = getSkeleton();
-    const best = [snapshot, skeleton].filter(Boolean).map(source => ({ ...source, stale: quoteIsStale(source.dataTs), stats: marketBreadth(source.rows) }))
+    const best = [light, snapshot, skeleton].filter(Boolean).map(source => ({ ...source, stale: quoteIsStale(source.dataTs), stats: marketBreadth(source.rows) }))
       .filter(source => source.stats.total).sort((a, b) => Number(a.stale) - Number(b.stale) || b.stats.total - a.stats.total);
     let source = best[0];
-    if (!source || source.stale) {
-      const sample = await readBasicSample();
-      if (sample) {
-        const stats = marketBreadth(sample.rows);
-        const stale = quoteIsStale(sample.dataTs);
-        const newer = !source || (source.dataTs ? sample.dataTs > source.dataTs : !stale);
-        if (stats.total && newer) source = { ...sample, stale, stats };
-      }
-    }
     if (source?.stats.total) return res.json({ code: 0, ...source.stats, source: source.name, stale: source.stale,
       ts: source.ts, dataTs: source.dataTs, listed: source.listed, complete: source.complete === true });
     return res.json({ code: 1, msg: '行情样本正在准备，请稍后刷新。' });
   });
 }
 
-module.exports = { mountMarketOverview };
+module.exports = { mountMarketOverview, marketBreadth, quoteIsStale };

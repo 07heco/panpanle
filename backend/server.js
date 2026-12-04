@@ -21,6 +21,7 @@ const cleanSessions = require('./modules/accounts')(app, PROJECT_ROOT, async (se
   }).map(point => ({ t: point.timestamp, price: point.close }));
 });
 const closeHistory = require('./modules/history')(app, fetchOnce);
+const { createMarketLight } = require('./modules/market-overview-light');
 require('./modules/offline')(app, PROJECT_ROOT);
 if (process.env.PANPANLE_DISABLE_EQUITY_SCHEDULER !== '1') {
   const { createEquityScheduler } = require('./modules/equity-scheduler');
@@ -1096,7 +1097,7 @@ function toTxSymbol(secid) {
 }
 
 // 腾讯行情（GBK 编码，稳定备用源）
-async function fetchTencent(symbols) {
+async function fetchTencent(symbols, includeQuoteTime = false) {
   const url = `https://qt.gtimg.cn/q=${symbols.join(',')}`;
   const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(6000) });
   if (!res.ok) throw new Error('tx upstream ' + res.status);
@@ -1106,8 +1107,14 @@ async function fetchTencent(symbols) {
   for (const m of text.matchAll(/v_(?:sh|sz|bj)(\d+)="([^"]*)"/g)) {
     const f = m[2].split('~');
     if (f.length < 46) continue;
+    const quoteTimeRaw = String(f[30] || '');
+    const quoteTime = /^\d{14}$/.test(quoteTimeRaw)
+      ? Date.UTC(+quoteTimeRaw.slice(0, 4), +quoteTimeRaw.slice(4, 6) - 1, +quoteTimeRaw.slice(6, 8),
+        +quoteTimeRaw.slice(8, 10) - 8, +quoteTimeRaw.slice(10, 12), +quoteTimeRaw.slice(12, 14))
+      : 0;
     map[m[1]] = {
       name: f[1], price: +f[3], preClose: +f[4], open: +f[5], volume: +f[6],
+      ...(includeQuoteTime ? { quoteTime } : {}),
       inner: +f[8], outer: +f[7], // 腾讯：f[8]=内盘(主动卖) f[7]=外盘(主动买)，单位股
       // 买1..买5: f[9..18]；卖1..卖5: f[19..28]
       bids: [[f[9], f[10]], [f[11], f[12]], [f[13], f[14]], [f[15], f[16]], [f[17], f[18]]],
@@ -3985,6 +3992,22 @@ app.get('/api/details', async (req, res) => {
 
 // 搜索股票
 require('./modules/market')(app, { fetchOnce, fetchPush2, fetchTencent, toTxSymbol, regionCache, UT });
+const marketLight = createMarketLight({
+  getEntries: () => {
+    const entry = LIST_SKELETON.get(QB_FS_ALL);
+    if (!entry) return [];
+    return [...entry.rows.values()].map(row => ({
+      code: String(row.f12 || ''),
+      secid: (String(row.f13) === '1' ? '1.' : '0.') + String(row.f12 || ''),
+      symbol: toTxSymbol((String(row.f13) === '1' ? '1.' : '0.') + String(row.f12 || '')),
+    }));
+  },
+  fetchBatch: async batch => {
+    const quotes = await fetchTencent(batch.map(item => item.symbol), true);
+    return { rows: batch.map(item => ({ code: item.code, ...(quotes[item.code] || {}) })) };
+  },
+});
+
 require('./modules/market-overview').mountMarketOverview(app, () => {
   try {
     const snap = readQuoteSnapshot();
@@ -3999,14 +4022,7 @@ require('./modules/market-overview').mountMarketOverview(app, () => {
   // 部分历史骨架用采集时刻填 f124，不能把该值直接当作交易所报价时间。
   return { name: 'skeleton', rows: entry.rows.values(), dataTs: null, ts: entry.ts,
     listed: entry.total || null };
-}, async () => {
-  const result = await qbSelfGet('/api/list?fs=' + encodeURIComponent(QB_FS_ALL) + '&fid=f12&pn=1&pz=100&po=0');
-  if (result.code !== 0 || !result.list?.length) return null;
-  const ts = Date.now();
-  const dataTs = (result.pagination?.source === 'eastmoney' && eastmoneyQuoteTime(result.list)) || null;
-  return { name: 'sample', rows: result.list, ts, dataTs,
-    listed: result.pagination?.source === 'eastmoney' ? result.total : null };
-});
+}, () => marketLight.get());
 
 const server = http.createServer(app);
 server.on('close', () => {
