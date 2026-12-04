@@ -350,3 +350,20 @@ test('community list filters keywords and supports stable hot sorting', async ({
   const sorted = await post('community/list', { token: reader.token, ...board, sort: 'hot', limit: 10 });
   expect(sorted.posts[0].id).toBe(hot.post.id);
 });
+
+test('community supports follows and personal activity summaries', async ({ request, appUrl }) => {
+  const hash = createHash('sha256').update('community-follow-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const owner = await post('register', { user: '关注作者' + suffix, hash });
+  const reader = await post('register', { user: '关注读者' + suffix, hash });
+  const board = { scope: 'stock', key: '1.' + Date.now().toString().slice(-6) };
+  const created = await post('community/post', { token: owner.token, ...board, text: '关注范围帖子' });
+  expect(await post('community/follows/toggle', { token: reader.token, ...board })).toMatchObject({ code: 0, followed: true });
+  expect(await post('community/follows', { token: reader.token })).toMatchObject({ code: 0, follows: ['stock:' + board.key] });
+  await post('community/comment', { token: reader.token, ...board, postId: created.post.id, text: '我的评论' });
+  await post('community/like', { token: reader.token, ...board, postId: created.post.id, liked: true });
+  expect((await post('community/activity', { token: reader.token, kind: 'comments' })).activity).toHaveLength(1);
+  expect((await post('community/activity', { token: reader.token, kind: 'likes' })).activity).toHaveLength(1);
+  expect(await post('community/follows/toggle', { token: reader.token, ...board })).toMatchObject({ code: 0, followed: false });
+});

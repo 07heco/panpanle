@@ -48,6 +48,9 @@ const moderator = shallowRef(false);
 const notifications = shallowRef<Notification[]>([]);
 const unread = shallowRef(0);
 const showNotifications = shallowRef(false);
+const follows = shallowRef<string[]>([]);
+const activityKind = shallowRef<'posts' | 'comments' | 'likes' | ''>('');
+const activity = shallowRef<{ text: string; time: number; kind: string }[]>([]);
 const selection = computed(() => ({ scope: scope.value, key: scope.value === 'all' ? '' : board.value }));
 let listRequest = 0;
 let boardRequest = 0;
@@ -107,6 +110,20 @@ async function refreshNotifications() {
     notifications.value = [];
     unread.value = 0;
   }
+}
+
+async function refreshFollows() {
+  try { follows.value = (await accountRequest<{ follows: string[] }>('community/follows', {})).follows; } catch { follows.value = []; }
+}
+
+async function toggleFollow() {
+  await act(async () => { await accountRequest('community/follows/toggle', selection.value); await refreshFollows(); });
+}
+
+async function loadActivity(kind: 'posts' | 'comments' | 'likes') {
+  activityKind.value = kind;
+  const result = await accountRequest<{ activity: { text: string; time: number; kind: string }[] }>('community/activity', { kind });
+  activity.value = result.activity;
 }
 
 async function markNotificationsRead() {
@@ -258,6 +275,7 @@ onMounted(() => {
   void refresh();
   void refreshReports();
   void refreshNotifications();
+  void refreshFollows();
   notificationTimer = window.setInterval(refreshNotifications, 60000);
   document.addEventListener('panpanle:account-changed', accountChanged);
 });
@@ -289,6 +307,16 @@ onBeforeUnmount(() => {
           <button v-if="unread" type="button" @click="markNotificationsRead">全部标为已读</button>
         </div>
       </section>
+      <div class="community-tools">
+        <button v-if="scope !== 'all' && board" type="button" :disabled="busy" @click="toggleFollow">{{ follows.includes(scope + ':' + board) ? '取消关注' : '关注范围' }}</button>
+        <button type="button" @click="loadActivity('posts')">我的帖子</button>
+        <button type="button" @click="loadActivity('comments')">我的评论</button>
+        <button type="button" @click="loadActivity('likes')">我的点赞</button>
+      </div>
+      <div v-if="activityKind" class="activity-panel">
+        <p v-if="!activity.length" class="notice">暂无记录。</p>
+        <p v-for="item in activity" :key="item.time + item.text">{{ item.text }} <time>{{ displayPostTime(item.time) }}</time></p>
+      </div>
       <section v-if="moderator" class="moderation-panel" aria-label="社区举报管理">
         <header><strong>举报管理</strong><button type="button" :disabled="busy" @click="refreshReports">刷新</button></header>
         <p v-if="!reports.length" class="notice">暂无举报记录。</p>
@@ -375,6 +403,9 @@ onBeforeUnmount(() => {
 .scope-tabs, .scope-fields { margin-bottom: 7px; }
 .moderation-panel { margin: 8px 0; padding: 7px 0; border-block: 1px solid var(--border); }
 .notification-panel { position: relative; margin: 6px 0; }
+.community-tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.activity-panel { padding: 5px 0; border-bottom: 1px solid var(--border); }
+.activity-panel p { margin: 4px 0; }
 .notification-list { max-width: 520px; padding: 6px 0; }
 .notification-list p { margin: 3px 0; padding: 4px 6px; }
 .notification-list .unread { color: var(--yellow); }

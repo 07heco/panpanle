@@ -39,7 +39,7 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     const remote = String(req.ip || req.socket?.remoteAddress || '').replace(/^::ffff:/, '');
     return Boolean(user && admin && user === admin && ['127.0.0.1', '::1'].includes(remote));
   }
-  function moderation() { return readJson(moderationFile, { reports: [], mutes: {}, notifications: {} }); }
+  function moderation() { return readJson(moderationFile, { reports: [], mutes: {}, notifications: {}, follows: {} }); }
   function notify(target, item) {
     if (!target || target === item.actor) return;
     const meta = moderation();
@@ -343,6 +343,34 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     for (const item of items) if (!ids.size || ids.has(item.id)) item.read = true;
     writeJson(moderationFile, meta);
     return { unread: items.filter(item => !item.read).length };
+  });
+  route('community/follows', (body, user) => ({ follows: moderation().follows[user] || [] }));
+  route('community/follows/toggle', (body, user) => {
+    const key = bucket(body);
+    if (key === 'all') throw new Error('总社区不支持关注');
+    const meta = moderation();
+    const follows = meta.follows[user] ||= [];
+    const index = follows.indexOf(key);
+    if (index >= 0) follows.splice(index, 1);
+    else if (follows.length < 100) follows.push(key);
+    else throw new Error('最多关注 100 个社区范围');
+    writeJson(moderationFile, meta);
+    return { follows, followed: index < 0 };
+  });
+  route('community/activity', (body, user) => {
+    const data = readJson(file, {});
+    const kind = ['posts', 'comments', 'likes'].includes(body.kind) ? body.kind : 'posts';
+    const rows = [];
+    for (const [key, posts] of Object.entries(data)) {
+      if (!Array.isArray(posts)) continue;
+      for (const post of posts) {
+        if (kind === 'posts' && post.user === user) rows.push({ key, postId: post.id, kind, time: post.time, text: post.text });
+        if (kind === 'comments') for (const comment of post.comments || []) if (comment.user === user) rows.push({ key, postId: post.id, kind, commentId: comment.id, time: comment.time, text: comment.text });
+        if (kind === 'likes' && post.likes.includes(user)) rows.push({ key, postId: post.id, kind, time: post.time, text: post.text });
+      }
+    }
+    rows.sort((left, right) => Number(right.time) - Number(left.time));
+    return { activity: rows.slice(0, 100) };
   });
 }
 
