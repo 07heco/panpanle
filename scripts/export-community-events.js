@@ -49,9 +49,9 @@ function snapshotRows(file, salt) {
 
 function exportEvents(input, output) {
   let rows;
-  let invalid = 0;
+  const invalid = 0;
   const runSalt = crypto.randomBytes(32).toString('hex');
-  try { rows = snapshotRows(input, runSalt); } catch { rows = []; invalid = 1; }
+  rows = snapshotRows(input, runSalt);
   const actionOrder = { post: 0, like: 1, comment: 2 };
   rows.sort((left, right) => left.ts - right.ts || (actionOrder[left.action] ?? 3) - (actionOrder[right.action] ?? 3) || left.action.localeCompare(right.action));
   fs.mkdirSync(output, { recursive: true });
