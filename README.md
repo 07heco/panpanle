@@ -83,6 +83,20 @@ npm.cmd start
 
 结束服务后在同一 PowerShell 窗口清除以上变量，再启动常规服务。
 
+- 仓库内的三账户演示种子位于 `tests/fixtures/three-users/`，只包含脱敏后的测试账户、模拟交易、自选板块、最近浏览和通用头像。拉取仓库后如需使用这三个账户，先在项目根目录执行一次：
+
+```powershell
+node scripts/import-user-data.js tests/fixtures/three-users restored-data/three-users --dry-run
+node scripts/import-user-data.js tests/fixtures/three-users restored-data/three-users
+
+$env:PANPANLE_DATA_DIR = (Resolve-Path 'restored-data/three-users').Path
+$env:PANPANLE_CACHE_DIR = (Join-Path (Get-Location) 'restored-data/three-users-cache')
+$env:PANPANLE_DISABLE_EQUITY_SCHEDULER = '1'
+npm.cmd start
+```
+
+目标目录已存在时导入工具会拒绝覆盖，请先停止使用该目录的服务并另行备份或指定新的目标目录。测试账户为 `test_user_01`、`test_user_02`、`test_user_03`，统一使用测试密码 `PanPanle-Test-Only-2026!`；该密码只用于本地演示，不能用于生产账户。`tests/fixtures/three-users/` 由 Git 管理，`restored-data/three-users/` 是本地运行数据，继续被 `.gitignore` 排除。
+
 ## 本地数据配置
 
 正式行情、账户和离线结果由运行环境提供。现有本地路径继续适用，可通过以下变量配置独立运行或联调环境。
