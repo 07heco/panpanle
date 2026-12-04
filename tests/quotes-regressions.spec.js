@@ -127,7 +127,7 @@ test('a watchlist over 50 stocks updates both batches and retains data when one 
     return route.fulfill({ json: {
       code: 0,
       map: Object.fromEntries(secids.map(secid => [
-        secid, { name: secid, price: partialFailure ? 77.77 : 88.88, pct: 1 },
+        secid, { name: secid, price: partialFailure ? 77.77 : 88.88, pct: 1, volume: 100, amount: 888800 },
       ])),
     } });
   });
