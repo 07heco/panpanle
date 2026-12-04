@@ -27,9 +27,13 @@ if (process.env.PANPANLE_DISABLE_EQUITY_SCHEDULER !== '1') {
   const { rebuildAll } = require('./modules/equity-rebuild');
   const equityState = {};
   const dataDir = path.resolve(process.env.PANPANLE_DATA_DIR || path.join(PROJECT_ROOT, 'data'));
+  const fs = require('node:fs');
+  const logFile = path.join(dataDir, 'logs', 'equity-scheduler.log');
   createEquityScheduler({
     state: equityState,
     rebuild: ({ write }) => rebuildAll(path.join(dataDir, 'state', 'trade'), { write }),
+    lockPath: path.join(dataDir, '.equity-rebuild.lock'),
+    log: entry => { fs.mkdirSync(path.dirname(logFile), { recursive: true }); fs.appendFileSync(logFile, JSON.stringify({ ts: Date.now(), ...entry }) + '\n'); },
   }).start();
 }
 

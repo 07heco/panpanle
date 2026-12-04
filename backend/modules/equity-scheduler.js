@@ -1,4 +1,5 @@
-function createEquityScheduler({ rebuild, state, now = () => new Date() } = {}) {
+const fs = require('node:fs');
+function createEquityScheduler({ rebuild, state, now = () => new Date(), lockPath, log = () => {} } = {}) {
   let running = false;
   async function tick() {
     if (running || typeof rebuild !== 'function') return { skipped: true };
@@ -9,8 +10,12 @@ function createEquityScheduler({ rebuild, state, now = () => new Date() } = {}) 
     const hour = Number(get('hour')) * 100 + Number(get('minute'));
     if (['Sat', 'Sun'].includes(get('weekday')) || hour < 1505 || state.lastDay === day) return { skipped: true, day };
     running = true;
-    try { const result = await rebuild({ day, write: true }); state.lastDay = day; return { skipped: false, day, result }; }
-    finally { running = false; }
+    let lock;
+    try {
+      if (lockPath) { fs.mkdirSync(require('node:path').dirname(lockPath), { recursive: true }); try { lock = fs.openSync(lockPath, 'wx'); } catch { return { skipped: true, day, reason: 'locked' }; } }
+      const result = await rebuild({ day, write: true }); state.lastDay = day; return { skipped: false, day, result };
+    } catch (error) { log({ day, error: error.message }); return { skipped: false, day, error: error.message }; }
+    finally { if (lock) { try { fs.closeSync(lock); } catch {} try { fs.unlinkSync(lockPath); } catch {} } running = false; }
   }
   function start(interval = 5 * 60 * 1000) { const timer = setInterval(() => { void tick(); }, interval); timer.unref?.(); return timer; }
   return { tick, start, isRunning: () => running };
