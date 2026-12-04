@@ -181,7 +181,8 @@ const AssetAnalysis = (() => {
     const accountValues = [base, ...points.map(point => point.v)].map(value =>
       metric === 'pct' ? ratio(value, base) : metric === 'pnl' ? value - base : value
     );
-    const ends = intraday ? [clockLabel.format(points[0].t), clockLabel.format(latest.t)] : [prior?.d || points[0].d, latest.d];
+    const periodStart = ['month', 'previousMonth'].includes(period) ? start : (prior?.d || points[0].d);
+    const ends = intraday ? [clockLabel.format(points[0].t), clockLabel.format(latest.t)] : [periodStart, latest.d];
     chart = { account: accountValues, index: [], ends };
     draw();
     status.textContent = '正在读取对标指数行情…';
