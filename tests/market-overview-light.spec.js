@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const { createMarketLight } = require('../backend/modules/market-overview-light');
+const { marketBreadth } = require('../backend/modules/market-overview');
 
 test('light overview batches the full symbol list and reports complete coverage', async () => {
   const entries = Array.from({ length: 3001 }, (_, index) => ({ code: String(100000 + index) }));
@@ -15,6 +16,7 @@ test('light overview batches the full symbol list and reports complete coverage'
   });
   const result = await light.get();
   expect(result).toMatchObject({ name: 'light', total: 3001, listed: 3001, complete: true, dataTs: 1700000000000 });
+  expect(marketBreadth(result.rows)).toMatchObject({ total: 3001, up: 3001, flat: 0, down: 0 });
   expect(calls).toBe(4);
   expect(await light.get()).toBe(result);
 });

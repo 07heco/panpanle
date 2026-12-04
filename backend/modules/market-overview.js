@@ -8,7 +8,8 @@ function marketBreadth(rows) {
   const buckets = bands.map(([label], index) => ({ label, count: 0, direction: Math.sign(5 - index) }));
   let total = 0;
   let sum = 0;
-  for (const row of rows) {
+  const values = rows && typeof rows[Symbol.iterator] === 'function' ? rows : Object.values(rows || {});
+  for (const row of values) {
     const raw = row.pct ?? row.f3;
     const price = Number(row.price ?? row.f2);
     if (raw === '' || raw == null || !Number.isFinite(price) || price <= 0) continue;
