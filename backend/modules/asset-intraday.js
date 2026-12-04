@@ -25,6 +25,7 @@ function replayAt(state, timestamp) {
 
 function calculatePoint(state, prices, timestamp) {
   const at = replayAt(state, timestamp);
+  const frozenCash = (state?.pending || []).reduce((total, order) => total + (order?.side === 'B' ? Number(order.frozen) || 0 : 0), 0);
   let marketValue = 0;
   const missing = [];
   for (const [secid, shares] of Object.entries(at.shares)) {
@@ -33,7 +34,7 @@ function calculatePoint(state, prices, timestamp) {
     marketValue += shares * price;
   }
   if (missing.length) return { t: timestamp, partial: true, missing };
-  const value = at.cash + marketValue;
+  const value = at.cash + frozenCash + marketValue;
   return { t: timestamp, v: Math.round(value * 100) / 100, r: value > 0 ? marketValue / value : 0, partial: false };
 }
 

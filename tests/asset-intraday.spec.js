@@ -22,6 +22,11 @@ test('asset points identify missing held-stock prices instead of estimating them
   expect(calculatePoint(state, { '0.000001': 12 }, 1000)).toEqual({ t: 1000, v: 220, r: 120 / 220, partial: false });
 });
 
+test('equity points include frozen cash from pending buy orders', () => {
+  const state = { cash: 800, positions: {}, pending: [{ side: 'B', frozen: 200 }], trades: [] };
+  expect(calculatePoint(state, {}, 1000)).toEqual({ t: 1000, v: 1000, r: 0, partial: false });
+});
+
 test('series joins minute prices and benchmark values by timestamp', () => {
   const state = { cash: 50, positions: { '1.600000': { shares: 5 } }, trades: [] };
   const quotes = { '1.600000': [{ t: 1000, price: 10 }, { t: 2000, price: 11 }] };

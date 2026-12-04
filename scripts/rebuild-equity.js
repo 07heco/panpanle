@@ -15,7 +15,7 @@ for (const name of files) {
   const file = path.join(tradeDir, name);
   let envelope;
   try { envelope = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { console.log(`${name}: 跳过，存档无法解析`); continue; }
-  const result = rebuildState(envelope.value, { before: process.env.PANPANLE_REBUILD_BEFORE || '' });
+  const result = rebuildState(envelope.value, { before: process.env.PANPANLE_REBUILD_BEFORE || '', today: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date()), allowToday: process.argv.includes('--allow-today') });
   if (!result.changed) continue;
   changed += 1;
   console.log(`${name}: 补齐 ${result.added} 个净值点${dry ? '（dry-run）' : ''}`);

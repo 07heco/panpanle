@@ -102,7 +102,10 @@ module.exports = function mountAccounts(app, root, resolveMinute = null) {
     try {
       const state = loadTrade(user);
       if (!state) return res.json({ code: 0, day, source: 'server', points: [], benchmark: [], partial: false, reason: 'empty-account' });
-      const secids = new Set([...Object.keys(state.positions || {}), ...(state.trades || []).map(trade => trade.secid)]);
+      const secids = new Set(Object.keys(state.positions || {}));
+      for (const trade of state.trades || []) {
+        if (trade?.secid && new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date(Number(trade.t))) === day) secids.add(trade.secid);
+      }
       const quotes = {};
       for (const secid of secids) if (secid) quotes[secid] = await resolveMinute(secid, day);
       const points = calculateSeries(state, quotes, { day });

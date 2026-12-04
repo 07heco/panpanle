@@ -17,7 +17,11 @@ function rebuildState(value, options = {}) {
   if (!value || !Array.isArray(value.equity) || !Array.isArray(value.intraday)) return { changed: false, added: 0, value };
   const daily = intradayDailyPoints(value);
   const existing = new Set(value.equity.filter(point => point && typeof point.d === 'string').map(point => point.d));
-  const added = [...daily.entries()].filter(([day]) => !existing.has(day) && (!options.before || day <= options.before)).map(([, point]) => point);
+  const today = options.today || beijingDate(Date.now());
+  const allowToday = options.allowToday === true;
+  const added = [...daily.entries()].filter(([day]) => !existing.has(day)
+    && (!options.before || day <= options.before)
+    && (allowToday || day < today)).map(([, point]) => point);
   if (!added.length) return { changed: false, added: 0, value };
   value.equity = [...value.equity, ...added].sort((a, b) => String(a.d).localeCompare(String(b.d)));
   return { changed: true, added: added.length, value };

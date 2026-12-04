@@ -19,6 +19,12 @@ test('rebuild respects a date boundary and uses Beijing dates', () => {
   expect(rebuildState(value, { before: '2026-12-02' })).toMatchObject({ changed: false, added: 0 });
 });
 
+test('rebuild excludes the current day unless settlement is explicitly allowed', () => {
+  const value = { equity: [], intraday: [{ t: Date.parse('2026-12-03T01:00:00Z'), v: 101 }] };
+  expect(rebuildState(value, { today: '2026-12-03' })).toMatchObject({ changed: false, added: 0 });
+  expect(rebuildState(value, { today: '2026-12-03', allowToday: true })).toMatchObject({ changed: true, added: 1 });
+});
+
 test('doctor reports an isolated empty data directory as an actionable error', () => {
   const doctor = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'doctor.js'), '--json'], {
     encoding: 'utf8', env: { ...process.env, PANPANLE_DATA_DIR: path.join(__dirname, 'fixtures', 'missing-data') },
