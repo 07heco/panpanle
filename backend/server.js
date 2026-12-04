@@ -4042,6 +4042,19 @@ function startServer({ port = Number(PORT), host, background = true } = {}) {
     server.listen({ port, host }, () => {
       server.removeListener('error', onError);
       if (background) {
+        if (process.env.PANPANLE_DISABLE_COMMUNITY_ANALYTICS !== '1') {
+          const { createCommunityAnalyticsScheduler } = require('./modules/community-analytics-scheduler');
+          const { runCommunityAnalytics } = require('./modules/community-analytics-job');
+          const dataDir = path.resolve(process.env.PANPANLE_DATA_DIR || path.join(PROJECT_ROOT, 'data'));
+          const logFile = path.join(dataDir, 'logs', 'community-analytics.log');
+          const scheduler = createCommunityAnalyticsScheduler({
+            lockPath: path.join(dataDir, '.community-analytics.lock'),
+            rebuild: () => runCommunityAnalytics({ dataDir }),
+            log: entry => { fs.mkdirSync(path.dirname(logFile), { recursive: true }); fs.appendFileSync(logFile, JSON.stringify(entry) + '\n'); },
+          });
+          void scheduler.tick();
+          backgroundTimers.push(scheduler.start());
+        }
         buildSinaBoardMap().catch(() => {});
         buildEmBoardTypes().catch(() => {});
         backgroundTimers = [
