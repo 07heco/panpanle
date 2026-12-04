@@ -9,10 +9,22 @@ const dataDir = path.resolve(process.env.PANPANLE_DATA_DIR || path.join(__dirnam
 const tradeDir = path.join(dataDir, 'state', 'trade');
 const dry = process.argv.includes('--dry-run') || process.argv.includes('--dry');
 const lockFile = path.join(dataDir, '.equity-rebuild.lock');
+const lockStaleMs = 30 * 60 * 1000;
 let handle;
 try {
   fs.mkdirSync(dataDir, { recursive: true });
-  handle = fs.openSync(lockFile, 'wx');
+  try { handle = fs.openSync(lockFile, 'wx'); }
+  catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    const stale = (() => { try { return Date.now() - fs.statSync(lockFile).mtimeMs > lockStaleMs; } catch { return false; } })();
+    if (!stale) { console.error('净值回算正在运行'); process.exitCode = 0; return; }
+    const staleFile = `${lockFile}.stale-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    try { fs.renameSync(lockFile, staleFile); }
+    catch { console.error('净值回算正在运行'); process.exitCode = 0; return; }
+    try { handle = fs.openSync(lockFile, 'wx'); }
+    catch (lockError) { try { fs.unlinkSync(staleFile); } catch {} if (lockError.code === 'EEXIST') { console.error('净值回算正在运行'); process.exitCode = 0; return; } throw lockError; }
+    try { fs.unlinkSync(staleFile); } catch {}
+  }
   const results = rebuildAll(tradeDir, { write: !dry, keepBackups: 3, before: process.env.PANPANLE_REBUILD_BEFORE || '', today: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date()), allowToday: process.argv.includes('--allow-today') });
   const output = JSON.stringify({ dryRun: dry, tradeDir, results });
   fs.mkdirSync(path.join(dataDir, 'logs'), { recursive: true });

@@ -1,5 +1,5 @@
 const fs = require('node:fs');
-function createEquityScheduler({ rebuild, state, now = () => new Date(), lockPath, log = () => {} } = {}) {
+function createEquityScheduler({ rebuild, state = {}, now = () => new Date(), lockPath, lockStaleMs = 30 * 60 * 1000, log = () => {} } = {}) {
   let running = false;
   async function tick() {
     if (running || typeof rebuild !== 'function') return { skipped: true };
@@ -12,7 +12,22 @@ function createEquityScheduler({ rebuild, state, now = () => new Date(), lockPat
     running = true;
     let lock;
     try {
-      if (lockPath) { fs.mkdirSync(require('node:path').dirname(lockPath), { recursive: true }); try { lock = fs.openSync(lockPath, 'wx'); } catch { return { skipped: true, day, reason: 'locked' }; } }
+      if (lockPath) {
+        fs.mkdirSync(require('node:path').dirname(lockPath), { recursive: true });
+        try { lock = fs.openSync(lockPath, 'wx'); }
+        catch (error) {
+          if (error.code !== 'EEXIST') throw error;
+          let stale = false;
+          try { stale = Date.now() - fs.statSync(lockPath).mtimeMs > lockStaleMs; } catch {}
+          if (!stale) return { skipped: true, day, reason: 'locked' };
+          const stalePath = `${lockPath}.stale-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+          try { fs.renameSync(lockPath, stalePath); }
+          catch { return { skipped: true, day, reason: 'locked' }; }
+          try { lock = fs.openSync(lockPath, 'wx'); }
+          catch { try { fs.unlinkSync(stalePath); } catch {} return { skipped: true, day, reason: 'locked' }; }
+          try { fs.unlinkSync(stalePath); } catch {}
+        }
+      }
       const result = await rebuild({ day, write: true }); state.lastDay = day; return { skipped: false, day, result };
     } catch (error) { log({ day, error: error.message }); return { skipped: false, day, error: error.message }; }
     finally { if (lock) { try { fs.closeSync(lock); } catch {} try { fs.unlinkSync(lockPath); } catch {} } running = false; }
