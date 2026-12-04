@@ -8,10 +8,10 @@ test.use({ quoteSnapshot: {
   f2: index < 21 ? 0 : 12, f3: 1, f124: quotedAt,
 })) } });
 
-test('the overview advances the quote time from a recent cache without a quote time and identifies the reduced sample', async ({ request, appUrl }) => {
+test('the overview does not replace a full-market snapshot with the first listing page', async ({ request, appUrl }) => {
   const response = await request.get(appUrl + '/api/market/overview');
   expect(await response.json()).toMatchObject({
-    code: 0, total: 79, listed: 250, source: 'sample', complete: false, dataTs: quotedAt * 1000, stale: false,
+    code: 0, total: 1, listed: 1, source: 'snapshot', complete: false, stale: true,
   });
 });
 

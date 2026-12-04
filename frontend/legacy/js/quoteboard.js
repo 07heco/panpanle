@@ -219,6 +219,7 @@ const QuoteBoard = {
   activateTab(kind) {
     if (kind !== 'rank' && this.kind === 'rank') this.restoreQuoteTable();
     this.kind = kind;
+    this.activeSecid = App.secid || '';
     this.refreshSummary();
     document.getElementById('quote-heading').textContent =
       { rank: '个股排行榜', sector: '板块列表', screener: '选股筛选', trade: '模拟交易' }[kind] || '行情报价';
@@ -360,13 +361,13 @@ const QuoteBoard = {
   CACHE_EPOCH: 20261202,             // 旧缓存可能存有被误判为完整的部分名单
   CACHE_FRESH_MS: 3 * 60 * 1000,     // 缓存 3 分钟内视为新鲜：直接秒开，不发任何请求
   qbNextPage: 1, qbTotal: 0, qbSecids: [], qbLoading: false,
-  qbComplete: false, qbSource: null, qbFails: 0, qbGen: 0,
+  qbComplete: false, qbSource: null, qbFails: 0, qbGen: 0, qbSnapshotStale: false, qbSnapshotRefreshing: false,
 
   async loadQuote(refresh = false) {
     const gen = ++this.qbGen;
     this.stopLive();
     this.qbNextPage = 1; this.qbTotal = 0; this.qbSecids = []; this.qbComplete = false;
-    this.qbSource = null; this.qbFails = 0; this.qbLoading = false;
+    this.qbSource = null; this.qbFails = 0; this.qbLoading = false; this.qbSnapshotStale = false;
     this._qbSort = null;               // 重新加载恢复默认代码升序
     this._vbData = null;
     this.refreshSummary();
@@ -422,6 +423,7 @@ const QuoteBoard = {
           this.qbNextPage = null;
           this.qbComplete = true;
           if (!snap.fresh) {
+            this.qbSnapshotStale = true;
             this.updateMoreBtn('快照非最新，后台刷新行情…');
             void this.refreshSnapshotQuotes(gen);
             return;
@@ -449,18 +451,23 @@ const QuoteBoard = {
   // 快照非最新时的原位刷新：分批拉 watchlist-ex（4 路并发），合并进当前表——
   // 全程不重建表格、不闪屏；完成后重建 IndexedDB 缓存。可视行另有 5 秒实时刷新兜底。
   async refreshSnapshotQuotes(gen) {
+    if (App.view !== 'quote' || this.kind !== 'quote' || this.qbSnapshotRefreshing) return;
+    this.qbSnapshotRefreshing = true;
     const ids = this.qbSecids.slice();
     const chunks = [];
     for (let i = 0; i < ids.length; i += 50) chunks.push(ids.slice(i, i + 50));
-    const queue = chunks.slice();
+    const visible = this._vbWin || {};
+    const priority = new Set(ids.slice(Math.max(0, visible.start || 0), Math.min(ids.length, visible.end || 0)));
+    if (this.activeSecid && ids.includes(this.activeSecid)) priority.add(this.activeSecid);
+    const queue = this.orderBackgroundChunks(chunks, priority);
     let done = 0;
     const worker = async () => {
       for (;;) {
         const ch = queue.shift();
-        if (!ch || gen !== this.qbGen || this.kind !== 'quote') return;
+        if (!ch || gen !== this.qbGen || App.view !== 'quote' || this.kind !== 'quote') return;
         try {
           const j = await API.watchlistEx(ch.join(','));
-          if (gen === this.qbGen && this.kind === 'quote' && j.code === 0 && j.map && this._vbData) {
+          if (gen === this.qbGen && App.view === 'quote' && this.kind === 'quote' && j.code === 0 && j.map && this._vbData) {
             Object.assign(this._vbData.map, j.map);
             done++;
             if (done % 10 === 0) this.vbRender(true);   // 每 10 批刷新一次可视窗口
@@ -469,10 +476,24 @@ const QuoteBoard = {
       }
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
-    if (gen !== this.qbGen || this.kind !== 'quote') return;
+    if (gen !== this.qbGen || App.view !== 'quote' || this.kind !== 'quote') { this.qbSnapshotRefreshing = false; return; }
     if (this._vbData) this.vbRender(true);
     void this.persistSnapshotCache();
     this.updateMoreBtn();
+    this.qbSnapshotStale = false;
+    this.qbSnapshotRefreshing = false;
+  },
+
+  orderBackgroundChunks(chunks, priority) {
+    const wanted = priority instanceof Set ? priority : new Set(priority || []);
+    return chunks.map((chunk, index) => ({ chunk, index, score: chunk.reduce((count, secid) => count + (wanted.has(secid) ? 1 : 0), 0) }))
+      .sort((a, b) => b.score - a.score || a.index - b.index).map(item => item.chunk);
+  },
+
+  resumeBackground() {
+    if (App.view !== 'quote' || this.kind !== 'quote') return;
+    if (this.qbSnapshotStale && this.qbComplete) void this.refreshSnapshotQuotes(this.qbGen);
+    else if (this.qbNextPage != null && !this.qbAutoGen) void this.autoLoadMore(this.qbGen);
   },
 
   // 退市/摘牌个股判定（用于全A股表）：
@@ -600,7 +621,7 @@ const QuoteBoard = {
     this.qbAutoGen = gen;
     try {
       for (;;) {
-        if (gen !== this.qbGen || this.kind !== 'quote') return;   // 已切视图 / 重新加载
+        if (gen !== this.qbGen || App.view !== 'quote' || this.kind !== 'quote') return;   // 已切视图 / 重新加载
         if (this.qbNextPage == null || this.qbFails >= 3) return;
         if (this.qbLoading) { await new Promise(r => setTimeout(r, 300)); continue; }
         const ok = await this.loadQuotePage();
@@ -1192,7 +1213,7 @@ const QuoteBoard = {
     const dlg = document.getElementById('qb-board-dialog');
     if (!dlg) return;
     const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
-    const boards = App.ensureBoards();
+    const boards = App.ensureBoards().filter(b => !['recent', 'positions'].includes(b.kind));
     const code = String(secid).split('.')[1] || secid;
     document.getElementById('qb-bd-stock').textContent = `${name || code}（${code}）`;
     const list = document.getElementById('qb-bd-list');

@@ -181,9 +181,37 @@ const AssetAnalysis = (() => {
     const accountValues = [base, ...points.map(point => point.v)].map(value =>
       metric === 'pct' ? ratio(value, base) : metric === 'pnl' ? value - base : value
     );
-    const ends = intraday ? [clockLabel.format(points[0].t), clockLabel.format(latest.t)] : [prior?.d || points[0].d, latest.d];
+    const periodStart = ['month', 'previousMonth'].includes(period) ? start : (prior?.d || points[0].d);
+    const ends = intraday ? [clockLabel.format(points[0].t), clockLabel.format(latest.t)] : [periodStart, latest.d];
     chart = { account: accountValues, index: [], ends };
     draw();
+    if (intraday && UserMod.isLogin()) {
+      void (async () => { try {
+        const server = await UserMod.call('asset-intraday', { token: UserMod.token(), day: today });
+        if (server.code === 0 && server.points?.length && id === request && element('asset-analysis').open) {
+          const merged = server.points.filter(point => !point.partial).map(point => ({ t: point.t, v: point.v, r: point.r }));
+          if (merged.length) {
+            const values = [base, ...merged.map(point => point.v)];
+            chart.account = values.map(value => metric === 'pct' ? ratio(value, base) : metric === 'pnl' ? value - base : value);
+            chart.ends = [clockLabel.format(merged[0].t), clockLabel.format(merged.at(-1).t)];
+            const benchmark = (server.benchmark || []).map(point => Number(point.benchmark)).filter(Number.isFinite);
+            if (benchmark.length) {
+              const first = benchmark[0];
+              const returns = benchmark.map(value => ratio(value, first));
+              chart.index = [0, ...returns];
+              element('asset-index-return').textContent = percent(returns.at(-1));
+            }
+            const latestServer = merged.at(-1);
+            const serverChange = latestServer.v - base;
+            const serverPct = ratio(latestServer.v, base);
+            element('asset-pnl').textContent = amount(serverChange);
+            element('asset-return').textContent = percent(serverPct);
+            element('asset-exposure').textContent = latestServer.r == null ? '—' : percent(latestServer.r * 100);
+            draw();
+          }
+        }
+      } catch { /* retain local intraday fallback */ } })();
+    }
     status.textContent = '正在读取对标指数行情…';
     try {
       const values = await benchmark(points, prior, today, intraday);

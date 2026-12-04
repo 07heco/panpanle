@@ -10,9 +10,11 @@ const project = path.resolve(__dirname, '..');
 const test = base.extend({
   quoteSnapshot: [null, { scope: 'worker', option: true }],
   quoteListing: [null, { scope: 'worker', option: true }],
+  sectorCache: [null, { scope: 'worker', option: true }],
+  sinaRegionFixture: [null, { scope: 'worker', option: true }],
   sinaBoards: [null, { scope: 'worker', option: true }],
   trendsFixture: [null, { scope: 'worker', option: true }],
-  appInstance: [async ({ quoteSnapshot, quoteListing, sinaBoards, trendsFixture }, use) => {
+  appInstance: [async ({ quoteSnapshot, quoteListing, sectorCache, sinaRegionFixture, sinaBoards, trendsFixture }, use) => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'panpanle-test-'));
     let child;
     let closed;
@@ -21,6 +23,11 @@ const test = base.extend({
         const cache = path.join(root, 'cache');
         await fs.mkdir(cache);
         await fs.writeFile(path.join(cache, '.qb-snapshot.json'), JSON.stringify(quoteSnapshot));
+      }
+      if (sectorCache) {
+        const cache = path.join(root, 'cache');
+        await fs.mkdir(cache, { recursive: true });
+        await fs.writeFile(path.join(cache, '.sectors-cache.json'), JSON.stringify(sectorCache));
       }
       const server = path.join(project, 'server.js');
       child = spawn(process.execPath, [path.join(__dirname, 'start-test-app.js'), server], {
@@ -34,7 +41,9 @@ const test = base.extend({
           PANPANLE_RELEASES_DIR: path.join(root, 'releases'),
           PANPANLE_OFFLINE_DIR: path.join(__dirname, 'fixtures', 'offline'),
           PANPANLE_MYSQL_HISTORY_URL: '',
+          PANPANLE_ADMIN_USER: '恢复管理员',
           PANPANLE_TEST_QUOTE_LISTING: JSON.stringify(quoteListing),
+          PANPANLE_TEST_SINA_REGION: JSON.stringify(sinaRegionFixture),
           PANPANLE_TEST_SINA_BOARDS: JSON.stringify(sinaBoards),
           PANPANLE_TEST_TRENDS: JSON.stringify(trendsFixture),
         },

@@ -24,6 +24,8 @@ python3 publish_hadoop.py --input samples --output target/demo-sample --log targ
 
 ## 数据规模（全量）
 
+当前 Git 的 Hadoop 输入清单截止 2026-11-12；1203 更新目录中的 2026-11-30 离线结果属于额外运行批次，未直接并入当前输入或发布目录。若后续纳入交付，应先重新生成对应 `year=2026` 分区、`_manifest.json` 和前端摘要/榜单，并单独验证批次一致性。
+
 | 项目 | 数值 |
 |---|---|
 | 股票数 | 5,708 只 |

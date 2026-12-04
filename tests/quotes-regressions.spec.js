@@ -1,5 +1,51 @@
 const { test, expect, useFixedMarket } = require('./fixtures');
 
+test('background quote batches prioritize visible or active securities without changing membership', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  await page.goto(appUrl + '/terminal/');
+  await expect.poll(() => page.evaluate(() => typeof QuoteBoard !== 'undefined')).toBe(true);
+  const result = await page.evaluate(() => {
+    const chunks = [['1.a', '1.b'], ['1.c', '1.d'], ['1.e', '1.f']];
+    const ordered = QuoteBoard.orderBackgroundChunks(chunks, new Set(['1.e']));
+    return { ordered, same: ordered.flat().sort().join(',') === chunks.flat().sort().join(',') };
+  });
+  expect(result.ordered[0]).toEqual(['1.e', '1.f']);
+  expect(result.same).toBe(true);
+});
+
+test('stale snapshot enrichment pauses outside the quote view and resumes on return', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  const secids = Array.from({ length: 300 }, (_, index) => '1.' + String(600000 + index));
+  const rows = Object.fromEntries(secids.map((secid, index) => [secid, { code: secid.slice(2), name: '刷新样本 ' + index, price: 10, pct: 0 }]));
+  await page.route('**/api/qb-snapshot', route => route.fulfill({ json: {
+    code: 0, fresh: false, complete: true, total: secids.length, secids, rows,
+  } }));
+  let calls = 0;
+  const releaseBatches = [];
+  const foregroundRequests = new Set();
+  page.on('request', request => {
+    const pathname = new URL(request.url()).pathname;
+    if (['/api/quote', '/api/trends', '/api/orderbook', '/api/details', '/api/stock-boards'].includes(pathname)) foregroundRequests.add(pathname);
+  });
+  await page.route('**/api/watchlist-ex?**', async route => {
+    calls += 1;
+    if (calls <= 4) await new Promise(resolve => releaseBatches.push(resolve));
+    const requested = new URL(route.request().url()).searchParams.get('secids').split(',');
+    await route.fulfill({ json: { code: 0, map: Object.fromEntries(requested.map(secid => [secid, { price: 11 }])) } });
+  });
+  await page.goto(appUrl + '/terminal/');
+  await expect.poll(() => calls).toBe(4);
+  await page.locator('#qb-vb-body tr[data-secid] .quote-stock-link').first().click();
+  await expect(page.locator('#chart-stage')).toBeVisible();
+  await expect.poll(() => foregroundRequests.has('/api/stock-boards')).toBe(true);
+  expect(foregroundRequests).toEqual(new Set(['/api/quote', '/api/orderbook', '/api/details', '/api/stock-boards']));
+  releaseBatches.splice(0).forEach(resolve => resolve());
+  await expect.poll(() => page.evaluate(() => QuoteBoard.qbSnapshotRefreshing)).toBe(false);
+  expect(calls).toBe(4);
+  await page.evaluate(() => setView('quote'));
+  await expect.poll(() => calls).toBeGreaterThan(4);
+});
+
 test('short and retried pages preserve every eligible quote and cache only verified coverage', async ({ page, appUrl }) => {
   await useFixedMarket(page);
   const listing = Array.from({ length: 250 }, (_, i) => ({
@@ -127,7 +173,7 @@ test('a watchlist over 50 stocks updates both batches and retains data when one 
     return route.fulfill({ json: {
       code: 0,
       map: Object.fromEntries(secids.map(secid => [
-        secid, { name: secid, price: partialFailure ? 77.77 : 88.88, pct: 1 },
+        secid, { name: secid, price: partialFailure ? 77.77 : 88.88, pct: 1, volume: 100, amount: 888800 },
       ])),
     } });
   });

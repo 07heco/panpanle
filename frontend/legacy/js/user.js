@@ -33,7 +33,7 @@ const UserMod = {
     if (p && p.length < 6) return '密码至少 6 位';
     const j = await this.call('register', { user: u, hash: h });
     if (j.code !== 0) return j.msg || '注册失败';
-    PanpanleSession.store(j.token);
+    PanpanleSession.store(j.token, this.loginRetention());
     this.scheduleExpiry();
     this.currentUser = j.user;
     return null;
@@ -42,7 +42,7 @@ const UserMod = {
     const h = await this.hash(p || '');
     const j = await this.call('login', { user: u, hash: h });
     if (j.code !== 0) return j.msg || '登录失败';
-    PanpanleSession.store(j.token);
+    PanpanleSession.store(j.token, this.loginRetention());
     this.scheduleExpiry();
     this.currentUser = j.user;
     return null;
@@ -89,6 +89,9 @@ const UserMod = {
       button.setAttribute('aria-pressed', String(button.dataset.v === mode));
     });
   },
+  loginRetention() {
+    return document.querySelector('input[name="login-retention"]:checked')?.value || PanpanleSession.mode();
+  },
   async changePwd(oldP, newP) {
     if (!this.isLogin()) return '未登录';
     if (!newP || newP.length < 6) return '新密码至少 6 位';
@@ -99,6 +102,11 @@ const UserMod = {
     });
     if (j.code !== 0) return j.msg || '修改失败';
     return null;
+  },
+  async removeAccount(password) {
+    if (!this.isLogin()) return '未登录';
+    const result = await this.call('remove', { token: this.token(), hash: await this.hash(password || '') });
+    return result.code === 0 ? null : (result.msg || '注销失败');
   },
 
   // ===== UI =====
@@ -112,6 +120,9 @@ const UserMod = {
     try {
       const saved = localStorage.getItem('tdx_remember_user');
       if (saved) { $('login-user').value = saved; $('login-remember').checked = true; }
+      const mode = PanpanleSession.mode();
+      const option = document.querySelector(`input[name="login-retention"][value="${mode}"]`);
+      if (option) option.checked = true;
       // 无保存账号时保持 HTML 默认勾选（记住账号）
     } catch (e) {}
     $('login-eye').addEventListener('click', () => {
@@ -228,8 +239,15 @@ const UserMod = {
     AssetAnalysis.close();
     this.syncSession();
     this.syncGates();
-    if (typeof App !== 'undefined') App.syncWatchlist(this.isLogin() ? this.token() : '');
-    const ready = Trade.cloudLoad().then(() => { this.refreshAccount(); this.renderOrders(); });
+    if (typeof App !== 'undefined') {
+      const token = this.isLogin() ? this.token() : '';
+      App.syncWatchlist(token);
+      void App.syncRecent(token);
+    }
+    const ready = Trade.cloudLoad().then(() => {
+      this.refreshAccount(); this.renderOrders();
+      if (typeof WlBoards !== 'undefined') WlBoards.renderChips();
+    });
     if (App.view === 'user' && document.body.dataset.userPage === 'trade' && !this.token()) setUserPage('trade');
     this.refreshAccount();
     this.renderOrders();
@@ -258,7 +276,7 @@ const UserMod = {
     body.classList.toggle('hidden', !ready);
     trade.querySelector('#trade-loading').classList.toggle('hidden', ready);
     document.getElementById('ah-history-open').classList.toggle('hidden', !login);
-    ['panel-account', 'panel-orders', 'panel-password', 'panel-profile'].forEach(id => {
+    ['panel-account', 'panel-orders', 'panel-password', 'panel-profile', 'panel-record'].forEach(id => {
       const gate = document.querySelector('#' + id + ' .login-gate');
       if (gate) gate.classList.toggle('hidden', login);
     });

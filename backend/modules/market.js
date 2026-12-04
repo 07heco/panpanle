@@ -1,4 +1,64 @@
-module.exports = function mountMarket(app, { fetchOnce, fetchPush2, fetchTencent, toTxSymbol, regionCache, UT }) {
+const MARKET_REGION_URL = 'https://money.finance.sina.com.cn/q/view/newFLJK.php?param=area';
+const MARKET_REGION_ACTIVE_TTL = 8 * 1000;
+const MARKET_REGION_IDLE_TTL = 120 * 1000;
+let marketRegionCache = null;
+let marketRegionPending = null;
+
+async function getMarketRegion(fetchSinaGbk, isTradingSession) {
+  const ttl = isTradingSession() ? MARKET_REGION_ACTIVE_TTL : MARKET_REGION_IDLE_TTL;
+  if (marketRegionCache && Date.now() - marketRegionCache.ts < ttl) {
+    return { ...marketRegionCache, source: 'sina' };
+  }
+  if (!marketRegionPending) {
+    marketRegionPending = (async () => {
+      const text = await fetchSinaGbk(MARKET_REGION_URL, 'https://money.finance.sina.com.cn/');
+      const start = text.indexOf('{');
+      const end = text.lastIndexOf('}');
+      if (start < 0 || end < start) throw new Error('新浪地区板块返回异常');
+      const rows = JSON.parse(text.slice(start, end + 1));
+      const list = [];
+      for (const [code, value] of Object.entries(rows)) {
+        if (!code.startsWith('diyu_')) continue;
+        const fields = String(value).split(',');
+        const pct = Number.parseFloat(fields[5]);
+        const name = String(fields[1] || '').trim();
+        if (!name || !Number.isFinite(pct)) continue;
+        list.push({
+          code, name, type: 'region', typeLabel: '地域', pct,
+          count: Number.parseInt(fields[2], 10) || 0,
+          up: null, flat: null, down: null,
+          leader: fields[8] ? {
+            code: fields[8], name: fields[12], pct: Number.parseFloat(fields[9]), price: Number.parseFloat(fields[10]),
+          } : null,
+        });
+      }
+      if (list.length < 20) throw new Error('新浪地区板块过少 ' + list.length);
+      list.sort((a, b) => b.pct - a.pct);
+      marketRegionCache = { ts: Date.now(), list };
+      return { ...marketRegionCache, source: 'sina' };
+    })().catch(error => {
+      if (!marketRegionCache) return null;
+      const cachedAge = Math.max(0, Math.round((Date.now() - marketRegionCache.ts) / 60000));
+      return {
+        ...marketRegionCache, source: 'sina-cache',
+        cachedAt: marketRegionCache.ts, cachedAge, msg: error.message,
+      };
+    }).finally(() => { marketRegionPending = null; });
+  }
+  return marketRegionPending;
+}
+
+module.exports = function mountMarket(app, { fetchOnce, fetchPush2, fetchTencent, fetchSinaGbk, isTradingSession, toTxSymbol, regionCache, UT }) {
+  app.get('/api/market/region', async (_req, res) => {
+    try {
+      const region = await getMarketRegion(fetchSinaGbk, isTradingSession);
+      if (region) return res.json({ code: 0, ...region });
+    } catch (error) {
+      console.log('[market-region] 获取新浪地区行情失败:', error.message);
+    }
+    return res.json({ code: 1, msg: '地区行情暂不可用', list: [] });
+  });
+
   app.get('/api/quotes', async (req, res) => {
     const { secids = '' } = req.query;
     if (!secids) return res.json({ code: 0, map: {} });

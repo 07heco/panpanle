@@ -171,6 +171,9 @@ const WL_COLS = [
   { k: 'selfDate',    label: '自选日',       g: 'profile', fmt: 'date' },
   { k: 'selfPrice',   label: '自选价',       g: 'profile', fmt: 'num' },
   { k: 'selfReturn',  label: '自选收益%',    g: 'profile', fmt: 'pct' },
+  { k: 'holdDate',    label: '持股日',       g: 'profile', fmt: 'date' },
+  { k: 'holdCost',    label: '成本价',       g: 'profile', fmt: 'num' },
+  { k: 'holdReturn',  label: '持仓收益%',    g: 'profile', fmt: 'pct' },
   { k: 'note',        label: '说明',         g: 'profile', fmt: 'text', na: 1 }
 ];
 
@@ -189,6 +192,13 @@ WL_GROUPS.forEach(g => { WL_GROUP_START[g.id] = WL_COLS.findIndex(c => c.g === g
 // 仅前端可派生 / 本地记录的字段
 function wlDerive(d) {
   const x = Object.assign({}, d);
+  const now = new Date();
+  const clock = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
+  const [hour, minute] = clock.split(':').map(Number);
+  const clockMinutes = hour * 60 + minute;
+  const tradingTime = (clockMinutes >= 570 && clockMinutes <= 690) || (clockMinutes >= 780 && clockMinutes <= 900);
+  x.halted = tradingTime && x.price > 0
+    && Number(x.volume || 0) === 0 && Number(x.amount || 0) === 0;
   x.avg = (d.amount > 0 && d.volume > 0) ? d.amount / (d.volume * 100) : null;
   x.ratio = (d.innerVol != null && d.outerVol > 0) ? d.innerVol / d.outerVol : null;
   x.tradeCode = d.code || null;

@@ -43,6 +43,8 @@ const App = {
   wlMode: 'brief',     // 左侧自选股显示模式：hidden 隐藏 / brief 简略 / expanded 展开
   wlNormalW: 244,      // 左侧自选股常规宽度（用于「⤢展开/收起」还原）
   quoteTimer: null,
+  recentItems: [],
+  recentReady: false,
 
   // ===== 板块（自选股分组） =====
   // 数据结构：tdx_boards = [{id, name, stocks:[{s,n,t,c}]}]（t=标记文字 c=标记颜色）
@@ -61,17 +63,45 @@ const App = {
     }
     return this.boardsSync.refresh();
   },
+  async syncRecent(token) {
+    this.recentReady = false;
+    this.recentItems = [];
+    if (!token) {
+      if (typeof WlBoards !== 'undefined') WlBoards.renderChips();
+      return;
+    }
+    try {
+      const result = await API.recentGet(token);
+      if (result.code === 0 && UserMod.token() === token) this.recentItems = Array.isArray(result.list) ? result.list : [];
+    } catch (e) { /* 最近浏览失败不影响行情和自选 */ }
+    if (UserMod.token() === token) {
+      this.recentReady = true;
+      if (typeof WlBoards !== 'undefined') WlBoards.renderChips();
+    }
+  },
   getBoards() {
-    if (this.boardsSync.session || (typeof UserMod !== 'undefined' && UserMod.token())) return structuredClone(this.accountBoards);
+    if (this.boardsSync.session || (typeof UserMod !== 'undefined' && UserMod.token())) {
+      const boards = structuredClone(this.accountBoards);
+      if (!boards.length) boards.push({ id: 'default', name: '自选股', stocks: [] });
+      if (this.recentReady) boards.push({ id: '__recent', name: '最近浏览', kind: 'recent', stocks: structuredClone(this.recentItems).map(x => ({ s: x.s, n: x.n })) });
+      const positions = typeof Trade !== 'undefined' ? Trade.state?.positions || {} : {};
+      const stocks = Object.entries(positions)
+        .filter(([, position]) => (position.shares || 0) > 0)
+        .sort((a, b) => (b[1].mktValue || 0) - (a[1].mktValue || 0))
+        .map(([s, position]) => ({ s, n: position.name || s.split('.')[1] }));
+      if (stocks.length) boards.push({ id: '__positions', name: '持仓', kind: 'positions', stocks });
+      return boards;
+    }
     try { return JSON.parse(localStorage.getItem('tdx_boards')); } catch (e) { return null; }
   },
   saveBoards(arr) {
+    const persistent = arr.filter(board => !['recent', 'positions'].includes(board.kind));
     if (this.boardsSync.session || (typeof UserMod !== 'undefined' && UserMod.token())) {
-      if (this.boardsSync.save(arr)) this.accountBoards = arr;
+      if (this.boardsSync.save(persistent)) this.accountBoards = persistent;
       else this.boardsSync.notify('自选股正在同步，请稍后重试');
       return;
     }
-    localStorage.setItem('tdx_boards', JSON.stringify(arr));
+    localStorage.setItem('tdx_boards', JSON.stringify(persistent));
   },
   getCurBoard() { return localStorage.getItem('tdx_cur_board') || 'default'; },
   setCurBoard(id) { localStorage.setItem('tdx_cur_board', id); },
@@ -85,7 +115,8 @@ const App = {
       this.saveBoards(boards);
     }
     if (!boards.length) boards = [{ id: 'default', name: '自选股', stocks: [] }];
-    if (!boards.find(b => b.id === this.getCurBoard())) this.setCurBoard(boards[0].id);
+    const selected = this.getCurBoard();
+    if (!boards.find(b => b.id === selected) && !(selected === '__recent' && this.recentReady)) this.setCurBoard(boards[0].id);
     return boards;
   },
   curBoard() {
@@ -98,7 +129,7 @@ const App = {
   saveWatchlist(list) {
     const boards = this.ensureBoards();
     const b = boards.find(x => x.id === this.getCurBoard());
-    if (!b) return;
+    if (!b || ['recent', 'positions'].includes(b.kind)) return;
     const oldMap = {}; b.stocks.forEach(x => oldMap[x.s] = x);
     b.stocks = list.map(s => oldMap[s] || { s: String(s) });
     this.saveBoards(boards);
@@ -109,7 +140,7 @@ const App = {
     if (/^1\.000\d{3}$/.test(String(secid || '')) || /^0\.399\d{3}$/.test(String(secid || ''))) return;
     const boards = this.ensureBoards();
     const b = boards.find(x => x.id === this.getCurBoard());
-    if (!b) return;
+    if (!b || ['recent', 'positions'].includes(b.kind)) return;
     if (!b.stocks.find(x => x.s === secid)) {
       b.stocks.unshift({ s: secid, n: name });
       if (b.stocks.length > 80) b.stocks.pop();
@@ -127,6 +158,17 @@ const App = {
     const boards = this.ensureBoards();
     const b = boards.find(x => x.id === this.getCurBoard());
     if (!b) return;
+    if (b.kind === 'recent') {
+      const token = UserMod.token();
+      void API.recentDel(token, secid).then(result => {
+        if (result.code === 0 && UserMod.token() === token) {
+          this.recentItems = Array.isArray(result.list) ? result.list : [];
+          this.renderWatchlist();
+          if (typeof WlBoards !== 'undefined') WlBoards.renderChips();
+        }
+      }).catch(() => {});
+      return;
+    }
     b.stocks = b.stocks.filter(x => x.s !== secid);
     this.saveBoards(boards);
     this.renderWatchlist();
@@ -137,7 +179,7 @@ const App = {
     const boards = this.ensureBoards();
     const src = boards.find(x => x.id === this.getCurBoard());
     const dst = boards.find(x => x.id === targetId);
-    if (!src || !dst || src.id === dst.id) return;
+    if (!src || !dst || ['recent', 'positions'].includes(src.kind) || ['recent', 'positions'].includes(dst.kind) || src.id === dst.id) return;
     if (!dst.stocks.find(x => x.s === secid)) dst.stocks.unshift({ s: secid, n: name });
     if (removeFromSource) src.stocks = src.stocks.filter(x => x.s !== secid);
     this.saveBoards(boards);
@@ -147,14 +189,14 @@ const App = {
   setStockTag(secid, tag, color) {
     const boards = this.ensureBoards();
     const b = boards.find(x => x.id === this.getCurBoard());
-    if (!b) return;
+    if (!b || ['recent', 'positions'].includes(b.kind)) return;
     const st = b.stocks.find(x => x.s === secid);
     if (st) { st.t = tag || ''; st.c = color || ''; this.saveBoards(boards); this.renderWatchlist(); }
   },
   reorderCurrentBoard(secids) {
     const boards = this.ensureBoards();
     const b = boards.find(x => x.id === this.getCurBoard());
-    if (!b) return;
+    if (!b || ['recent', 'positions'].includes(b.kind)) return;
     const map = {}; b.stocks.forEach(x => map[x.s] = x);
     b.stocks = secids.map(s => map[s]).filter(Boolean);
     this.saveBoards(boards);
@@ -171,13 +213,13 @@ const App = {
   renameBoard(id, name) {
     const boards = this.ensureBoards();
     const b = boards.find(x => x.id === id);
-    if (b) { b.name = (name || b.name).trim() || b.name; this.saveBoards(boards); if (typeof WlBoards !== 'undefined') WlBoards.renderChips(); }
+    if (b && !['recent', 'positions'].includes(b.kind)) { b.name = (name || b.name).trim() || b.name; this.saveBoards(boards); if (typeof WlBoards !== 'undefined') WlBoards.renderChips(); }
   },
   deleteBoard(id) {
     const boards = this.ensureBoards();
     if (boards.length <= 1) return false;
     const idx = boards.findIndex(x => x.id === id);
-    if (idx < 0) return false;
+    if (idx < 0 || ['recent', 'positions'].includes(boards[idx].kind)) return false;
     boards.splice(idx, 1);
     this.saveBoards(boards);
     if (this.getCurBoard() === id) this.setCurBoard(boards[0].id);
@@ -189,6 +231,19 @@ const App = {
     this.setCurBoard(id);
     this.renderWatchlist();
     if (typeof WlBoards !== 'undefined') WlBoards.renderChips();
+  },
+
+  async recordRecent(secid, name) {
+    if (typeof UserMod === 'undefined' || !UserMod.token || !UserMod.token() || this.isIndexSecid(secid)) return;
+    const token = UserMod.token();
+    try {
+      const result = await API.recentAdd(token, secid, name);
+      if (result.code === 0 && UserMod.token() === token) {
+        this.recentItems = Array.isArray(result.list) ? result.list : [];
+        this.recentReady = true;
+        if (typeof WlBoards !== 'undefined') WlBoards.renderChips();
+      }
+    } catch (e) { /* 最近浏览失败不影响切股 */ }
   },
 
   // 本地「自选日 / 自选价 / 自选收益」记录：首次见到该股时按当日现价建档，之后固定不变
@@ -243,6 +298,14 @@ const App = {
     // 合并本地自选记录与派生列（含板块内个股标记 / 本地名称）
     const board = this.curBoard();
     const stockMap = {}; board.stocks.forEach(x => stockMap[x.s] = x);
+    const positions = board.kind === 'positions' && typeof Trade !== 'undefined' ? Trade.state?.positions || {} : {};
+    const holdDate = secid => {
+      const first = (Trade.state?.trades || []).filter(t => t.secid === secid && t.side === 'B' && Number.isFinite(t.t))
+        .reduce((min, t) => Math.min(min, t.t), Infinity);
+      return Number.isFinite(first)
+        ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(first).replace(/\//g, '')
+        : null;
+    };
     const data = {};
     list.forEach(secid => {
       const d = wlDerive(map[secid] || {});
@@ -255,6 +318,13 @@ const App = {
       const entry = stockMap[secid];
       if (entry) { d.tag = entry.t || ''; d.tagColor = entry.c || ''; d.sname = entry.n || ''; }
       d.name = d.name || d.sname || secid.split('.')[1];
+      if (board.kind === 'positions') {
+        const position = positions[secid] || {};
+        d.holdDate = holdDate(secid);
+        d.holdCost = Number.isFinite(position.cost) ? position.cost : null;
+        d.holdReturn = d.price > 0 && d.holdCost > 0 ? (d.price / d.holdCost - 1) * 100 : null;
+        d.readonly = true;
+      }
       data[secid] = d;
     });
 
@@ -275,7 +345,8 @@ const App = {
       const d = data[secid];
       const cells = cols.map(c => this.wlCell(c, d, secid)).join('');
       const nm = (d.name || '').replace(/"/g, '');
-      return `<tr data-secid="${secid}" data-name="${nm}" class="${secid === this.secid ? 'active' : ''}">${cells}</tr>`;
+      const rowClass = [secid === this.secid ? 'active' : '', d.halted ? 'is-halted' : ''].filter(Boolean).join(' ');
+      return `<tr data-secid="${secid}" data-name="${nm}" class="${rowClass}">${cells}</tr>`;
     }).join('');
     // 固定列宽 + 固定表格总宽：表格元素本身不被替换，横向滚动位置在重绘时自然保持，
     // 也避免手动回写 scrollLeft 打断「栏目跳转」的平滑滚动动画。
@@ -309,8 +380,11 @@ const App = {
     if (c.fmt === 'code') return `<td class="num wl-code-cell">${d.code || secid.split('.')[1]}</td>`;
     if (c.fmt === 'name') {
       const tag = d.tag ? `<span class="wl-tag" title="标记：${(d.tag || '').replace(/"/g, '')}" style="background:${d.tagColor || '#facc15'}">${tagChar(d.tag)}</span>` : '';
-      return `<td class="wl-name wl-name-cell">${tag}${d.name || d.code || secid.split('.')[1] || '--'}<span class="wl-x" data-x="${secid}">×</span></td>`;
+      const remove = d.readonly ? '' : `<span class="wl-x" data-x="${secid}">×</span>`;
+      const halt = d.halted ? '<span class="halt-tag" title="停牌">停</span>' : '';
+      return `<td class="wl-name wl-name-cell">${halt}${tag}${d.name || d.code || secid.split('.')[1] || '--'}${remove}</td>`;
     }
+    if (d.halted && ['pct', 'price', 'chg', 'volume', 'now', 'turnover', 'amount', 'avg'].includes(c.k)) return '<td class="num na" title="停牌中">--</td>';
     const r = this.wlFmt(c, d);
     return `<td class="num ${r.cls}" title="${r.text}">${r.text}</td>`;
   },
@@ -420,6 +494,7 @@ const App = {
 
   addToWatchlist(secid, name) {
     if (this.isIndexSecid(secid)) { this.renderWatchlist(); return; }
+    if (['recent', 'positions'].includes(this.curBoard().kind)) { this.renderWatchlist(); return; }
     const list = this.getWatchlist();
     if (!list.includes(secid)) {
       list.unshift(secid);
@@ -451,6 +526,8 @@ const App = {
   // ===== 选中股票：头部摘要 + 盘口 + 图表 =====
   async selectSymbol(secid, name) {
     const selection = this.symbolSelection = (this.symbolSelection || 0) + 1;
+    if (typeof QuoteBoard !== 'undefined') QuoteBoard.activeSecid = secid;
+    void this.recordRecent(secid, name);
     // 分析页内直接换股（板块卡片/分时排行等路径）也是一步导航，供 ESC 回退；
     // enterAnalysis 已压过栈，用 _suppress 避免同一次跳转记两步；
     // 主界面（表格铺满）里单击浏览不压栈，避免 ESC 回退到图表态
@@ -781,6 +858,7 @@ function finishSignIn(ready) {
 const USER_PANELS = {
   account: 'panel-account', trade: 'panel-trade', orders: 'panel-orders',
   password: 'panel-password', login: 'panel-login', profile: 'panel-profile',
+  record: 'panel-record',
   community: 'panel-community', returns: 'panel-profit-rank'
 };
 
@@ -824,6 +902,7 @@ function setUserPage(pg) {
   }
   if (typeof UserMod !== 'undefined') {
     if (pg === 'account') UserMod.refreshAccount();
+    if (pg === 'record') AccountRecord.load();
     if (pg === 'orders') UserMod.renderOrders();
     UserMod.syncSession();
     UserMod.syncGates();
@@ -835,7 +914,7 @@ function setView(v) {
   App.view = v;
   if (typeof QuoteBoard !== 'undefined') {
     if (v !== 'quote') QuoteBoard.stopLive();
-    else if (QuoteBoard.kind === 'quote' && QuoteBoard._vbData) QuoteBoard.startLive();
+    else if (QuoteBoard.kind === 'quote' && QuoteBoard._vbData) { QuoteBoard.startLive(); QuoteBoard.resumeBackground?.(); }
   }
   document.body.classList.toggle('view-quote', v === 'quote');
   document.body.classList.toggle('view-analysis', v === 'analysis');
