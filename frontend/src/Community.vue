@@ -69,6 +69,12 @@ async function refresh(append = false) {
   }
 }
 
+async function refreshVisible() {
+  const visibleCount = list.value.length;
+  await refresh();
+  while (nextCursor.value && list.value.length < visibleCount) await refresh(true);
+}
+
 function selectScope(next: typeof scopes[number]['key']) {
   if (scope.value === next) return;
   board.value = next === 'stock' ? params.get('secid') || '' : '';
@@ -95,7 +101,7 @@ async function act(work: () => Promise<void>) {
   if (busy.value) return;
   busy.value = true;
   message.value = '';
-  try { await work(); await refresh(); }
+  try { await work(); await refreshVisible(); }
   catch (cause) { message.value = errorMessage(cause); }
   finally { busy.value = false; }
 }

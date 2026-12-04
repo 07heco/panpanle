@@ -257,4 +257,11 @@ test('community page appends the next post page without replacing visible posts'
   await expect(page.locator('article')).toHaveCount(35);
   await expect(page.getByRole('button', { name: '加载更多' })).toHaveCount(0);
   await expect(page.locator('article').getByText('页面分页帖子0', { exact: true })).toHaveCount(1);
+
+  const olderPost = page.locator('article').filter({ has: page.getByText('页面分页帖子0', { exact: true }) });
+  await olderPost.getByRole('button', { name: '评论 0' }).click();
+  await olderPost.getByLabel('评论内容').fill('分页后仍可互动');
+  await olderPost.getByRole('button', { name: '发送评论' }).click();
+  await expect(olderPost.getByText('分页后仍可互动')).toBeVisible();
+  await expect(page.locator('article')).toHaveCount(35);
 });
