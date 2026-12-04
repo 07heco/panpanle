@@ -73,6 +73,20 @@ test('equity command line tools expose help without scanning data', () => {
   }
 });
 
+test('Windows entrypoints call the current project scripts', () => {
+  const fs = require('node:fs');
+  const root = path.join(__dirname, '..');
+  const start = fs.readFileSync(path.join(root, '启动行情.bat'), 'utf8');
+  expect(start).toContain('server.js');
+  const install = fs.readFileSync(path.join(root, '安装计划任务.bat'), 'utf8');
+  const uninstall = fs.readFileSync(path.join(root, '卸载计划任务.bat'), 'utf8');
+  expect(install).toContain('scripts\\install-equity-task.ps1');
+  expect(install).toContain('-RunNow');
+  expect(uninstall).toContain('scripts\\install-equity-task.ps1');
+  expect(uninstall).toContain('-Uninstall');
+  expect(fs.readFileSync(path.join(root, 'scripts', 'install-equity-task.ps1'), 'utf8')).toContain('[switch]$RunNow');
+});
+
 test('doctor and user report expose help without reading production data', () => {
   const doctor = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'doctor.js'), '--help'], { encoding: 'utf8' });
   expect(doctor.status).toBe(0);

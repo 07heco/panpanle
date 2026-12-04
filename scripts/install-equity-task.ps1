@@ -1,4 +1,4 @@
-param([string]$TaskName = 'PanPanLe-EquityRebuild', [string]$At = '15:10', [switch]$GenerateOnly, [switch]$Uninstall)
+param([string]$TaskName = 'PanPanLe-EquityRebuild', [string]$At = '15:10', [switch]$GenerateOnly, [switch]$RunNow, [switch]$Uninstall)
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 if ($Uninstall) { schtasks /Delete /TN $TaskName /F 2>$null; exit 0 }
@@ -20,4 +20,7 @@ $xml = @"
 "@
 Set-Content -Path $XmlPath -Value $xml -Encoding Unicode
 Write-Host "已生成：$XmlPath"
-if (-not $GenerateOnly) { schtasks /Create /TN $TaskName /XML $XmlPath }
+if (-not $GenerateOnly) {
+  schtasks /Create /TN $TaskName /XML $XmlPath
+  if ($RunNow) { Start-ScheduledTask -TaskName $TaskName }
+}
