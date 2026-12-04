@@ -267,3 +267,21 @@ test('community page appends the next post page without replacing visible posts'
   await expect(olderPost.getByText('分页后仍可互动')).toBeVisible();
   await expect(page.locator('article')).toHaveCount(35);
 });
+
+test('community write limits apply per account and reject immediate duplicate posts', async ({ request, appUrl }) => {
+  const hash = createHash('sha256').update('community-rate-limit-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const first = (await post('register', { user: '限流甲' + suffix, hash })).token;
+  const second = (await post('register', { user: '限流乙' + suffix, hash })).token;
+  const board = { scope: 'all' };
+
+  const firstPost = await post('community/post', { token: first, ...board, text: '内容去重校验' });
+  expect(firstPost.code).toBe(0);
+  expect(await post('community/post', { token: first, ...board, text: '内容去重校验' })).toMatchObject({ code: 1, msg: '请勿短时间重复发布相同内容' });
+  for (let index = 1; index < 60; index++) {
+    expect((await post('community/post', { token: first, ...board, text: '不同内容' + index })).code).toBe(0);
+  }
+  expect(await post('community/post', { token: first, ...board, text: '第六十一条' })).toMatchObject({ code: 1, msg: '操作过于频繁，请稍后再试' });
+  expect((await post('community/post', { token: second, ...board, text: '另一个账号不受影响' })).code).toBe(0);
+});

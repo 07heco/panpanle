@@ -21,6 +21,18 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
   const file = path.join(directory, 'community.json');
   const uploads = path.join(directory, 'community-uploads');
   const uploadParser = express.json({ limit: '7mb' });
+  const writeWindows = new Map();
+  const duplicatePosts = new Map();
+  const limits = { 'community/post': 60, 'community/comment': 20, 'community/upload': 10, 'community/like': 120 };
+  function guardWrite(endpoint, user) {
+    const limit = limits[endpoint];
+    if (!limit) return null;
+    const now = Date.now();
+    const key = endpoint + ':' + user;
+    const recent = (writeWindows.get(key) || []).filter(time => now - time < 60000);
+    if (recent.length >= limit) throw new Error('操作过于频繁，请稍后再试');
+    return { key, recent, now };
+  }
   function storedImage(url, user) {
     if (typeof url !== 'string' || !url.startsWith(imagePrefix)) return false;
     const filename = url.slice(imagePrefix.length);
@@ -51,7 +63,13 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
       const user = checkToken(req);
       if (!user) return res.json({ code: 1, msg: '请先登录' });
       try {
-        return res.json({ code: 0, ...run(req.body, user, req) });
+        const write = guardWrite(endpoint, user);
+        const result = run(req.body, user, req);
+        if (write) {
+          write.recent.push(write.now);
+          writeWindows.set(write.key, write.recent);
+        }
+        return res.json({ code: 0, ...result });
       } catch (error) {
         const event = endpoint === 'profile/save' ? 'profile'
           : ['community/post', 'community/post/edit', 'community/post/delete'].includes(endpoint) ? 'post'
@@ -164,6 +182,11 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     const images = Array.isArray(body.images) ? body.images : [];
     if (images.length > 3 || images.some(url => !storedImage(url, user))) throw new Error('请上传本账号的图片，最多三张');
     if (!text && !images.length) throw new Error('请输入正文或上传图片');
+    const duplicateKey = user + ':' + bucket(body) + ':' + text + ':' + images.join('|');
+    const previous = duplicatePosts.get(duplicateKey);
+    if (previous && Date.now() - previous < 60000) throw new Error('请勿短时间重复发布相同内容');
+    duplicatePosts.set(duplicateKey, Date.now());
+    for (const [key, time] of duplicatePosts) if (Date.now() - time >= 60000) duplicatePosts.delete(key);
     const latestTime = posts.reduce((latest, item) => Math.max(latest, Number(item.time) || 0), 0);
     const post = { id: randomUUID(), user, text, images, time: Math.max(Date.now(), latestTime + 1), comments: [], likes: [] };
     posts.push(post);
