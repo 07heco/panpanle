@@ -392,6 +392,24 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     rows.sort((left, right) => Number(right.time) - Number(left.time));
     return { activity: rows.slice(0, 100) };
   });
+  route('community/analytics', (body, user) => {
+    const resultFile = path.join(directory, 'community-stats.json');
+    const payload = readJson(resultFile, null);
+    if (!payload || !Array.isArray(payload.scopes) || !Array.isArray(payload.hotPosts)) {
+      return { available: false, scopes: [], hotPosts: [] };
+    }
+    const key = bucket(body);
+    const scopeKey = key === 'all' ? 'all:all' : key;
+    const scopes = payload.scopes.filter(item => item.scopeKey === scopeKey);
+    const ranked = payload.hotPosts.filter(item => item.scopeKey === scopeKey).slice(0, 10);
+    const current = readJson(file, {})[key] || [];
+    const byHash = new Map(current.filter(post => !post.hidden).map(post => [analyticsId(post.id), post]));
+    const hotPosts = ranked.flatMap(item => {
+      const post = byHash.get(item.postId);
+      return post ? [{ ...decorate(post, user), score: item.score, commentCount: item.comments, likeCount: item.likes }] : [];
+    });
+    return { available: true, generatedAt: Number(payload.generatedAt) || 0, engine: String(payload.engine || ''), scopes, hotPosts };
+  });
 }
 
 module.exports = { mountCommunity };

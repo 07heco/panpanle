@@ -9,6 +9,8 @@ type Post = Comment & { avatar: string; images: string[]; likes: number; liked: 
 type Board = { code: string; name: string };
 type Report = { id: string; key: string; postId: string; targetUser: string; user: string; reason: string; time: number; status: string };
 type Notification = { id: string; type: string; text: string; time: number; read: boolean };
+type AnalyticsPost = { id: string; text: string; likeCount: number; commentCount: number; score: number; time: number };
+type Analytics = { available: boolean; generatedAt?: number; engine?: string; scopes: { scopeKey: string; posts: number; comments: number; likes: number; participants: number; score: number }[]; hotPosts: AnalyticsPost[] };
 const params = new URLSearchParams(location.search);
 const loginUrl = '/account/?' + new URLSearchParams({
   panel: 'login',
@@ -51,10 +53,12 @@ const showNotifications = shallowRef(false);
 const follows = shallowRef<string[]>([]);
 const activityKind = shallowRef<'posts' | 'comments' | 'likes' | ''>('');
 const activity = shallowRef<{ text: string; time: number; kind: string }[]>([]);
+const analytics = shallowRef<Analytics>({ available: false, scopes: [], hotPosts: [] });
 const selection = computed(() => ({ scope: scope.value, key: scope.value === 'all' ? '' : board.value }));
 let listRequest = 0;
 let boardRequest = 0;
 let notificationTimer = 0;
+let analyticsRequest = 0;
 
 async function refresh(append = false) {
   if (append && !nextCursor.value) return;
@@ -114,6 +118,16 @@ async function refreshNotifications() {
 
 async function refreshFollows() {
   try { follows.value = (await accountRequest<{ follows: string[] }>('community/follows', {})).follows; } catch { follows.value = []; }
+}
+
+async function refreshAnalytics() {
+  const request = ++analyticsRequest;
+  try {
+    const result = await accountRequest<Analytics>('community/analytics', selection.value);
+    if (request === analyticsRequest) analytics.value = result;
+  } catch {
+    if (request === analyticsRequest) analytics.value = { available: false, scopes: [], hotPosts: [] };
+  }
 }
 
 async function toggleFollow() {
@@ -269,10 +283,12 @@ watch(selection, () => {
   commentTo.value = commentText.value = '';
   editingPost.value = editText.value = '';
   void refresh();
+  void refreshAnalytics();
 });
 onMounted(() => {
   void changeScope();
   void refresh();
+  void refreshAnalytics();
   void refreshReports();
   void refreshNotifications();
   void refreshFollows();
@@ -282,6 +298,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   listRequest++;
   boardRequest++;
+  analyticsRequest++;
   window.clearInterval(notificationTimer);
   document.removeEventListener('panpanle:account-changed', accountChanged);
 });
@@ -343,6 +360,24 @@ onBeforeUnmount(() => {
         </label>
       </div>
       <p v-if="message" class="notice" role="alert">{{ message }}</p>
+      <section class="analytics-panel" aria-labelledby="community-analytics-title">
+        <header class="analytics-header"><div><span class="analytics-kicker">COMMUNITY PULSE</span><h3 id="community-analytics-title">社区热度</h3></div>
+          <span v-if="analytics.available" class="analytics-updated">更新于 {{ displayPostTime(analytics.generatedAt || 0) }}</span></header>
+        <p v-if="!analytics.available" class="analytics-empty">分析数据尚未生成</p>
+        <template v-else>
+          <dl v-for="item in analytics.scopes" :key="item.scopeKey" class="analytics-metrics">
+            <div><dt>帖子</dt><dd>{{ item.posts }}</dd></div><div><dt>评论</dt><dd>{{ item.comments }}</dd></div>
+            <div><dt>点赞</dt><dd>{{ item.likes }}</dd></div><div><dt>参与用户</dt><dd>{{ item.participants }}</dd></div>
+            <div class="heat-score"><dt>热度</dt><dd>{{ item.score }}</dd></div>
+          </dl>
+          <div v-if="analytics.hotPosts.length" class="analytics-hot"><strong>热门讨论</strong>
+            <article v-for="(post, index) in analytics.hotPosts" :key="post.id" class="analytics-post">
+              <span class="analytics-rank">{{ String(index + 1).padStart(2, '0') }}</span><p>{{ post.text }}</p>
+              <small>热度 {{ post.score }} · {{ post.commentCount }} 条评论 · {{ post.likeCount }} 个赞</small>
+            </article>
+          </div>
+        </template>
+      </section>
       <template v-if="scope === 'all' || board">
         <div class="feed-controls">
           <form @submit.prevent="search"><label>搜索帖子 <input v-model="keyword" maxlength="40" placeholder="关键词"></label><button type="submit" :disabled="busy">搜索</button></form>
@@ -458,9 +493,30 @@ textarea { width: 100%; resize: vertical; }
   .scope-fields label { width: 100%; }
   .community-layout :is(input:not([type="file"]), select, textarea) { max-width: 100%; font-size: 16px; }
   .community-layout button { min-height: 44px; }
+  .analytics-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .analytics-post { grid-template-columns: 24px 1fr; }
+  .analytics-post small { grid-column: 2; }
 }
 .notice { padding: 8px 0; }
 .load-more { display: block; min-width: 120px; margin: 10px auto; }
+.analytics-panel { margin: 16px 0 10px; padding: 16px; border: 1px solid #2b394b; border-radius: 12px; background: #151e29; }
+.analytics-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.analytics-kicker { color: #6e89a4; font-size: 10px; font-weight: 700; letter-spacing: .14em; }
+.analytics-header h3 { margin: 4px 0 0; font-size: 17px; color: #edf2f7; }
+.analytics-updated { color: #8193a7; font-size: 11px; }
+.analytics-empty { margin: 12px 0 0; color: #8999aa; }
+.analytics-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 14px 0 0; }
+.analytics-metrics div { padding: 8px 10px; border: 1px solid #29394a; border-radius: 8px; background: #111923; }
+.analytics-metrics dt { color: #8193a7; font-size: 11px; }
+.analytics-metrics dd { margin: 2px 0 0; color: #e3ebf4; font-size: 18px; font-weight: 700; }
+.analytics-metrics .heat-score dd { color: #f1c75b; }
+.analytics-hot { margin-top: 14px; }
+.analytics-hot > strong { color: #bac8d6; font-size: 12px; }
+.analytics-post { display: grid; grid-template-columns: 28px 1fr auto; gap: 8px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid #273547; }
+.analytics-post:last-child { border-bottom: 0; }
+.analytics-rank { color: #d6ac52; font-variant-numeric: tabular-nums; }
+.analytics-post p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.analytics-post small { color: #8193a7; font-size: 11px; }
 .notification-panel, .activity-panel, .moderation-panel { padding: 14px 16px; border: 1px solid #2b394b; border-radius: 12px; background: #151e29; }
 .notification-list p, .activity-panel p, .report-row { border-bottom: 1px solid #273547; padding: 8px 0; }
 .notification-list p:last-child, .activity-panel p:last-child, .report-row:last-child { border-bottom: 0; }

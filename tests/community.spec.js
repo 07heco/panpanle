@@ -368,6 +368,17 @@ test('community supports follows and personal activity summaries', async ({ requ
   expect(await post('community/follows/toggle', { token: reader.token, ...board })).toMatchObject({ code: 0, followed: false });
 });
 
+test('community analytics panel keeps the post feed available when analysis data is absent', async ({ page, request, appUrl }) => {
+  const hash = createHash('sha256').update('community-analytics-page-password').digest('hex');
+  const registered = await (await request.post(appUrl + '/api/user/register', { data: { user: '社区分析页面', hash } })).json();
+  await page.addInitScript(token => localStorage.setItem('tdx_token', token), registered.token);
+  const secid = '1.' + Date.now().toString().slice(-6);
+  await page.goto(appUrl + '/community/?secid=' + secid);
+  await expect(page.getByRole('heading', { name: '社区热度' })).toBeVisible();
+  await expect(page.getByText('分析数据尚未生成')).toBeVisible();
+  await expect(page.getByText('当前范围暂无帖子。')).toBeVisible();
+});
+
 test('community behavior events cover interactions without exposing post text', async ({ request, appUrl }) => {
   const hash = createHash('sha256').update('community-analytics-events-password').digest('hex');
   const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
@@ -388,4 +399,11 @@ test('community behavior events cover interactions without exposing post text', 
     .every(item => /^[a-f0-9]{64}$/.test(item.postId))).toBe(true);
   expect(JSON.stringify(communityEvents)).not.toContain('这段正文');
   expect(JSON.stringify(communityEvents)).not.toContain('这段评论');
+});
+
+test('community analytics endpoint is read-only and returns a safe empty state when no result exists', async ({ request, appUrl }) => {
+  const hash = createHash('sha256').update('community-analytics-endpoint-password').digest('hex');
+  const registered = await (await request.post(appUrl + '/api/user/register', { data: { user: '社区分析读取', hash } })).json();
+  const result = await (await request.post(appUrl + '/api/user/community/analytics', { data: { token: registered.token, scope: 'stock', key: '1.600519' } })).json();
+  expect(result).toMatchObject({ code: 0, available: false, scopes: [], hotPosts: [] });
 });
