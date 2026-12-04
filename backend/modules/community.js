@@ -1,5 +1,5 @@
 const express = require('express');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { readJson, writeJson } = require('./account-state');
@@ -40,6 +40,11 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     return Boolean(user && admin && user === admin && ['127.0.0.1', '::1'].includes(remote));
   }
   function moderation() { return readJson(moderationFile, { reports: [], mutes: {}, notifications: {}, follows: {} }); }
+  const analyticsId = value => createHash('sha256').update(String(value)).digest('hex');
+  function logAction(action, user, req, details = {}) {
+    eventLog?.append({ event: 'community', action, user, ...details,
+      ip: req?.ip, ua: req?.headers?.['user-agent'] });
+  }
   function notify(target, item) {
     if (!target || target === item.actor) return;
     const meta = moderation();
@@ -222,6 +227,7 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     posts.push(post);
     if (posts.length > 500) posts.shift();
     eventLog?.append({ event: 'post', user, ok: true, scope: body.scope || 'all', key: body.key || '', count: images.length, ip: req.ip, ua: req.headers?.['user-agent'] });
+    logAction('post', user, req, { scope: body.scope || 'all', key: body.key || '', postId: analyticsId(post.id), contentLength: text.length });
     return { post: decorate(post, user) };
   });
   function editPost(endpoint, apply) {
@@ -240,25 +246,28 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     if (post.comments.length > 200) post.comments.shift();
     notify(post.user, { type: 'comment', actor: user, postId: post.id, text: text.slice(0, 80) });
     eventLog?.append({ event: 'comment', user, ok: true, ip: req.ip, ua: req.headers?.['user-agent'] });
+    logAction('comment', user, req, { scope: req.body?.scope || 'all', key: req.body?.key || '', postId: analyticsId(post.id), contentLength: text.length });
     return { count: post.comments.length };
   });
-  editPost('post/edit', (post, body, user) => {
+  editPost('post/edit', (post, body, user, req) => {
     if (post.user !== user) throw new Error('只能编辑自己的帖子');
     const text = clip(body.text, 1000);
     if (!text && !(post.images || []).length) throw new Error('请输入正文或保留图片');
     post.text = text;
     post.editedAt = Date.now();
+    logAction('post_edit', user, req, { scope: body.scope || 'all', key: body.key || '', postId: analyticsId(post.id), contentLength: text.length });
     return { post: decorate(post, user) };
   });
-  editPost('comment/delete', (post, body, user) => {
+  editPost('comment/delete', (post, body, user, req) => {
     const index = post.comments.findIndex(comment => comment.id === body.commentId);
     if (index < 0) throw new Error('评论不存在');
     const comment = post.comments[index];
     if (comment.user !== user && post.user !== user) throw new Error('无权删除这条评论');
     post.comments.splice(index, 1);
+    logAction('comment_delete', user, req, { scope: body.scope || 'all', key: body.key || '', postId: analyticsId(post.id) });
     return { deleted: true };
   });
-  route('community/post/delete', (body, user) => {
+  route('community/post/delete', (body, user, req) => {
     const data = readJson(file, {});
     const key = bucket(body);
     const posts = data[key] || [];
@@ -268,18 +277,22 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     const [post] = posts.splice(index, 1);
     writeJson(file, data);
     removeUnreferencedImages(post.images || [], data);
+    logAction('post_delete', user, req, { scope: body.scope || 'all', key: body.key || '', postId: analyticsId(post.id) });
     return { deleted: true };
   });
-  editPost('like', (post, body, user) => {
+  editPost('like', (post, body, user, req) => {
     const liked = body.liked === true;
+    const wasLiked = post.likes.includes(user);
     if (liked && !post.likes.includes(user)) {
       post.likes.push(user);
       notify(post.user, { type: 'like', actor: user, postId: post.id, text: '' });
     }
     if (!liked) post.likes = post.likes.filter(name => name !== user);
+    if (wasLiked !== liked) logAction(liked ? 'like' : 'unlike', user, req,
+      { scope: body.scope || 'all', key: body.key || '', postId: analyticsId(post.id) });
     return { liked, likes: post.likes.length };
   });
-  route('community/report', (body, user) => {
+  route('community/report', (body, user, req) => {
     const key = bucket(body);
     const data = readJson(file, {});
     const post = (data[key] || []).find(item => item.id === body.postId);
@@ -290,6 +303,7 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     meta.reports.push({ id: randomUUID(), key, postId: post.id, targetUser: post.user, user, reason: clip(body.reason, 120), time: Date.now(), status: 'open' });
     if (meta.reports.length > 2000) meta.reports.splice(0, meta.reports.length - 2000);
     writeJson(moderationFile, meta);
+    logAction('report', user, req, { scope: body.scope || 'all', key: body.key || '', postId: analyticsId(post.id) });
     return { reported: true };
   });
   route('community/moderation/list', (body, user, req) => {
@@ -310,16 +324,21 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
         const duration = Number(body.durationMinutes);
         if (!Number.isInteger(duration) || duration < 1 || duration > 10080) throw new Error('禁言时长须为 1~10080 分钟');
         meta.mutes[target] = Date.now() + duration * 60000;
+        logAction('mute', user, req, { targetId: analyticsId(target), durationMinutes: duration });
         const items = meta.notifications[target] ||= [];
         items.push({ id: randomUUID(), type: 'mute', actor: user, postId: '', text: '账号已被临时禁言', time: Date.now(), read: false });
         if (items.length > 100) items.splice(0, items.length - 100);
-      } else delete meta.mutes[target];
+      } else {
+        delete meta.mutes[target];
+        logAction('unmute', user, req, { targetId: analyticsId(target) });
+      }
     } else {
       if (!post) throw new Error('帖子不存在');
       if (action === 'hide') post.hidden = true;
       else if (action === 'restore') delete post.hidden;
       else throw new Error('管理操作无效');
       writeJson(file, data);
+      logAction(action, user, req, { scope: body.scope || 'all', key: body.key || '', postId: analyticsId(post.id), targetId: analyticsId(post.user) });
       if (post.user !== user) {
         const items = meta.notifications[post.user] ||= [];
         items.push({ id: randomUUID(), type: action, actor: user, postId: post.id,
@@ -345,7 +364,7 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     return { unread: items.filter(item => !item.read).length };
   });
   route('community/follows', (body, user) => ({ follows: moderation().follows[user] || [] }));
-  route('community/follows/toggle', (body, user) => {
+  route('community/follows/toggle', (body, user, req) => {
     const key = bucket(body);
     if (key === 'all') throw new Error('总社区不支持关注');
     const meta = moderation();
@@ -355,6 +374,7 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     else if (follows.length < 100) follows.push(key);
     else throw new Error('最多关注 100 个社区范围');
     writeJson(moderationFile, meta);
+    logAction(index >= 0 ? 'unfollow' : 'follow', user, req, { scope: body.scope || 'all', key: body.key || '' });
     return { follows, followed: index < 0 };
   });
   route('community/activity', (body, user) => {

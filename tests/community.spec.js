@@ -367,3 +367,25 @@ test('community supports follows and personal activity summaries', async ({ requ
   expect((await post('community/activity', { token: reader.token, kind: 'likes' })).activity).toHaveLength(1);
   expect(await post('community/follows/toggle', { token: reader.token, ...board })).toMatchObject({ code: 0, followed: false });
 });
+
+test('community behavior events cover interactions without exposing post text', async ({ request, appUrl }) => {
+  const hash = createHash('sha256').update('community-analytics-events-password').digest('hex');
+  const post = async (route, data) => (await request.post(appUrl + '/api/user/' + route, { data })).json();
+  const suffix = Date.now().toString(36);
+  const owner = await post('register', { user: '分析发帖者' + suffix, hash });
+  const actor = await post('register', { user: '分析互动者' + suffix, hash });
+  const board = { scope: 'stock', key: '1.' + Date.now().toString().slice(-6) };
+  const created = await post('community/post', { token: owner.token, ...board, text: '这段正文不应该出现在分析事件里' });
+  await post('community/comment', { token: actor.token, ...board, postId: created.post.id, text: '这段评论也不应该出现在分析事件里' });
+  await post('community/like', { token: actor.token, ...board, postId: created.post.id, liked: true });
+  await post('community/follows/toggle', { token: actor.token, ...board });
+  await post('community/report', { token: actor.token, ...board, postId: created.post.id, reason: '分析举报' });
+  const events = await post('events', { token: actor.token, limit: 5000 });
+  const communityEvents = events.list.filter(item => item.action);
+  expect(communityEvents.map(item => item.action)).toEqual(expect.arrayContaining(['comment', 'like', 'follow', 'report']));
+  expect(communityEvents.find(item => item.action === 'comment')).toMatchObject({ scope: 'stock', key: board.key });
+  expect(communityEvents.filter(item => item.action === 'comment' || item.action === 'like' || item.action === 'report')
+    .every(item => /^[a-f0-9]{64}$/.test(item.postId))).toBe(true);
+  expect(JSON.stringify(communityEvents)).not.toContain('这段正文');
+  expect(JSON.stringify(communityEvents)).not.toContain('这段评论');
+});

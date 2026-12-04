@@ -3,6 +3,7 @@ const path = require('node:path');
 
 const EVENT_NAMES = new Set([
   'register', 'login', 'logout', 'password', 'profile', 'post', 'comment', 'remove', 'restore',
+  'community',
 ]);
 
 function cleanUser(value) {
@@ -17,7 +18,8 @@ function cleanEvent(event) {
 function safeRecord(record) {
   const result = { ts: Number(record?.ts) || Date.now(), event: cleanEvent(record?.event) };
   if (record?.user != null) result.user = cleanUser(record.user);
-  for (const key of ['ok', 'reason', 'ip', 'ua', 'scope', 'key', 'fields', 'count', 'kicked', 'actor']) {
+  for (const key of ['ok', 'reason', 'ip', 'ua', 'scope', 'key', 'fields', 'count', 'kicked', 'actor',
+    'action', 'postId', 'targetId', 'durationMinutes', 'contentLength']) {
     if (record?.[key] !== undefined) result[key] = record[key];
   }
   return result;
