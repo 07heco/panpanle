@@ -1384,9 +1384,8 @@ body.view-user #layout, body.view-user #quote-board { display: none; }
   margin: 22px 0 26px;
 }
 .txl-logo {
-  display: grid; place-items: center; flex: none; width: 34px; height: 34px;
-  border-radius: 8px; background: linear-gradient(135deg, #e63946, #ff7b54);
-  color: #fff; font-size: 16px; font-weight: bold;
+  display: block; flex: none; width: 34px; height: 34px;
+  border-radius: 8px; object-fit: contain;
 }
 .txl-broker-name { font-size: 17px; font-weight: 600; color: var(--text); }
 .txl-broker-name em { font-style: normal; font-weight: normal; color: var(--dim); }

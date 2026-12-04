@@ -94,6 +94,11 @@ test('login icons and password feedback stay accessible and consistent', async (
   await useFixedMarket(page);
   await page.goto(appUrl + '/?view=user&panel=trade');
 
+  const logo = page.locator('.txl-logo');
+  await expect(logo).toHaveAttribute('src', '/assets/panpanle.ico');
+  await expect(logo).toHaveAttribute('alt', '');
+  await expect.poll(() => logo.evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
+
   const icons = page.locator('.txl-ico');
   await expect(icons).toHaveCount(2);
   await expect(icons.nth(0)).toHaveAttribute('aria-hidden', 'true');
