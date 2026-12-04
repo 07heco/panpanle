@@ -265,7 +265,7 @@ const UserMod = {
     body.classList.toggle('hidden', !ready);
     trade.querySelector('#trade-loading').classList.toggle('hidden', ready);
     document.getElementById('ah-history-open').classList.toggle('hidden', !login);
-    ['panel-account', 'panel-orders', 'panel-password', 'panel-profile'].forEach(id => {
+    ['panel-account', 'panel-orders', 'panel-password', 'panel-profile', 'panel-record'].forEach(id => {
       const gate = document.querySelector('#' + id + ' .login-gate');
       if (gate) gate.classList.toggle('hidden', login);
     });

@@ -857,6 +857,7 @@ function finishSignIn(ready) {
 const USER_PANELS = {
   account: 'panel-account', trade: 'panel-trade', orders: 'panel-orders',
   password: 'panel-password', login: 'panel-login', profile: 'panel-profile',
+  record: 'panel-record',
   community: 'panel-community', returns: 'panel-profit-rank'
 };
 
@@ -900,6 +901,7 @@ function setUserPage(pg) {
   }
   if (typeof UserMod !== 'undefined') {
     if (pg === 'account') UserMod.refreshAccount();
+    if (pg === 'record') AccountRecord.load();
     if (pg === 'orders') UserMod.renderOrders();
     UserMod.syncSession();
     UserMod.syncGates();

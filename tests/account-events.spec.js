@@ -56,3 +56,16 @@ appTest('account endpoints record and expose only the current account events', a
   const raw = await fs.readFile(path.join(appInstance.dataDir, 'user-events.jsonl'), 'utf8');
   appExpect(raw).not.toContain('event-password');
 });
+
+appTest('classic account record panel displays the signed-in account summary and events', async ({ page, appUrl }) => {
+  const user = '档案用户';
+  await page.goto(appUrl + '/?view=user&panel=login');
+  await page.locator('#login-user').fill(user);
+  await page.locator('#login-pwd').fill('profile-password');
+  await page.locator('#register-submit').click();
+  await expect(page.locator('#panel-account')).toBeVisible();
+  await page.locator('#panel-account [data-act="record"]').last().click();
+  await expect(page.locator('#panel-record')).toBeVisible();
+  await expect(page.locator('#account-record-summary')).toContainText(user);
+  await expect(page.locator('#account-record-events')).toContainText('注册');
+});

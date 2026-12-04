@@ -290,6 +290,7 @@
           <a class="ah-shortcut" href="/returns/"><span class="ah-icon-tile"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#trophy"></use></svg></span><span>收益排行榜</span></a>
           <a class="ah-shortcut" href="/community/"><span class="ah-icon-tile"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#messages-square"></use></svg></span><span>社区</span></a>
           <a class="ah-shortcut" href="/account/?panel=profile"><span class="ah-icon-tile"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#contact-round"></use></svg></span><span>用户资料</span></a>
+          <button type="button" class="ah-shortcut" data-act="record"><span class="ah-icon-tile"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#clipboard-list"></use></svg></span><span>账户档案</span></button>
           </div>
         </section>
       </div>
@@ -298,6 +299,7 @@
         <div class="ah-settings">
           <button type="button" class="ah-row" data-act="login"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#log-in"></use></svg><span class="ah-row-txt">用户登录 / 切换账户</span><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#chevron-right"></use></svg></button>
           <button type="button" class="ah-row" data-act="password"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#key-round"></use></svg><span class="ah-row-txt">修改密码</span><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#chevron-right"></use></svg></button>
+          <button type="button" class="ah-row" data-act="record"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#clipboard-list"></use></svg><span class="ah-row-txt">账户档案与安全摘要</span><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#chevron-right"></use></svg></button>
           <button type="button" class="ah-row" data-act="keepalive"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#timer"></use></svg><span class="ah-row-txt">保持在线时间</span><span class="ah-row-end" id="ah-ka-val">24 小时</span><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#chevron-right"></use></svg></button>
           <button type="button" class="ah-row" data-act="reset"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#rotate-ccw"></use></svg><span class="ah-row-txt">初始资产重置</span><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#chevron-right"></use></svg></button>
           <button type="button" class="ah-row" id="ah-history-open"><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#archive"></use></svg><span class="ah-row-txt">模拟盘存档历史</span><svg class="ah-icon" aria-hidden="true"><use href="/icons/account.svg#chevron-right"></use></svg></button>
@@ -379,6 +381,15 @@
   <div id="panel-profile" class="panel-page hidden">
     <div class="login-gate hidden"><div class="gate-box">请先登录后填写用户资料<button type="button" class="gate-go-login">前往登录</button></div></div>
     <div id="account-profile"></div>
+  </div>
+  <div id="panel-record" class="panel-page hidden">
+    <div class="login-gate hidden"><div class="gate-box">请先登录后查看账户档案<button type="button" class="gate-go-login">前往登录</button></div></div>
+    <section class="account-record" aria-labelledby="account-record-title">
+      <header><h2 id="account-record-title">账户档案与安全摘要</h2><button type="button" id="account-record-refresh">刷新</button></header>
+      <p id="account-record-status" role="status"></p>
+      <dl id="account-record-summary"></dl>
+      <div class="table-wrap"><table id="account-record-events"></table></div>
+    </section>
   </div>
   <div id="panel-password" class="panel-page hidden">
     <div class="login-gate hidden"><div class="gate-box">请先在「用户登录」页登录后修改密码<button type="button" class="gate-go-login">前往登录</button></div></div>
@@ -822,6 +833,7 @@
 <script src="js/trade.js?v=20261202a"></script>
 <script src="js/asset-analysis.js"></script>
 <script src="js/user.js?v=20261202a"></script>
+<script src="js/account-record.js"></script>
 <script src="js/offline.js?v=20261201b"></script>
 <script src="js/hist.js?v=20261202b"></script>
 <script src="js/watchlist-cols.js?v=20261110h"></script>
