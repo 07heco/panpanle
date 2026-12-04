@@ -1,0 +1,29 @@
+{
+  "test_user_01": {
+    "salt": "dc89f6556ce1251830f16613529b2908",
+    "hash": "46dc1c7bec6df92575ac928c944b7094e35381ad324c69edcf65be2f983dbb1a",
+    "created": 1796083200000,
+    "profile": {
+      "nickname": "测试账户 01",
+      "avatar": "/api/community/img/test-avatar.png"
+    }
+  },
+  "test_user_02": {
+    "salt": "3c194e2bca490c9345a96c4256165fea",
+    "hash": "dc17d56eac6be66fcaa6b14bb5601f7f46643d5e9801f0b8ff6bca38faed7c3e",
+    "created": 1796169600000,
+    "profile": {
+      "nickname": "测试账户 02",
+      "avatar": "/api/community/img/test-avatar.png"
+    }
+  },
+  "test_user_03": {
+    "salt": "745673b43992c051182f0729c116e695",
+    "hash": "f88444a37245767a2136bf67cbf126dddf74941cb3ac8fb295aeee241bcf1ed4",
+    "created": 1796256000000,
+    "profile": {
+      "nickname": "测试账户 03",
+      "avatar": "/api/community/img/test-avatar.png"
+    }
+  }
+}
