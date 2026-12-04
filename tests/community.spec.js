@@ -76,6 +76,8 @@ test('profiles and scoped community actions use the same account and validate at
   await page.getByRole('link', { name: '个股讨论' }).click();
   const article = page.locator('article');
   await expect(article.getByText('<b>纯文本正文</b>', { exact: true })).toBeVisible();
+  await expect(article.getByRole('button', { name: '编辑帖子' })).toHaveCount(0);
+  await expect(article.getByRole('button', { name: '删除帖子' })).toHaveCount(0);
   await expect(article.getByText('样本评论')).toBeVisible();
   await expect(article.locator('time')).toHaveAttribute('datetime', /T/);
   await expect(article.getByRole('button', { name: '点赞 1' })).toHaveAttribute('aria-pressed', 'true');
