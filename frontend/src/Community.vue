@@ -60,6 +60,8 @@ const activity = shallowRef<{ text: string; time: number; kind: string }[]>([]);
 const analytics = shallowRef<Analytics>({ available: false, scopes: [], hotPosts: [] });
 const realtimeAnalytics = shallowRef<RealtimeAnalytics>({ enabled: false, available: false, scopes: [] });
 const selection = computed(() => ({ scope: scope.value, key: scope.value === 'all' ? '' : board.value }));
+const selectionReady = computed(() => selection.value.scope === 'all' || Boolean(selection.value.key));
+const selectionPrompt = computed(() => scope.value === 'stock' ? '请输入证券代码' : '请选择板块');
 function groupComments(comments: Comment[]) {
   const byId = new Map(comments.map(comment => [comment.id, comment]));
   const rootIdFor = (id: string) => {
@@ -167,6 +169,10 @@ async function refreshFollows() {
 
 async function refreshAnalytics() {
   const request = ++analyticsRequest;
+  if (!selectionReady.value) {
+    analytics.value = { available: false, scopes: [], hotPosts: [] };
+    return;
+  }
   try {
     const result = await accountRequest<Analytics>('community/analytics', selection.value);
     if (request === analyticsRequest) analytics.value = result;
@@ -177,7 +183,7 @@ async function refreshAnalytics() {
 
 function setRealtimeAnalyticsPolling(enabled: boolean) {
   window.clearInterval(realtimeAnalyticsTimer);
-  realtimeAnalyticsTimer = enabled && Boolean(token.value)
+  realtimeAnalyticsTimer = enabled && Boolean(token.value) && selectionReady.value
     ? window.setInterval(() => void refreshRealtimeAnalytics(true), 30000)
     : 0;
 }
@@ -429,7 +435,6 @@ onBeforeUnmount(() => {
         <span class="eyebrow"><i aria-hidden="true"></i> PANPANLE COMMUNITY</span>
         <h2>市场观点，<em>有据可依</em></h2>
         <p>围绕个股、行业与地区，和真实投资者交流每一个关键判断。</p>
-        <p>围绕个股、行业与地区，和真实投资者交流每一个关键判断。</p>
       </div>
       <button v-if="token" class="icon-button" type="button" aria-label="刷新帖子" :disabled="busy || loading" @click="() => refresh()"><span aria-hidden="true">↻</span></button>
     </header>
@@ -481,7 +486,9 @@ onBeforeUnmount(() => {
       <section class="analytics-panel" aria-labelledby="community-analytics-title">
         <header class="analytics-header"><div><span class="analytics-kicker">COMMUNITY PULSE</span><h3 id="community-analytics-title">社区热度</h3></div>
           <span v-if="analytics.available" class="analytics-updated">更新于 {{ displayPostTime(analytics.generatedAt || 0) }}</span></header>
-        <p v-if="!analytics.available" class="analytics-empty">分析数据尚未生成</p>
+        <p v-if="!selectionReady" class="analytics-empty">{{ selectionPrompt }}后查看社区热度</p>
+        <p v-else-if="!analytics.available" class="analytics-empty">分析数据尚未生成</p>
+        <p v-else-if="!analytics.scopes.length" class="analytics-empty">当前范围暂无社区热度</p>
         <template v-else>
           <dl v-for="item in analytics.scopes" :key="item.scopeKey" class="analytics-metrics">
             <div><dt>帖子</dt><dd>{{ item.posts }}</dd></div><div><dt>评论</dt><dd>{{ item.comments }}</dd></div>
@@ -499,7 +506,8 @@ onBeforeUnmount(() => {
       <section v-if="realtimeAnalytics.enabled" class="analytics-panel realtime-panel" aria-labelledby="community-realtime-title">
         <header class="analytics-header"><div><span class="analytics-kicker">KAFKA · FLINK</span><h3 id="community-realtime-title">实时互动</h3></div>
           <span v-if="realtimeAnalytics.available && realtimeAnalytics.generatedAt" class="analytics-updated">5 分钟窗口 · 更新于 {{ displayPostTime(realtimeAnalytics.generatedAt) }}</span></header>
-        <p v-if="!realtimeAnalytics.available" class="analytics-empty">实时分析暂不可用</p>
+        <p v-if="!selectionReady" class="analytics-empty">{{ selectionPrompt }}后查看实时互动</p>
+        <p v-else-if="!realtimeAnalytics.available" class="analytics-empty">实时分析暂不可用</p>
         <dl v-else-if="realtimeAnalytics.scopes.length" class="analytics-metrics realtime-metrics">
           <div><dt>发帖</dt><dd>{{ realtimeAnalytics.scopes[0].posts }}</dd></div>
           <div><dt>评论</dt><dd>{{ realtimeAnalytics.scopes[0].comments }}</dd></div>

@@ -568,12 +568,42 @@ test('community analytics panel keeps the post feed available when analysis data
   });
   await page.goto(appUrl + '/community/?secid=' + secid);
   await expect(page.getByRole('heading', { name: '社区热度' })).toBeVisible();
+  await expect(page.getByText('围绕个股、行业与地区，和真实投资者交流每一个关键判断。')).toHaveCount(1);
   await expect(page.getByRole('heading', { name: '实时互动' })).toHaveCount(0);
   await expect(page.getByText('分析数据尚未生成')).toBeVisible();
   await expect(page.getByLabel('排序').locator('option', { hasText: '关注推荐' })).toHaveCount(1);
   await expect(page.getByText('当前范围暂无帖子。')).toBeVisible();
   await page.clock.fastForward(60000);
   expect(realtimeRequests).toBe(1);
+});
+
+test('community analytics waits for a board selection before reading scoped results', async ({ page, request, appUrl }) => {
+  const hash = createHash('sha256').update('community-analytics-board-selection-password').digest('hex');
+  const registered = await (await request.post(appUrl + '/api/user/register', { data: { user: '社区板块选择', hash } })).json();
+  let offlineRequests = 0;
+  let realtimeRequests = 0;
+  await page.route('**/api/sectors*', route => route.fulfill({ json: {
+    code: 0, list: [{ code: 'diyu_520000', name: '贵州省' }],
+  } }));
+  await page.route('**/api/user/community/analytics', route => {
+    offlineRequests++;
+    return route.fulfill({ json: { code: 0, available: true, generatedAt: 1, scopes: [], hotPosts: [] } });
+  });
+  await page.route('**/api/user/community/realtime-analytics', route => {
+    realtimeRequests++;
+    return route.fulfill({ json: { code: 0, enabled: true, available: true, generatedAt: 1, scopes: [] } });
+  });
+  await page.addInitScript(token => localStorage.setItem('tdx_token', token), registered.token);
+  await page.goto(appUrl + '/community/?scope=region');
+  await expect(page.getByText('请选择板块后查看社区热度')).toBeVisible();
+  await expect(page.getByText('请选择板块后查看实时互动')).toBeVisible();
+  expect(offlineRequests).toBe(0);
+  expect(realtimeRequests).toBe(1);
+  await page.getByLabel('板块').selectOption('diyu_520000');
+  await expect.poll(() => offlineRequests).toBe(1);
+  await expect.poll(() => realtimeRequests).toBe(2);
+  await expect(page.getByText('当前范围暂无社区热度')).toBeVisible();
+  await expect(page.getByText('当前范围暂无实时互动')).toBeVisible();
 });
 
 test('community page reports realtime analytics unavailable without hiding offline heat', async ({ page, request, appUrl }) => {

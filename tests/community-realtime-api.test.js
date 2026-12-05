@@ -62,3 +62,29 @@ test('realtime analytics endpoint reads only the selected scope when enabled', a
   if (previous === undefined) delete process.env.PANPANLE_REALTIME_ANALYTICS;
   else process.env.PANPANLE_REALTIME_ANALYTICS = previous;
 });
+
+test('realtime analytics returns an empty available state before a board is selected', async () => {
+  const previous = process.env.PANPANLE_REALTIME_ANALYTICS;
+  process.env.PANPANLE_REALTIME_ANALYTICS = '1';
+  await withServer(async (url, directory) => {
+    fs.writeFileSync(path.join(directory, 'community-realtime-stats.json'), JSON.stringify({
+      version: 1,
+      engine: 'flink-kafka',
+      generatedAt: 1234,
+      scopes: [{ scopeKey: 'all:all', windowStart: 1000, windowEnd: 2000, posts: 1, comments: 0, likes: 0, participants: 1 }],
+    }));
+    const response = await fetch(url + '/api/user/community/realtime-analytics', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: 'token', scope: 'region', key: '' }),
+    });
+    assert.deepEqual(await response.json(), {
+      code: 0,
+      enabled: true,
+      available: true,
+      engine: 'flink-kafka',
+      generatedAt: 1234,
+      scopes: [],
+    });
+  });
+  if (previous === undefined) delete process.env.PANPANLE_REALTIME_ANALYTICS;
+  else process.env.PANPANLE_REALTIME_ANALYTICS = previous;
+});

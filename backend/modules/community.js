@@ -151,6 +151,9 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     if (['industry', 'region'].includes(scope) && /^(BK\d+|(?:hangye|diyu)_[\w]+)$/i.test(key)) return scope + ':' + key;
     throw new Error('请选择有效的社区范围');
   }
+  function hasUnselectedScope(body) {
+    return ['stock', 'industry', 'region'].includes(body.scope) && !clip(body.key, 40);
+  }
   const author = user => ({ nickname: accounts[user]?.profile?.nickname || '用户',
     avatar: accounts[user]?.profile?.avatar || '', deleted: Boolean(accounts[user]?.deletedAt) });
   function decorateComments(entry, user) {
@@ -442,6 +445,9 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     }
     const payload = readRealtimeStats(path.join(directory, 'community-realtime-stats.json'));
     if (!payload) return { enabled: true, available: false, scopes: [], engine: '', generatedAt: 0 };
+    if (hasUnselectedScope(body)) {
+      return { enabled: true, available: true, generatedAt: payload.generatedAt, engine: payload.engine, scopes: [] };
+    }
     const key = bucket(body);
     const scopeKey = key === 'all' ? 'all:all' : key;
     return {
