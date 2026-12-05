@@ -1189,7 +1189,12 @@ const QuoteBoard = {
   gotoGroup(g) {
     const wrap = document.getElementById('qb-wrap');
     const th = document.querySelector(`#qb-table th[data-gstart="${g}"]`);
-    if (wrap && th) wrap.scrollTo({ left: Math.max(0, th.offsetLeft - this.frozenW - 6), behavior: 'smooth' });
+    if (!wrap) return;
+    if (g === 'base') {
+      wrap.scrollTo({ left: 0, behavior: 'auto' });
+      return;
+    }
+    if (th) wrap.scrollTo({ left: Math.max(0, th.offsetLeft - this.frozenW - 6), behavior: 'smooth' });
   },
 
   syncGroup() {

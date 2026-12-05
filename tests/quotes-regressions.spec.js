@@ -128,6 +128,24 @@ test('a desktop cold start renders basic quotes while expanded fields are still 
   await expect(page.locator('#qb-table').getByText('回退板块')).toBeVisible();
 });
 
+test('基础行情栏目回到横向表格起点且重复点击不继续偏移', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  await page.route('**/api/qb-snapshot', route => route.fulfill({ json: { code: 1 } }));
+  await page.route('**/api/list?*', route => route.fulfill({ json: {
+    code: 0, total: 1, list: [{ f12: '600000', f13: 1, f14: '栏目定位样本', f2: 12, f3: 1 }],
+  } }));
+  await page.goto(appUrl + '/terminal/');
+  const wrap = page.locator('#qb-wrap');
+  const groups = page.locator('#qb-groups');
+  await expect(groups.getByRole('button', { name: '基本面', exact: true })).toBeVisible();
+  await groups.getByRole('button', { name: '基本面', exact: true }).click();
+  await expect.poll(() => wrap.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
+  await groups.getByRole('button', { name: '基础行情', exact: true }).click();
+  await expect.poll(() => wrap.evaluate(element => element.scrollLeft)).toBe(0);
+  await groups.getByRole('button', { name: '基础行情', exact: true }).click();
+  await expect.poll(() => wrap.evaluate(element => element.scrollLeft)).toBe(0);
+});
+
 test('the all-market board keeps listed securities without a usable quote', async ({ page, appUrl }) => {
   await useFixedMarket(page);
   await page.route('**/api/qb-snapshot', route => route.fulfill({ json: { code: 1 } }));

@@ -467,7 +467,12 @@ const App = {
   gotoWlGroup(g) {
     const wrap = document.getElementById('watchlist-wrap');
     const th = document.querySelector(`#watchlist-table th[data-gstart="${g}"]`);
-    if (!wrap || !th) return;
+    if (!wrap) return;
+    if (g === 'base') {
+      wrap.scrollTo({ left: 0, behavior: 'auto' });
+      return;
+    }
+    if (!th) return;
     wrap.scrollTo({ left: Math.max(0, th.offsetLeft - 162), behavior: 'smooth' });
   },
 
