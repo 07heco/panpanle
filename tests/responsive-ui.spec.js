@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto');
-const { test, expect, useFixedMarket } = require('./fixtures');
+const { test, expect, useFixedMarket, authenticatePage } = require('./fixtures');
 
 test('account overview fits both layouts and preserves amount privacy', async ({ page, request, appUrl }) => {
   const hash = createHash('sha256').update('temporary-only-password').digest('hex');
@@ -40,11 +40,12 @@ for (const [device, width, height, touch] of [['desktop', 1280, 800, false], ['p
         code: 0, data: { f43: 10, f39: 10, f19: 10, f60: 10 },
       } }));
       await page.clock.install({ time: new Date('2026-11-29T16:01:00Z') });
-      await page.goto(appUrl + '/terminal/?secid=1.600000');
-      await page.getByRole('button', { name: '模拟买入' }).click();
+      await page.goto(appUrl + '/account/?panel=login&returnTo=' + encodeURIComponent('/terminal/?secid=1.600000'));
       await page.getByLabel('账号', { exact: true }).fill(user);
       await page.getByLabel('交易密码', { exact: true }).fill(password);
       await page.locator('#login-submit').click();
+      await expect(page).toHaveURL(/\/terminal\/\?secid=1\.600000$/);
+      await page.getByRole('button', { name: '模拟买入' }).click();
       const dialog = page.getByRole('dialog', { name: '买入' });
       await expect(dialog).toBeVisible();
       await expect(dialog.locator('#modal-symbol')).toContainText('600000');
@@ -66,19 +67,20 @@ for (const [device, width, height, touch] of [['desktop', 1280, 800, false], ['p
   });
 }
 
-test('both entry points fit selected phone widths and the daily rankings retain their date', async ({ browser, appUrl }) => {
+test('both entry points fit selected phone widths and the daily rankings retain their date', async ({ browser, request, appUrl }) => {
   for (const width of [360, 390, 430]) {
     const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
     try {
       const page = await context.newPage();
+      await authenticatePage(page, request, appUrl);
       await useFixedMarket(page);
       for (const [route, visible] of [
         ['/', '#quote-board'],
         ['/terminal/?secid=1.600000', '#chart-stage'],
         ['/market/', '.market-page'],
         ['/history/?date=2026-11-27', '#hist-view'],
-        ['/account/', '#panel-login'],
-        ['/?view=user&panel=trade', '#panel-login'],
+        ['/account/', '#panel-account'],
+        ['/?view=user&panel=trade', '#panel-trade'],
         ['/data-center/?date=20251112', '#offline-view'],
       ]) {
         await page.goto(appUrl + route);
@@ -97,7 +99,8 @@ test('both entry points fit selected phone widths and the daily rankings retain 
   }
 });
 
-test('desktop navigation removes the quote grid on other pages and the data center does not request history', async ({ page, appUrl }) => {
+test('desktop navigation removes the quote grid on other pages and the data center does not request history', async ({ page, request, appUrl }) => {
+  await authenticatePage(page, request, appUrl);
   await useFixedMarket(page);
   await page.route('**/api/list?*', route => route.fulfill({ json: {
     code: 0, total: 1, pagination: { source: 'eastmoney', nextPage: null, complete: true },
@@ -107,7 +110,7 @@ test('desktop navigation removes the quote grid on other pages and the data cent
   await page.goto(appUrl + '/');
   await expect(page.getByRole('complementary', { name: '证券摘要' })).toBeVisible();
   await nav.getByRole('link', { name: '我的账户' }).click();
-  await expect(page.locator('#panel-login')).toBeVisible();
+  await expect(page.locator('#panel-account')).toBeVisible();
   await expect(page.locator('#quote-board')).toBeHidden();
   await expect(page.locator('#bottom-toggle')).toBeHidden();
   await nav.getByRole('link', { name: '行情报价' }).click();
@@ -126,7 +129,8 @@ test('desktop navigation removes the quote grid on other pages and the data cent
   await expect(page.locator('#hh-status')).toBeVisible();
 });
 
-test('navigation icons and links remain usable across both layout boundaries', async ({ page, appUrl }) => {
+test('navigation icons and links remain usable across both layout boundaries', async ({ page, request, appUrl }) => {
+  await authenticatePage(page, request, appUrl);
   await useFixedMarket(page);
   const nav = page.getByRole('navigation', { name: '主导航' });
   const home = page.locator('#topbar').getByRole('link', { name: '盘盘乐', exact: true });
@@ -166,8 +170,9 @@ test('navigation icons and links remain usable across both layout boundaries', a
   await expect(nav.getByRole('link', { name: '行情报价' })).not.toHaveAttribute('aria-current', 'page');
 });
 
-test('phones reach the community from Market while keeping the five-item bottom bar', async ({ page, appUrl }) => {
+test('phones reach the community from Market while keeping the five-item bottom bar', async ({ page, request, appUrl }) => {
   await page.setViewportSize({ width: 360, height: 640 });
+  await authenticatePage(page, request, appUrl);
   await useFixedMarket(page);
   const nav = page.getByRole('navigation', { name: '主导航' });
   await page.goto(appUrl + '/terminal/');
@@ -181,8 +186,9 @@ test('phones reach the community from Market while keeping the five-item bottom 
   await expect(page).toHaveURL(/\/market\/$/);
 });
 
-test('phone navigation fits every entry and indicator settings stay usable', async ({ page, appUrl }) => {
+test('phone navigation fits every entry and indicator settings stay usable', async ({ page, request, appUrl }) => {
   await page.setViewportSize({ width: 360, height: 640 });
+  await authenticatePage(page, request, appUrl);
   await useFixedMarket(page);
   await page.goto(appUrl + '/terminal/?secid=1.600000');
   await expect(page.locator('.terminal-status')).toHaveCount(0);

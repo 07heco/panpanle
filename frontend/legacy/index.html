@@ -5,6 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>盘盘乐</title>
 <link rel="icon" href="data:,">
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const loginEntry = (location.pathname === '/account/' && params.get('panel') === 'login') ||
+    (location.pathname === '/' && params.get('view') === 'user' && params.get('panel') === 'login');
+  const token = sessionStorage.getItem('tdx_token') || localStorage.getItem('tdx_token');
+  const expiry = Number(localStorage.getItem('tdx_session_exp'));
+  const activeToken = sessionStorage.getItem('tdx_token') || (token && (!expiry || Date.now() < expiry));
+  if (!activeToken && !loginEntry) {
+    location.replace('/account/?' + new URLSearchParams({ panel: 'login', returnTo: location.pathname + location.search }));
+  }
+})();
+</script>
 <link rel="stylesheet" href="css/style.css?v=responsive-ui">
 <link rel="stylesheet" href="css/workspace.css?v=responsive-ui">
 <script src="vendor/klinecharts.min.js"></script>
