@@ -558,15 +558,22 @@ test('community analytics panel keeps the post feed available when analysis data
   const registered = await (await request.post(appUrl + '/api/user/register', { data: { user: '社区分析页面', hash } })).json();
   await page.addInitScript(token => localStorage.setItem('tdx_token', token), registered.token);
   const secid = '1.' + Date.now().toString().slice(-6);
-  await page.route('**/api/user/community/realtime-analytics', route => route.fulfill({ json: {
-    code: 0, enabled: false, available: false, scopes: [], engine: '', generatedAt: 0,
-  } }));
+  let realtimeRequests = 0;
+  await page.clock.install();
+  await page.route('**/api/user/community/realtime-analytics', route => {
+    realtimeRequests += 1;
+    return route.fulfill({ json: {
+      code: 0, enabled: false, available: false, scopes: [], engine: '', generatedAt: 0,
+    } });
+  });
   await page.goto(appUrl + '/community/?secid=' + secid);
   await expect(page.getByRole('heading', { name: '社区热度' })).toBeVisible();
   await expect(page.getByRole('heading', { name: '实时互动' })).toHaveCount(0);
   await expect(page.getByText('分析数据尚未生成')).toBeVisible();
   await expect(page.getByLabel('排序').locator('option', { hasText: '关注推荐' })).toHaveCount(1);
   await expect(page.getByText('当前范围暂无帖子。')).toBeVisible();
+  await page.clock.fastForward(60000);
+  expect(realtimeRequests).toBe(1);
 });
 
 test('community page reports realtime analytics unavailable without hiding offline heat', async ({ page, request, appUrl }) => {
@@ -587,6 +594,7 @@ test('community page shows realtime interaction metrics beside offline heat', as
   const hash = createHash('sha256').update('community-realtime-page-password').digest('hex');
   const registered = await (await request.post(appUrl + '/api/user/register', { data: { user: '社区实时页面', hash } })).json();
   const queries = [];
+  await page.clock.install();
   await page.route('**/api/user/community/realtime-analytics', route => {
     const query = route.request().postDataJSON();
     queries.push(query);
@@ -611,11 +619,41 @@ test('community page shows realtime interaction metrics beside offline heat', as
   await expect(page.locator('.realtime-metrics dd').nth(1)).toHaveText('12');
   await expect(page.locator('.realtime-metrics dd').nth(2)).toHaveText('23');
   await expect(page.locator('.realtime-metrics dd').nth(3)).toHaveText('8');
+  await page.clock.fastForward(30000);
+  await expect.poll(() => queries.length).toBe(2);
+  await expect.poll(() => queries.at(-1)).toMatchObject({ scope: 'all', key: '' });
   await page.getByRole('button', { name: '个股社区' }).click();
   await page.getByLabel(/证券代码/).fill('1.600519');
   await page.getByLabel(/证券代码/).press('Tab');
   await expect.poll(() => queries.at(-1)).toMatchObject({ scope: 'stock', key: '1.600519' });
   await expect(page.locator('.realtime-metrics dd').nth(0)).toHaveText('5');
+  const requestCount = queries.length;
+  await page.goto(appUrl + '/');
+  await page.clock.fastForward(60000);
+  expect(queries).toHaveLength(requestCount);
+});
+
+test('community realtime polling stops after account sign-out', async ({ page, request, appUrl }) => {
+  const hash = createHash('sha256').update('community-realtime-signout-password').digest('hex');
+  const registered = await (await request.post(appUrl + '/api/user/register', { data: { user: '社区实时退出', hash } })).json();
+  let realtimeRequests = 0;
+  await page.clock.install();
+  await page.route('**/api/user/community/realtime-analytics', route => {
+    realtimeRequests += 1;
+    return route.fulfill({ json: {
+      code: 0, enabled: true, available: false, scopes: [], engine: 'flink-kafka', generatedAt: 0,
+    } });
+  });
+  await page.addInitScript(token => localStorage.setItem('tdx_token', token), registered.token);
+  await page.goto(appUrl + '/community/');
+  await expect(page.getByRole('heading', { name: '实时互动' })).toBeVisible();
+  expect(realtimeRequests).toBe(1);
+  await page.evaluate(() => {
+    localStorage.removeItem('tdx_token');
+    document.dispatchEvent(new Event('panpanle:account-changed'));
+  });
+  await page.clock.fastForward(60000);
+  expect(realtimeRequests).toBe(1);
 });
 
 test('community behavior events cover interactions without exposing post text', async ({ request, appUrl }) => {

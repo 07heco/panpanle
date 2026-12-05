@@ -100,6 +100,7 @@ const commentThreads = computed(() => {
 let listRequest = 0;
 let boardRequest = 0;
 let notificationTimer = 0;
+let realtimeAnalyticsTimer = 0;
 let analyticsRequest = 0;
 let realtimeAnalyticsRequest = 0;
 
@@ -174,14 +175,28 @@ async function refreshAnalytics() {
   }
 }
 
-async function refreshRealtimeAnalytics() {
+function setRealtimeAnalyticsPolling(enabled: boolean) {
+  window.clearInterval(realtimeAnalyticsTimer);
+  realtimeAnalyticsTimer = enabled && Boolean(token.value)
+    ? window.setInterval(() => void refreshRealtimeAnalytics(true), 30000)
+    : 0;
+}
+
+async function refreshRealtimeAnalytics(keepCurrent = false) {
   const request = ++realtimeAnalyticsRequest;
-  realtimeAnalytics.value = { enabled: realtimeAnalytics.value.enabled, available: false, scopes: [] };
+  if (!keepCurrent) realtimeAnalytics.value = { enabled: realtimeAnalytics.value.enabled, available: false, scopes: [] };
   try {
     const result = await accountRequest<RealtimeAnalytics>('community/realtime-analytics', selection.value);
-    if (request === realtimeAnalyticsRequest) realtimeAnalytics.value = result;
+    if (request === realtimeAnalyticsRequest) {
+      realtimeAnalytics.value = result;
+      setRealtimeAnalyticsPolling(result.enabled);
+    }
   } catch {
-    if (request === realtimeAnalyticsRequest) realtimeAnalytics.value = { enabled: true, available: false, scopes: [] };
+    if (request === realtimeAnalyticsRequest) {
+      const enabled = Boolean(token.value);
+      realtimeAnalytics.value = { enabled, available: false, scopes: [] };
+      setRealtimeAnalyticsPolling(enabled);
+    }
   }
 }
 
@@ -402,6 +417,7 @@ onBeforeUnmount(() => {
   analyticsRequest++;
   realtimeAnalyticsRequest++;
   window.clearInterval(notificationTimer);
+  window.clearInterval(realtimeAnalyticsTimer);
   document.removeEventListener('panpanle:account-changed', accountChanged);
 });
 </script>
