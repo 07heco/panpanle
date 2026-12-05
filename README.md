@@ -127,6 +127,21 @@ npm.cmd start
 | `PANPANLE_HISTORY_URL` | 历史查询服务，默认 `http://127.0.0.1:8765` |
 | `PANPANLE_MYSQL_HISTORY_URL` | 可选的 MySQL 历史日线连接，格式为 `mysql://用户名:密码@主机:端口/库名` |
 
+## 可选实时社区分析
+
+`streaming/` 提供一条独立的 Kafka + Flink 社区互动趋势链路。它读取现有 `data/user-events.jsonl`，只发送脱敏后的发帖、评论和点赞事件，按 5 分钟窗口生成范围统计，并写入 `data/community-realtime-stats.json`。现有离线 `community-stats.json` 和社区写入接口继续使用原流程。
+
+这条链路默认关闭，Kafka 连接不会进入用户请求路径。需要本地试运行时，先按 [streaming/README.md](streaming/README.md) 启动 Kafka/Flink，再使用固定的本地用户哈希盐运行桥接程序和结果消费者，最后设置 `PANPANLE_REALTIME_ANALYTICS=1` 启动后端以开放独立的实时统计接口。Kafka 或 Flink 停止时，原有社区功能仍可用。
+
+```powershell
+$env:PANPANLE_STREAM_USER_SALT = 'replace-with-a-local-secret-at-least-16-chars'
+npm.cmd --prefix streaming ci
+npm.cmd --prefix streaming run bridge
+npm.cmd --prefix streaming run consume
+```
+
+运行 `npm.cmd --prefix streaming test` 和 `node --test tests/community-realtime-analytics.test.js tests/community-realtime-api.test.js` 可验证桥接、轮转游标、结果文件和实时接口的降级行为。当前 Compose 配置是单 Kafka Broker、一个 Flink JobManager 和一个 TaskManager 的演示环境，不提供高可用集群能力。
+
 查看 BaoStock 历史分时需要能运行 `python`，并在该环境中安装 `baostock`。生成离线批次所需的 JDK 和 Hadoop 见 Hadoop 运行说明。
 
 ## MySQL 日线试点
