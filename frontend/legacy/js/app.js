@@ -50,8 +50,13 @@ const App = {
   // 数据结构：tdx_boards = [{id, name, stocks:[{s,n,t,c}]}]（t=标记文字 c=标记颜色）
   // 当前板块 id 存于 tdx_cur_board；旧 tdx_watchlist 首次自动迁移为默认板块「自选股」
   accountBoards: [],
-  boardsSync: new AccountSync('watchlist', 'boards', boards => {
+  boardsSync: new AccountSync('watchlist', 'boards', (boards, result) => {
     App.accountBoards = boards || [];
+    if (result?.recentMigrated) {
+      App.recentRequest = (App.recentRequest || 0) + 1;
+      App.recentItems = Array.isArray(result.recentItems) ? result.recentItems : [];
+      App.recentReady = true;
+    }
     App.renderWatchlist();
     if (typeof WlBoards !== 'undefined') WlBoards.renderChips();
   }),
@@ -64,6 +69,7 @@ const App = {
     return this.boardsSync.refresh();
   },
   async syncRecent(token) {
+    const request = this.recentRequest = (this.recentRequest || 0) + 1;
     this.recentReady = false;
     this.recentItems = [];
     if (!token) {
@@ -72,16 +78,19 @@ const App = {
     }
     try {
       const result = await API.recentGet(token);
-      if (result.code === 0 && UserMod.token() === token) this.recentItems = Array.isArray(result.list) ? result.list : [];
+      if (request === this.recentRequest && result.code === 0 && UserMod.token() === token) {
+        this.recentItems = Array.isArray(result.list) ? result.list : [];
+      }
     } catch (e) { /* 最近浏览失败不影响行情和自选 */ }
-    if (UserMod.token() === token) {
+    if (request === this.recentRequest && UserMod.token() === token) {
       this.recentReady = true;
       if (typeof WlBoards !== 'undefined') WlBoards.renderChips();
     }
   },
   getBoards() {
     if (this.boardsSync.session || (typeof UserMod !== 'undefined' && UserMod.token())) {
-      const boards = structuredClone(this.accountBoards);
+      const boards = structuredClone(this.accountBoards.filter(board =>
+        board.kind !== 'recent' && board.id !== '__recent' && String(board.name || '').trim() !== '最近浏览'));
       if (!boards.length) boards.push({ id: 'default', name: '自选股', stocks: [] });
       if (this.recentReady) boards.push({ id: '__recent', name: '最近浏览', kind: 'recent', stocks: structuredClone(this.recentItems).map(x => ({ s: x.s, n: x.n })) });
       const positions = typeof Trade !== 'undefined' ? Trade.state?.positions || {} : {};
@@ -400,7 +409,9 @@ const App = {
       case 'pct':        return { text: fmtPct(v), cls: cls(v) };
       case 'pct0':       return { text: fmtNum(v) + '%', cls: '' };
       case 'chg':        return { text: fmtNum(v), cls: cls(v) };
-      case 'price':      return { text: fmtNum(v), cls: cmpClass(v, d.preClose) };
+      case 'price':      return +v > 0
+        ? { text: fmtNum(v), cls: cmpClass(v, d.preClose) }
+        : { text: '--', cls: 'na' };
       case 'plain':      return { text: fmtNum(v), cls: '' };
       case 'num':        return { text: fmtNum(v), cls: '' };
       case 'int':        return { text: String(Math.round(+v)), cls: '' };
@@ -465,7 +476,12 @@ const App = {
   gotoWlGroup(g) {
     const wrap = document.getElementById('watchlist-wrap');
     const th = document.querySelector(`#watchlist-table th[data-gstart="${g}"]`);
-    if (!wrap || !th) return;
+    if (!wrap) return;
+    if (g === 'base') {
+      wrap.scrollTo({ left: 0, behavior: 'auto' });
+      return;
+    }
+    if (!th) return;
     wrap.scrollTo({ left: Math.max(0, th.offsetLeft - 162), behavior: 'smooth' });
   },
 
@@ -836,10 +852,31 @@ function accountReturnUrl() {
   if (!target) return null;
   try {
     const url = new URL(target, location.origin);
-    return url.origin === location.origin && ['/community/', '/returns/'].includes(url.pathname) ? url.href : null;
+    const allowed = ['/', '/terminal/', '/history/', '/market/', '/data-center/', '/account/', '/community/', '/returns/'];
+    const params = new URLSearchParams(url.search);
+    const loginPage = (url.pathname === '/account/' && params.get('panel') === 'login') ||
+      (url.pathname === '/' && params.get('view') === 'user' && params.get('panel') === 'login');
+    return url.origin === location.origin && allowed.includes(url.pathname) && !loginPage ? url.href : null;
   } catch {
     return null;
   }
+}
+
+function isLoginRoute() {
+  const params = new URLSearchParams(location.search);
+  return (location.pathname === '/account/' && params.get('panel') === 'login') ||
+    (location.pathname === '/' && params.get('view') === 'user' && params.get('panel') === 'login');
+}
+
+function loginRouteUrl() {
+  const target = location.pathname + location.search;
+  return '/account/?' + new URLSearchParams({ panel: 'login', returnTo: target }).toString();
+}
+
+function requireLogin() {
+  if (typeof UserMod !== 'undefined' && UserMod.isLogin()) return true;
+  if (!isLoginRoute()) location.replace(loginRouteUrl());
+  return false;
 }
 
 function finishSignIn(ready) {
@@ -950,7 +987,7 @@ function setView(v) {
   // 进入用户模块：按当前子页重绘（画布可见后尺寸才正确）
   if (v === 'user') setUserPage(userPage);
   // 进入数据中心：读取离线批处理结果（首次加载后复用缓存，点刷新才重读）
-  if ((v === 'offline' || v === 'hist') && typeof OfflinePage !== 'undefined') {
+  if (v === 'offline' && typeof OfflinePage !== 'undefined') {
     try { OfflinePage.render(); } catch (e) { /* 结果文件缺失时页面自会提示 */ }
   }
   // 进入历史查询：连接本机历史服务（首次后缓存，切回不重复拉元数据）
@@ -1596,7 +1633,7 @@ function initKeypad() {
 }
 
 // ===== 初始化 =====
-onTerminalReady(() => {
+onTerminalReady(async () => {
   // 防重：DOMContentLoaded 若被重复触发，事件监听会绑两次（点一下＝执行两下，表现为“点了没反应”）
   if (window.__tdxInited) return;
   window.__tdxInited = true;
@@ -1629,17 +1666,26 @@ onTerminalReady(() => {
   }
   safe('模式初始化', () => ChartMod.showMode('kline', '101'));
   safe('持仓加载', () => Trade.load());
-  safe('用户模块', () => UserMod.init());
+  let authenticated = false;
+  try {
+    authenticated = await UserMod.init();
+  } catch (e) {
+    console.error('[init:用户模块]', e);
+  }
+  if (!authenticated) {
+    if (isLoginRoute()) {
+      setView('user');
+      setUserPage('login');
+    } else {
+      requireLogin();
+    }
+    document.dispatchEvent(new CustomEvent('panpanle:auth-ready', { detail: false }));
+    return;
+  }
+  document.dispatchEvent(new CustomEvent('panpanle:auth-ready', { detail: true }));
 
   // 初始板块：首次（无 tdx_boards 且无旧 tdx_watchlist）填充默认「自选股」
-  safe('自选股初始化', () => {
-    App.ensureBoards();
-    const _def = App.curBoard();
-    if (!UserMod.token() && !_def.stocks.length && !localStorage.getItem('tdx_watchlist')) {
-      _def.stocks = ['1.600519', '0.000001', '1.601318', '0.300750', '1.688981', '0.000858'].map(s => ({ s }));
-      App.saveBoards(App.ensureBoards());
-    }
-  });
+  safe('自选股初始化', () => App.ensureBoards());
 
   // 默认进入「行情报价」主界面；?secid=... 深链则直开个股分析
   safe('视图初始化', () => setView(location.pathname.split('/')[1] === 'market' ? 'market' : 'quote'));

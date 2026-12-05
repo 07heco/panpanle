@@ -5,6 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>盘盘乐</title>
 <link rel="icon" href="data:,">
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const loginEntry = (location.pathname === '/account/' && params.get('panel') === 'login') ||
+    (location.pathname === '/' && params.get('view') === 'user' && params.get('panel') === 'login');
+  const token = sessionStorage.getItem('tdx_token') || localStorage.getItem('tdx_token');
+  const expiry = Number(localStorage.getItem('tdx_session_exp'));
+  const activeToken = sessionStorage.getItem('tdx_token') || (token && (!expiry || Date.now() < expiry));
+  if (!activeToken && !loginEntry) {
+    location.replace('/account/?' + new URLSearchParams({ panel: 'login', returnTo: location.pathname + location.search }));
+  }
+})();
+</script>
 <link rel="stylesheet" href="css/style.css?v=responsive-ui">
 <link rel="stylesheet" href="css/workspace.css?v=responsive-ui">
 <script src="vendor/klinecharts.min.js"></script>
@@ -486,7 +499,7 @@
     <div class="order-entry">
     <div class="modal-row"><span>股票</span><b id="modal-symbol"></b></div>
     <form class="modal-row hidden" id="modal-code-row">
-      <label for="modal-code">改代码</label>
+      <label for="modal-code">代码或名称</label>
       <input id="modal-code" type="search" maxlength="20" placeholder="代码/名称/拼音首字母" autocomplete="off">
     </form>
     <div id="modal-code-list" class="hidden" aria-label="可委托股票"></div>
@@ -663,11 +676,10 @@
 <section id="offline-view">
   <div class="dc-head">
     <div>
-      <div class="dc-title">数据中心 <span class="dc-sub">离线批处理结果 · DailyTopN</span></div>
+      <div class="dc-title">数据中心</div>
       <details class="dc-job"><summary>数据来源</summary><div class="dc-meta" id="dc-meta">加载中…</div></details>
     </div>
     <div class="dc-head-actions">
-      <a href="/data-center/" class="dc-btn" id="dc-new-link">新版数据中心</a>
       <a href="/history/" class="dc-btn" id="dc-history-link">历史查询</a>
       <button type="button" id="dc-refresh" aria-label="刷新榜单" class="dc-btn" title="重新读取结果文件"><svg class="tool-icon" aria-hidden="true"><use href="/icons/navigation.svg#refresh-cw"></use></svg>刷新</button>
     </div>

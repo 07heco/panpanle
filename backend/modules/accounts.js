@@ -97,7 +97,8 @@ module.exports = function mountAccounts(app, root, resolveMinute = null) {
     res.json({ code: 0 });
   });
 
-  const loadTrade = mountAccountState(app, ACC_DIR, checkToken, () => Object.keys(accounts));
+  const recent = mountRecent(app, ACC_DIR, checkToken);
+  const loadTrade = mountAccountState(app, ACC_DIR, checkToken, () => Object.keys(accounts), recent.importBoardItems);
   app.post('/api/asset-intraday', async (req, res) => {
     const user = checkToken(req);
     const day = String(req.body?.day || '');
@@ -121,7 +122,6 @@ module.exports = function mountAccounts(app, root, resolveMinute = null) {
       res.json({ code: 2, day, source: 'server', points: [], benchmark: [], partial: true, reason: error.message || '分钟行情获取失败' });
     }
   });
-  mountRecent(app, ACC_DIR, checkToken);
   mountCommunity(app, ACC_DIR, checkToken, accounts, saveAccounts, eventLog);
   app.post('/api/user/events', (req, res) => {
     const user = checkToken(req);
@@ -168,7 +168,7 @@ module.exports = function mountAccounts(app, root, resolveMinute = null) {
       let state;
       try { state = loadTrade(name); } catch { continue; }
       if (!state || account.deletedAt) continue;
-      const { total, day, week, all } = tradePerformance(state, now);
+      const { total, day, week, all } = tradePerformance(state, now, { dayMode: 'settled' });
       list.push({ nickname: account.profile?.nickname || name.slice(0, 1) + '***',
         avatar: account.profile?.avatar || '', me: name === me, total, day, week, all,
         ...(name === me ? { positions: state.positions || {} } : {}) });

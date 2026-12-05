@@ -12,7 +12,11 @@ const API = {
   quote: (secid, options) => jget(`/api/quote?secid=${secid}`, options),
   orderbook: (secid, options) => jget(`/api/orderbook?secid=${secid}`, options),
   details: (secid, options) => jget(`/api/details?secid=${secid}&pos=-500`, options),
-  list: (fs, fid, pn = 1, pz = 50, po = 1) => jget(`/api/list?fs=${encodeURIComponent(fs)}&fid=${fid}&pn=${pn}&pz=${pz}&po=${po}`),
+  list: (fs, fid, pn = 1, pz = 50, po = 1, universeVersion) => {
+    const query = new URLSearchParams({ fs, fid, pn: String(pn), pz: String(pz), po: String(po) });
+    if (universeVersion) query.set('uv', universeVersion);
+    return jget('/api/list?' + query.toString());
+  },
   ulist: (secids, fields) => jget(`/api/ulist?secids=${secids}${fields ? '&fields=' + encodeURIComponent(fields) : ''}`),
   quotes: secids => jget(`/api/quotes?secids=${secids}`),
   watchlistEx: secids => jget(`/api/watchlist-ex?secids=${encodeURIComponent(secids)}`),

@@ -25,14 +25,25 @@ const { createMarketLight, isTradingSession } = require('./modules/market-overvi
 require('./modules/offline')(app, PROJECT_ROOT);
 if (process.env.PANPANLE_DISABLE_EQUITY_SCHEDULER !== '1') {
   const { createEquityScheduler } = require('./modules/equity-scheduler');
-  const { rebuildAll } = require('./modules/equity-rebuild');
+  const { rebuildAll, beijingDate } = require('./modules/equity-rebuild');
   const equityState = {};
   const dataDir = path.resolve(process.env.PANPANLE_DATA_DIR || path.join(PROJECT_ROOT, 'data'));
   const fs = require('node:fs');
   const logFile = path.join(dataDir, 'logs', 'equity-scheduler.log');
   createEquityScheduler({
     state: equityState,
-    rebuild: ({ write }) => rebuildAll(path.join(dataDir, 'state', 'trade'), { write, keepBackups: 3 }),
+    rebuild: ({ day, write }) => rebuildAll(path.join(dataDir, 'state', 'trade'), {
+      write, keepBackups: 3, today: day, allowToday: true, expireThroughToday: false,
+      resolveClose: async secid => {
+        const result = await klineResolve(secid, '101', 400);
+        const closes = {};
+        for (const point of result.list || []) {
+          const close = Number(point.close);
+          if (close > 0) closes[beijingDate(point.timestamp)] = close;
+        }
+        return closes;
+      },
+    }),
     lockPath: path.join(dataDir, '.equity-rebuild.lock'),
     log: entry => { fs.mkdirSync(path.dirname(logFile), { recursive: true }); fs.appendFileSync(logFile, JSON.stringify({ ts: Date.now(), ...entry }) + '\n'); },
   }).start();
@@ -1409,6 +1420,68 @@ async function xqBjRank(fid, pn, pz, dir) {
   }
 }
 
+const { createEquityUniverse, normalizeListedEquity } = require('./modules/equity-universe');
+async function fetchSinaNodeCount(node) {
+  const url = `https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeStockCount?node=${node}`;
+  const response = await fetch(url, { headers: UA, signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw new Error('新浪数量接口 HTTP ' + response.status);
+  const reported = Number((await response.text()).trim().replace(/^\"|\"$/g, ''));
+  if (!Number.isSafeInteger(reported) || reported < 1) throw new Error('新浪报告数量无效');
+  return reported;
+}
+
+async function fetchXueqiuUniversePage(pageNumber, pageSize) {
+  const jar = await xqCookie();
+  const url = `https://stock.xueqiu.com/v5/stock/screener/quote/list.json?page=${pageNumber}&size=${pageSize}&order=asc&order_by=symbol&market=CN&type=bj`;
+  try {
+    const response = await fetch(url, {
+      headers: { 'User-Agent': UA['User-Agent'], Cookie: jar, Referer: 'https://xueqiu.com/' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error('雪球 HTTP ' + response.status);
+    const json = await response.json();
+    if (!json.data || !Array.isArray(json.data.list)) throw new Error('雪球分页响应无效');
+    const reported = Number(json.data.count);
+    if (!Number.isSafeInteger(reported) || reported < 1) throw new Error('雪球报告数量无效');
+    return { reported, rows: json.data.list };
+  } catch (error) {
+    XQ.jar = '';
+    XQ.ts = 0;
+    throw error;
+  }
+}
+
+const EQUITY_UNIVERSE_FILE = path.join(CACHE_DIR, '.equity-universe.json');
+const equityUniverse = createEquityUniverse({
+  cacheFile: EQUITY_UNIVERSE_FILE,
+  providers: [
+    {
+      name: 'sina-sh', market: 'SH', pageSize: 80,
+      count: () => fetchSinaNodeCount('sh_a'),
+      fetchPage: (pageNumber, pageSize) => fetchSinaNode('sh_a', pageNumber, 'symbol', pageSize, '0'),
+      normalize: row => normalizeListedEquity({ market: 'SH', code: row.f12, name: row.f14, source: 'sina-sh' }),
+    },
+    {
+      name: 'sina-sz', market: 'SZ', pageSize: 80,
+      count: () => fetchSinaNodeCount('sz_a'),
+      fetchPage: (pageNumber, pageSize) => fetchSinaNode('sz_a', pageNumber, 'symbol', pageSize, '0'),
+      normalize: row => normalizeListedEquity({ market: 'SZ', code: row.f12, name: row.f14, source: 'sina-sz' }),
+    },
+    {
+      name: 'xueqiu-bj', market: 'BJ', pageSize: 100,
+      count: async () => (await fetchXueqiuUniversePage(1, 1)).reported,
+      fetchPage: fetchXueqiuUniversePage,
+      normalize: row => normalizeListedEquity({
+        market: 'BJ', code: String(row.symbol || '').replace(/^BJ/i, ''), name: row.name, source: 'xueqiu-bj',
+      }),
+    },
+  ],
+});
+
+app.get('/api/equity-universe/status', (req, res) => {
+  res.json(equityUniverse.status());
+});
+
 // ===== 列表骨架缓存：东财成功拉到的个股列表行按 fs 累积并落盘；东财限流时直接用骨架出全量列表 =====
 // 骨架行的行情字段是快照值，但前端全A股表格的行情/名称由 /api/watchlist-ex 实时补（东财失败走腾讯兜底），
 // 所以骨架只需要保证「代码/市场/名称」齐全 + f2 非 '-'（前端过滤停牌用）。
@@ -1442,6 +1515,19 @@ try {
   if (DEAD_STOCKS.size) console.log(`[dead-stocks] 摘牌屏蔽名单 ${DEAD_STOCKS.size} 只`);
 } catch (e) { /* 无名单文件 */ }
 const dropDelisted = arr => (Array.isArray(arr) ? arr.filter(s => !isDelisted(s)) : arr);
+
+function listedEquityMarket(stock) {
+  const code = String(stock && stock.f12 || '');
+  if (!/^\d{6}$/.test(code)) return null;
+  if (/^(60|68)/.test(code) && Number(stock.f13) === 1) return 'SH';
+  if (/^(00|30)/.test(code) && Number(stock.f13) === 0) return 'SZ';
+  if (/^(?:[48]\d{5}|92\d{4})$/.test(code) && Number(stock.f13) === 0) return 'BJ';
+  return null;
+}
+
+function withListingStatus(stock) {
+  return { ...stock, market: listedEquityMarket(stock), status: 'active' };
+}
 
 // ===== 全A股整页快照：午盘休市(11:30:30)/尾盘休市(15:30:30)各预热一次 =====
 // 行情报价整页（5700+ 只 × 全字段）平时要 100+ 次分批请求才能拉完；
@@ -1491,44 +1577,69 @@ async function buildQbSnapshot(reason) {
   qbSnapBuilding = true;
   const t0 = Date.now();
   try {
-    // ① 全量名单：走自身 /api/list（东财被封时自动落骨架，秒回）
+    // ① 全量名单：优先东财分页，故障时使用同一份已校验的公开来源快照。
     const basicRows = new Map();
     let source;
     let listed;
     let complete = false;
     let dataTs = 0;
+    let universeVersion = null;
+    let membershipCoverage = 'partial';
     for (let page = 1; page <= 100; page++) {
+      const versionQuery = universeVersion ? '&uv=' + encodeURIComponent(universeVersion) : '';
       const j = await qbSelfGet('/api/list?fs=' + encodeURIComponent(QB_FS_ALL)
-        + '&fid=f12&po=0&pz=' + QB_PAGE_SIZE + '&pn=' + page);
-      if (j.code !== 0 || !j.pagination || (source && (source !== j.pagination.source || listed !== j.total))) break;
+        + '&fid=f12&po=0&pz=' + QB_PAGE_SIZE + '&pn=' + page + versionQuery);
+      if (j.code !== 0 || !j.pagination || (source && (source !== j.pagination.source || listed !== Number(j.total))) ||
+          (universeVersion && j.pagination.version !== universeVersion)) break;
       source = j.pagination.source;
-      listed = j.total;
+      listed = Number(j.total);
+      if (!Number.isSafeInteger(listed) || listed < 1) break;
+      if (j.pagination.version) universeVersion = j.pagination.version;
+      membershipCoverage = j.membershipCoverage || (j.pagination.complete ? 'provider-complete' : 'partial');
       if (source === 'eastmoney') dataTs = Math.max(dataTs, eastmoneyQuoteTime(j.list));
       for (const stock of j.list) {
         const secid = (stock.f13 === 1 ? '1.' : '0.') + stock.f12;
-        basicRows.set(secid, { code: stock.f12, name: stock.f14, price: stock.f2, pct: stock.f3 });
+        if (basicRows.has(secid)) throw new Error('名单分页存在重复证券 ' + secid);
+        basicRows.set(secid, {
+          code: stock.f12,
+          name: stock.f14,
+          market: stock.market || listedEquityMarket(stock),
+          status: stock.status || 'active',
+          source: stock.source || source,
+          price: stock.f2 == null || stock.f2 === '-' ? null : stock.f2,
+          pct: stock.f3 == null || stock.f3 === '-' ? null : stock.f3,
+        });
       }
       if (j.pagination.nextPage == null) {
-        complete = j.pagination.complete;
+        complete = j.pagination.complete === true;
         break;
       }
     }
-    if (!complete || !basicRows.size) throw new Error('名单覆盖未确认，已读取 ' + basicRows.size + ' 只');
+    if (!complete || !basicRows.size || basicRows.size !== listed) {
+      throw new Error('名单覆盖未确认，已读取 ' + basicRows.size + '/' + listed + ' 只');
+    }
+    if (universeVersion && !equityUniverse.list({ offset: 0, limit: 1, version: universeVersion }).snapshot) {
+      throw new Error('构建期间证券名单版本已失效');
+    }
     const secids = [...basicRows.keys()];
-    const snapshot = { ts: Date.now(), dataTs: dataTs || null, total: secids.length, listed, source, complete, secids,
-      rows: Object.fromEntries(basicRows) };
-    writeQuoteSnapshot(snapshot);
-    // ② 分批全字段行情（50 只/批，3 路并发；wlx 层有当日分笔/财务/emweb 缓存，二次构建更快）
-    // 注意：空 map 也判失败——上游限流时 watchlist-ex 可能返回 code 0 但 map 为空，必须重试而不是静默产空快照
+    const capturedAt = Date.now();
+    const universeCapturedAt = universeVersion || new Date(capturedAt).toISOString();
+    // ② 分批补充全字段行情，名单行先保留，单批报价失败只降低行情覆盖率。
     const chunks = [];
     for (let i = 0; i < secids.length; i += 50) chunks.push(secids.slice(i, i + 50));
     const rows = {};
+    const quoteSources = new Set();
     let failBatches = 0;
     await mapLimit(chunks, 3, async (ch, ci) => {
       for (let a = 0; a < 3; a++) {
         try {
           const j = await qbSelfGet('/api/watchlist-ex?secids=' + ch.join(','));
-          if (j.code === 0 && j.map && Object.keys(j.map).length) { Object.assign(rows, j.map); break; }
+          if (j.code === 0 && j.map && Object.keys(j.map).length) {
+            Object.assign(rows, j.map);
+            if (Array.isArray(j.quoteSources)) j.quoteSources.forEach(name => quoteSources.add(name));
+            else quoteSources.add('watchlist-ex');
+            break;
+          }
         } catch (e) { /* 重试 */ }
         await new Promise(r => setTimeout(r, 1000 * (a + 1)));   // 1s/2s/3s 退避
         if (a === 2) failBatches++;
@@ -1536,13 +1647,36 @@ async function buildQbSnapshot(reason) {
       await new Promise(r => setTimeout(r, 300));               // 批间小间歇，减轻上游压力
       if ((ci + 1) % 20 === 0) console.log(`[qb-snapshot] 进度 ${ci + 1}/${chunks.length} 批，已取 ${Object.keys(rows).length} 行`);
     });
-    // 扩展字段缺失时保留基础行情，名单覆盖由分页结果确认。
-    const alive = {};
+    // 扩展字段缺失时保留名单和基础字段，行情为空不影响证券成员关系。
+    const mergedRows = {};
     for (const id of secids) {
       const fields = Object.entries(rows[id] || {}).filter(([, value]) => value != null && value !== '-');
-      alive[id] = { ...basicRows.get(id), ...Object.fromEntries(fields) };
+      mergedRows[id] = { ...basicRows.get(id), ...Object.fromEntries(fields) };
     }
-    if (Object.keys(rows).length) writeQuoteSnapshot({ ...snapshot, rows: alive });
+    const latestMembershipCoverage = source === 'sina+xueqiu'
+      ? equityUniverse.status().membershipCoverage
+      : 'provider-complete';
+    const available = Object.values(mergedRows).filter(row => Number(row.price) > 0).length;
+    writeQuoteSnapshot({
+      ts: capturedAt,
+      dataTs: dataTs || null,
+      quoteTime: dataTs ? new Date(dataTs).toISOString() : null,
+      universeCapturedAt,
+      membershipCoverage: latestMembershipCoverage,
+      universeComplete: true,
+      quoteCoverage: {
+        available,
+        total: secids.length,
+        quoteTime: dataTs ? new Date(dataTs).toISOString() : null,
+        sources: { membership: source, quotes: [...quoteSources].sort() },
+      },
+      total: secids.length,
+      listed,
+      source,
+      complete: true,
+      secids,
+      rows: mergedRows,
+    });
     console.log(`[qb-snapshot] 整页快照预热完成 ${secids.length}/${listed} 只 / ${Math.round((Date.now() - t0) / 1000)}s（失败批 ${failBatches}）${reason ? ' - ' + reason : ''}`);
   } catch (e) {
     console.log('[qb-snapshot] 预热失败:', e.message, reason ? '(' + reason + ')' : '');
@@ -1562,8 +1696,18 @@ app.get('/api/qb-snapshot', (req, res) => {
   }
   try {
     const d = readQuoteSnapshot();
+    const available = Object.values(d.rows || {}).filter(row => Number(row.price) > 0).length;
     return res.json({ code: 0, ts: d.ts, fresh: qbSnapFresh(d.ts), total: d.total, secids: d.secids, rows: d.rows,
-      listed: d.listed, source: d.source, complete: d.complete === true });
+      listed: d.listed, source: d.source, complete: d.complete === true,
+      membershipCoverage: d.membershipCoverage || (d.complete === true ? 'provider-complete' : 'partial'),
+      universeComplete: d.universeComplete === true || (d.universeComplete == null && d.complete === true),
+      universeCapturedAt: d.universeCapturedAt || null,
+      quoteTime: d.quoteTime || (d.dataTs ? new Date(d.dataTs).toISOString() : null),
+      quoteCoverage: d.quoteCoverage || {
+        available, total: d.total || 0,
+        quoteTime: d.quoteTime || (d.dataTs ? new Date(d.dataTs).toISOString() : null),
+        sources: { membership: d.source || 'cached', quotes: [] },
+      } });
   } catch (e) {
     buildQbSnapshot('前端请求触发（尚无快照）').catch(() => {});
     return res.json({ code: 1, msg: '暂无快照，后台预热中' });
@@ -1753,6 +1897,40 @@ app.get('/api/list', async (req, res) => {
   }
   const pz = tracked || ranked ? Math.min(QB_PAGE_SIZE, Math.max(1, Math.floor(Number(requestedSize) || 50))) : requestedSize;
   const pagination = (source, nextPage, complete = false) => tracked ? { pagination: { source, nextPage, complete } } : {};
+  const respondWithEquityUniverse = () => {
+    if (!tracked) return false;
+    const version = typeof req.query.uv === 'string' ? req.query.uv : undefined;
+    const page = equityUniverse.list({ offset: (pageNumber - 1) * pz, limit: pz, version });
+    if (page.versionMismatch) {
+      res.json({ code: 1, msg: '证券名单版本已更新，请重新加载', list: [], membershipCoverage: equityUniverse.status().membershipCoverage });
+      return true;
+    }
+    const current = page.snapshot;
+    if (!current || !['authoritative', 'provider-complete'].includes(current.membershipCoverage)) return false;
+
+    const lastPage = Math.ceil(page.total / pz);
+    const expected = Math.max(0, Math.min(pz, page.total - (pageNumber - 1) * pz));
+    const nextPage = pageNumber < lastPage ? pageNumber + 1 : null;
+    const complete = expected > 0 && page.list.length === expected && nextPage == null;
+    const rows = page.list.map(security => ({
+      f2: null, f3: null, f5: null, f6: null, f8: null, f10: null,
+      f12: security.code,
+      f13: security.market === 'SH' ? 1 : 0,
+      f14: security.name,
+      market: security.market,
+      status: security.status,
+    }));
+    res.json({
+      code: 0,
+      source: 'sina+xueqiu',
+      total: page.total,
+      list: rows,
+      membershipCoverage: equityUniverse.status().membershipCoverage,
+      universeCapturedAt: current.capturedAt,
+      pagination: { source: 'sina+xueqiu', nextPage, complete, version: current.capturedAt },
+    });
+    return true;
+  };
   const rankPage = (source, candidates, size) => ({
     code: 0, source, partial: true, total: candidates.length,
     list: candidates.slice((pageNumber - 1) * size, pageNumber * size),
@@ -1774,21 +1952,35 @@ app.get('/api/list', async (req, res) => {
       const diff = Array.isArray(j.data.diff) ? j.data.diff : Object.values(j.data.diff);
       if (fs.startsWith('m:90')) await enrichBoardTotals(diff); // 板块：补齐总家数/平盘家数
       else {
-        const alive = dropDelisted(diff);                       // 退市股不进榜单/不进骨架
-        skeletonUpsert(fs, alive, j.data.total);                // 个股列表：累积进骨架缓存（限流时兜底）
+        const alive = tracked
+          ? diff.filter(stock => listedEquityMarket(stock)).map(withListingStatus)
+          : dropDelisted(diff);                                 // 普通排行榜继续排除已退市记录
         const total = Number(j.data.total);
         const expected = Math.min(pz, total - (pageNumber - 1) * pz);
-        const exact = tracked && Number.isSafeInteger(total) && expected > 0 && diff.length === expected;
+        const exact = tracked && Number.isSafeInteger(total) && expected > 0 && alive.length === expected;
+        const knownUniverse = tracked ? equityUniverse.list({ offset: 0, limit: 1 }) : null;
+        const countMismatch = tracked && knownUniverse.snapshot && total !== knownUniverse.total;
+        const cappedWithoutUniverse = tracked && !knownUniverse.snapshot && total === 500;
+        if (tracked && (!exact || countMismatch || cappedWithoutUniverse)) {
+          throw new Error(countMismatch
+            ? '东财名单数量与已校验证券名单不一致'
+            : cappedWithoutUniverse
+              ? '东财仅报告 500 条，且没有独立完整名单可核验'
+              : '东财名单分页数量不完整');
+        }
+        skeletonUpsert(fs, alive, j.data.total);                // 个股列表：累积进骨架缓存（限流时兜底）
         const last = pageNumber * pz >= total;
         return res.json({ code: 0, total: j.data.total, list: sortLocal(alive, fid, po),
           ...(ranked && { nextPage: diff.length === Number(pz) && !last ? pageNumber + 1 : null,
             partial: !last && diff.length < Number(pz) }),
-          ...pagination('eastmoney', exact && !last ? pageNumber + 1 : null, exact && last) });
+          ...(tracked && { membershipCoverage: exact && last ? 'provider-complete' : 'partial',
+            ...pagination('eastmoney', exact && !last ? pageNumber + 1 : null, exact && last) }) });
       }
       return res.json({ code: 0, total: j.data.total, list: sortLocal(diff, fid, po) });
     }
     throw new Error('data empty');
   } catch (e) {
+    if (respondWithEquityUniverse()) return;
     // 板块：新浪备用源（东财板块接口不可用时，从新浪成分股统计涨跌家数，保证三列有数据）
     try {
       if (fs.startsWith('m:90+t:2') || fs.startsWith('m:90+t:3')) {
@@ -1822,13 +2014,19 @@ app.get('/api/list', async (req, res) => {
       if (skeletonStale(sk)) skeletonRefreshSweep('stale').catch(() => {});   // 数据停在旧交易日：后台刷新，本次先返回
       if (sk.total && sk.rows.size < sk.total) skeletonBackfill().catch(() => {});   // 有缺口：后台回补
       const need = Math.min(+pz || 50, 300);
-      const candidates = sortLocal(dropDelisted([...sk.rows.values()]), fid, po);
+      const skeletonRows = [...sk.rows.values()];
+      const candidates = sortLocal(tracked
+        ? skeletonRows.filter(stock => listedEquityMarket(stock)).map(withListingStatus)
+        : dropDelisted(skeletonRows), fid, po);
       if (ranked) return res.json({ ...rankPage('skeleton', candidates, need), stale: skeletonStale(sk),
         partial: !(sk.total && sk.rows.size >= sk.total) });
       const page = candidates.slice((+pn - 1) * need, (+pn) * need);
-      if (page.length) return res.json({ code: 0, source: 'skeleton', stale: skeletonStale(sk), total: sk.rows.size, list: page,
+      if (page.length) return res.json({ code: 0, source: 'skeleton', stale: skeletonStale(sk), total: sk.rows.size,
+        ...(tracked && { membershipCoverage: 'partial' }), list: page,
         ...pagination('skeleton', pageNumber * need < sk.rows.size ? pageNumber + 1 : null) });
     }
+    if (tracked) return res.json({ code: 1, msg: '当前没有可用的完整证券名单', list: [], total: 0,
+      membershipCoverage: 'partial', pagination: { source: 'unavailable', nextPage: null, complete: false } });
     const bjOnly = fs.split(',').every(part => part.includes('t:81'));
     if (fid === 'f8' && ranked && !bjOnly) {
       const markets = fs.split(',').filter(part => !part.includes('t:81')).join(',');
@@ -4022,7 +4220,9 @@ require('./modules/market-overview').mountMarketOverview(app, () => {
   // 部分历史骨架用采集时刻填 f124，不能把该值直接当作交易所报价时间。
   return { name: 'skeleton', rows: entry.rows.values(), dataTs: null, ts: entry.ts,
     listed: entry.total || null };
-}, () => marketLight.get());
+}, () => marketLight.get(), {
+  snapshotFile: path.join(CACHE_DIR, '.market-overview-close.json'),
+});
 
 const server = http.createServer(app);
 server.on('close', () => {
@@ -4030,13 +4230,23 @@ server.on('close', () => {
 });
 let backgroundTimers = [];
 
+function refreshEquityUniverse(reason) {
+  void equityUniverse.refresh().then(result => {
+    if (result.error) {
+      console.log(`[equity-universe] ${reason}刷新未完成: ${result.error}`);
+      return;
+    }
+    console.log(`[equity-universe] ${reason}刷新完成: ${result.snapshot.total} 只，${result.membershipCoverage}`);
+  }).catch(error => console.log('[equity-universe] 刷新异常: ' + error.message));
+}
+
 function startServer({ port = Number(PORT), host, background = true } = {}) {
   fs.mkdirSync(CACHE_DIR, { recursive: true });
   loadRegionCacheFile();
   loadKlineCache();
   loadMinIndex();
   loadHistIndex();
-  return new Promise((resolve, reject) => {
+  return equityUniverse.load().then(() => new Promise((resolve, reject) => {
     const onError = error => reject(error);
     server.once('error', onError);
     server.listen({ port, host }, () => {
@@ -4066,11 +4276,18 @@ function startServer({ port = Number(PORT), host, background = true } = {}) {
           setInterval(() => buildSinaBoardMap().catch(() => {}), 10 * 60 * 1000),
           setInterval(() => buildEmBoardTypes().catch(() => {}), 60 * 60 * 1000),
         ];
+        const configuredRefreshMs = Number(process.env.PANPANLE_UNIVERSE_REFRESH_MS);
+        const refreshMs = Number.isSafeInteger(configuredRefreshMs) && configuredRefreshMs >= 1000
+          ? configuredRefreshMs : 24 * 60 * 60 * 1000;
+        const universeTimer = setInterval(() => refreshEquityUniverse('周期'), refreshMs);
+        universeTimer.unref?.();
+        backgroundTimers.push(universeTimer);
+        refreshEquityUniverse('启动');
         prefetchIdxDay().catch(e => console.log('[idx-day] 预取异常: ' + e.message));
       }
       resolve(server.address());
     });
-  });
+  }));
 }
 
 function stopServer() {

@@ -57,12 +57,13 @@ const UserMod = {
   // 启动时用 token 自动登录：任何浏览器/设备只要登录过一次，7 天内重开无需再输密码
   async validateSession() {
     const token = this.token();
-    if (!token) return;
+    if (!token) return false;
     const j = await this.call('session', { token });
-    if (token !== this.token() || j.msg?.startsWith('服务未响应')) return;
+    if (token !== this.token() || j.msg?.startsWith('服务未响应')) return false;
     if (j.code === 0) this.currentUser = j.user;
     else { PanpanleSession.clear(token); this.currentUser = ''; }
     this.scheduleExpiry();
+    return this.isLogin();
   },
   token() { return PanpanleSession.token(); },
   scheduleExpiry() {
@@ -77,7 +78,7 @@ const UserMod = {
       void this.call('logout', { token });
       this.currentUser = '';
       this.afterAuthChange();
-      if (App.view === 'user') setUserPage('login');
+      if (typeof requireLogin === 'function') requireLogin();
       this.toast('登录已过期（保持在线时间到），请重新登录');
     }, Math.max(0, deadline - Date.now()));
   },
@@ -173,8 +174,7 @@ const UserMod = {
     $('user-session').addEventListener('click', e => {
       if (e.target.dataset && e.target.dataset.act === 'logout' && this.isLogin()) {
         this.logout();
-        this.afterAuthChange();
-        if (typeof setUserPage === 'function') setUserPage('login');
+        location.replace('/account/?panel=login');
       }
     });
 
@@ -217,7 +217,6 @@ const UserMod = {
     this.syncGates();
     // 启动时用服务端会话 token 自动登录（跨浏览器/设备共享账号）
     this.scheduleExpiry();
-    this.validateSession().then(() => this.afterAuthChange());
     this.renderKeepAlive();
     const keepAlive = $('ka-modal');
     $('panel-account').querySelector('[data-act="keepalive"]').addEventListener('click', () => keepAlive.showModal());
@@ -236,9 +235,16 @@ const UserMod = {
       this.scheduleExpiry();
       if (event.key !== PanpanleSession.key && event.key !== null) return;
       this.currentUser = '';
-      this.afterAuthChange();
-      this.validateSession().then(() => this.afterAuthChange());
+      this.syncSession();
+      this.syncGates();
+      this.validateSession().then(valid => {
+        this.afterAuthChange();
+        if (!valid && typeof requireLogin === 'function') requireLogin();
+      });
     });
+    return this.validateSession()
+      .then(() => this.afterAuthChange())
+      .then(() => this.isLogin());
   },
 
   // 登录/注册/登出后统一刷新
@@ -414,11 +420,8 @@ const UserMod = {
     });
     // 切换账户 / 退出登录
     const goLogout = () => {
-      if (this.isLogin()) {
-        this.logout(); this.afterAuthChange();
-        this.toast('已退出登录');
-      }
-      if (typeof setUserPage === 'function') setUserPage('login');
+      if (this.isLogin()) this.logout();
+      location.replace('/account/?panel=login');
     };
     $('ah-switch').addEventListener('click', goLogout);
     $('ah-logout').addEventListener('click', goLogout);
@@ -522,41 +525,83 @@ const UserMod = {
     });
     const timeStr = t => Number.isFinite(t) ? time.format(t) : '—';
     const empty = n => `<tr><td colspan="${n}" style="text-align:center;color:var(--dim)">暂无记录</td></tr>`;
+    const trades = Array.isArray(Trade.state.trades) ? Trade.state.trades : [];
+    const positions = Trade.state.positions || {};
+    const isCodeName = value => /^(?:\d{6}|\d{1,2}\.\d{6})$/.test(String(value || '').trim());
+    const sameTrade = (left, right) => left && right && left.secid === right.secid && left.side === right.side
+      && Number(left.shares) === Number(right.shares) && Number(left.price) === Number(right.price);
+    const matchingTrade = entry => {
+      if (entry.orderId != null) {
+        const byId = trades.find(trade => trade.orderId != null && trade.orderId === entry.orderId);
+        if (byId) return byId;
+      }
+      const byTime = trades.find(trade => sameTrade(trade, entry) && Number(trade.t) === Number(entry.t));
+      return byTime || trades.find(trade => sameTrade(trade, entry));
+    };
+    const displayName = entry => {
+      const own = String(entry.name || '').trim();
+      if (own && !isCodeName(own)) return own;
+      const positionName = positions[entry.secid]?.name;
+      if (positionName && !isCodeName(positionName)) return positionName;
+      const tradeName = matchingTrade(entry)?.name;
+      if (tradeName && !isCodeName(tradeName)) return tradeName;
+      return own || entry.secid?.split('.')[1] || '—';
+    };
+    const numericFee = value => value != null && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
+    const displayFee = entry => {
+      const storedFee = numericFee(entry.fee);
+      if (storedFee != null) return storedFee;
+      if (entry.status === '未成交' || entry.status === '已撤单') return 0;
+      const tradeFee = numericFee(matchingTrade(entry)?.fee);
+      if (tradeFee != null) return tradeFee;
+      // 旧存档的已成交委托可能没有费用字段；按成交金额和当前费率补齐展示值。
+      if ((entry.status || '全部成交') === '全部成交' && typeof Trade.calcFees === 'function') {
+        const amount = Number(entry.price) * Number(entry.shares);
+        if (Number.isFinite(amount) && amount >= 0 && ['B', 'S'].includes(entry.side)) {
+          return Number(Trade.calcFees(amount, entry.side).total);
+        }
+      }
+      return null;
+    };
+    const feeText = entry => {
+      const fee = displayFee(entry);
+      return fee == null ? '--' : fee.toFixed(2);
+    };
     let head, rows;
     if (page === 'todayOrders' || page === 'histOrders') {
       const list = (Trade.state.orders || []).filter(o => isToday(o.t) === (page === 'todayOrders'));
       // 当日委托页：排队中的置顶显示（附撤单按钮）
-      const pend = page === 'todayOrders' ? (Trade.state.pending || []) : [];
+      const pend = page === 'todayOrders' ? (Trade.state.pending || []).filter(o => isToday(o.t)) : [];
       head = '<tr><th>时间</th><th>方向</th><th>代码</th><th>名称</th><th>委托价/成交价</th><th>数量(股)</th><th>金额</th><th>费用(元)</th><th>状态</th><th>操作</th></tr>';
       const pendRows = pend.map(o => `<tr>
         <td class="num">${timeStr(o.t)}</td>
         <td class="${o.side === 'B' ? 'up' : 'down'}">${o.side === 'B' ? '买入' : '卖出'}</td>
-        <td class="num">${o.secid.split('.')[1]}</td><td class="wl-name">${o.name}</td>
+        <td class="num">${o.secid.split('.')[1]}</td><td class="wl-name">${displayName(o)}</td>
         <td class="num">${(+o.price).toFixed(2)}</td><td class="num">${o.shares}</td>
         <td class="num">${fmtAmount(o.price * o.shares)}</td>
         <td class="num">--</td>
         <td><span style="color:#eab308">排队中</span>（${o.side === 'B' ? `冻结资金 ${fmtAmount(Number(o.frozen) || 0)}` : `冻结 ${o.shares} 股`}）</td>
         <td style="white-space:nowrap"><button type="button" class="od-redo" data-oid="${o.id}" style="cursor:pointer;padding:2px 10px;margin-right:6px;background:#374151;color:#93c5fd;border:1px solid #1e40af;border-radius:4px">重新委托</button><button type="button" class="od-cancel" data-oid="${o.id}" style="cursor:pointer;padding:2px 10px;background:#374151;color:#fca5a5;border:1px solid #7f1d1d;border-radius:4px">撤单</button></td></tr>`);
-      const doneRows = list.map(o => `<tr data-secid="${o.secid}" data-name="${o.name}">
+      const doneRows = list.map(o => `<tr data-secid="${o.secid}" data-name="${displayName(o)}">
         <td class="num">${timeStr(o.t)}</td>
         <td class="${o.side === 'B' ? 'up' : 'down'}">${o.side === 'B' ? '买入' : '卖出'}</td>
-        <td class="num">${o.secid.split('.')[1]}</td><td class="wl-name">${o.name}</td>
+        <td class="num">${o.secid.split('.')[1]}</td><td class="wl-name">${displayName(o)}</td>
         <td class="num">${(+o.price).toFixed(2)}</td><td class="num">${o.shares}</td>
         <td class="num">${fmtAmount(o.price * o.shares)}</td>
-        <td class="num">${o.fee != null ? o.fee.toFixed(2) : '--'}</td>
+        <td class="num">${feeText(o)}</td>
         <td>${o.status || '全部成交'}</td><td>--</td></tr>`);
       rows = pendRows.join('') + doneRows.join('');
       tb.innerHTML = `<thead>${head}</thead><tbody>${rows || empty(10)}</tbody>`;
     } else {
       const list = (Trade.state.trades || []).filter(o => isToday(o.t) === (page === 'todayTrades'));
       head = '<tr><th>时间</th><th>方向</th><th>代码</th><th>名称</th><th>成交价</th><th>数量(股)</th><th>金额</th><th>费用(元)</th></tr>';
-      rows = list.map(o => `<tr data-secid="${o.secid}" data-name="${o.name}">
+      rows = list.map(o => `<tr data-secid="${o.secid}" data-name="${displayName(o)}">
         <td class="num">${timeStr(o.t)}</td>
         <td class="${o.side === 'B' ? 'up' : 'down'}">${o.side === 'B' ? '买入' : '卖出'}</td>
-        <td class="num">${o.secid.split('.')[1]}</td><td class="wl-name">${o.name}</td>
+        <td class="num">${o.secid.split('.')[1]}</td><td class="wl-name">${displayName(o)}</td>
         <td class="num">${(+o.price).toFixed(2)}</td><td class="num">${o.shares}</td>
         <td class="num">${fmtAmount(o.price * o.shares)}</td>
-        <td class="num">${o.fee != null ? o.fee.toFixed(2) : '--'}</td></tr>`).join('');
+        <td class="num">${feeText(o)}</td></tr>`).join('');
       tb.innerHTML = `<thead>${head}</thead><tbody>${rows || empty(8)}</tbody>`;
     }
   }

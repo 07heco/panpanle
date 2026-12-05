@@ -1,9 +1,8 @@
-// 模拟交易模块：本地模拟盘（数据存 localStorage，不接真实交易）
+// 模拟交易模块：账户模拟盘（数据存服务端，不接真实交易）
 // 交易规则与实盘 A 股一致：涨跌停限制、T+1、佣金/印花税/过户费
 // 委托撮合：下单后进入委托队列排队等待（买入冻结资金 / 卖出冻结持仓），
 // 交易时段内随行情刷新撮合——最新价触及委托价即成交（限价保护：以不劣于委托价的更优价成交），可撤单
 const Trade = {
-  KEY: 'tdx_trade_v1',
   DEFAULT_CAPITAL: 1000000,  // 默认初始资金 100 万
   // 实盘费率：佣金万 2.5（最低 5 元，双边）、印花税卖出 0.05%、过户费 0.001%（双边）
   FEE: { commission: 0.00025, minCommission: 5, stamp: 0.0005, transfer: 0.00001 },
@@ -15,32 +14,22 @@ const Trade = {
   },
 
   load() {
-    let guest = null;
-    try {
-      if (!PanpanleSession.token()) guest = JSON.parse(localStorage.getItem(this.KEY));
-    } catch {}
-    this.state = this.freshState(guest);
-    this.newDay();
+    this.state = this.freshState(null);
+    if (this.newDay()) this.save();
   },
 
   canEdit() {
     const session = this.sync.session;
-    if (session) return session.ready && !session.replacing && this.sync.isCurrent(session);
-    return typeof UserMod === 'undefined' || !UserMod.token();
+    return !!session && session.ready && !session.replacing && this.sync.isCurrent(session);
   },
 
   save() {
-    if (this.sync.session) {
-      this.sync.save(this.state);
-      return;
-    }
-    if (typeof UserMod !== 'undefined' && UserMod.token()) return;
-    try { localStorage.setItem(this.KEY, JSON.stringify(this.state)); } catch {}
+    if (this.sync.session) this.sync.save(this.state);
   },
 
   sync: new AccountSync('trade', 'state', value => {
     Trade.state = Trade.freshState(value);
-    Trade.newDay();
+    if (Trade.newDay()) Trade.save();
     Trade.render();
     UserMod.refreshAccount();
     UserMod.renderOrders();
@@ -69,9 +58,29 @@ const Trade = {
   // 跨日处理：昨日的当日买入份额恢复可卖（T+1）
   newDay(state = this.state) {
     const today = this.todayStr();
-    for (const p of Object.values(state.positions)) {
+    for (const p of Object.values(state.positions || {})) {
       if (p.t1Date && p.t1Date !== today) { p.todayBuy = 0; p.t1Date = null; }
     }
+    const pending = Array.isArray(state.pending) ? state.pending : [];
+    const expired = pending.filter(order => Number.isFinite(Number(order.t))
+      && this.marketClock(Number(order.t)).toISOString().slice(0, 10) < today);
+    if (!expired.length) return false;
+    state.pending = pending.filter(order => !expired.includes(order));
+    if (!Array.isArray(state.orders)) state.orders = [];
+    for (const order of expired.slice().reverse()) {
+      if (order.side === 'B') {
+        const frozen = Number.isFinite(Number(order.frozen))
+          ? Number(order.frozen)
+          : Number(order.price) * Number(order.shares) + this.calcFees(Number(order.price) * Number(order.shares), 'B').total;
+        state.cash += frozen;
+      } else {
+        const position = state.positions?.[order.secid];
+        if (position) position.frozen = Math.max((position.frozen || 0) - order.shares, 0);
+      }
+      state.orders.unshift({ t: order.t, orderId: order.id, side: order.side, secid: order.secid,
+        name: order.name, price: order.price, shares: order.shares, fee: 0, status: '未成交' });
+    }
+    return true;
   },
 
   // ===== 实盘规则工具 =====
@@ -447,12 +456,51 @@ const Trade = {
       ctx.fillText('交易日累积后生成资金曲线（初始资金 100 万）', W / 2, H / 2);
       return;
     }
-    const pad = 8;
-    const vs = arr.map(a => a.v);
+    const base = 1000000;
+    const upperStep = 500000;
+    const lowerStep = 100000;
+    const upperNear = upperStep * 0.2;
+    const lowerNear = lowerStep * 0.2;
+    const padLeft = 8, padRight = 8, padTop = 18, padBottom = 24;
+    const vs = arr.map(a => Number(a.v));
     const min = Math.min(...vs), max = Math.max(...vs);
-    const span = (max - min) || 1;
-    const x = i => pad + i / (arr.length - 1) * (W - pad * 2);
-    const y = v => pad + (max - v) / span * (H - pad * 2);
+    const guides = [{ value: base, color: '#f3c64e', dash: [7, 5], width: 1.8 }];
+    for (let value = 1500000; value <= max + upperNear; value += upperStep) {
+      guides.push({ value, color: 'rgba(255,255,255,.38)', dash: [5, 5], width: 1 });
+    }
+    for (let value = 900000; value >= min - lowerNear; value -= lowerStep) {
+      guides.push({ value, color: 'rgba(255,255,255,.38)', dash: [5, 5], width: 1 });
+    }
+    const guideValues = guides.map(guide => guide.value);
+    const rangeMin = Math.min(min, base, ...guideValues);
+    const rangeMax = Math.max(max, base, ...guideValues);
+    const rangePadding = Math.max((rangeMax - rangeMin) * 0.08, lowerStep);
+    const scaleMin = rangeMin - rangePadding;
+    const scaleMax = rangeMax + rangePadding;
+    const plotWidth = W - padLeft - padRight;
+    const plotHeight = H - padTop - padBottom;
+    const x = i => padLeft + i / (arr.length - 1) * plotWidth;
+    const y = v => padTop + (scaleMax - v) / (scaleMax - scaleMin) * plotHeight;
+
+    guides.forEach(guide => {
+      ctx.save();
+      ctx.strokeStyle = guide.color;
+      ctx.lineWidth = guide.width;
+      ctx.setLineDash(guide.dash);
+      ctx.beginPath();
+      ctx.moveTo(padLeft, y(guide.value));
+      ctx.lineTo(W - padRight, y(guide.value));
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    ctx.fillStyle = '#7a8499'; ctx.font = '11px Consolas'; ctx.textAlign = 'left';
+    ctx.fillText(Math.round(scaleMax / 1e4) + 'W', 2, padTop + 4);
+    ctx.fillText(Math.round(scaleMin / 1e4) + 'W', 2, H - padBottom + 4);
+    guides.forEach(guide => {
+      ctx.fillStyle = guide.value === base ? '#f3c64e' : '#a9b3c2';
+      ctx.fillText(Math.round(guide.value / 1e4) + 'W', 2, y(guide.value) + 4);
+    });
     // 曲线：整体相对初始资金红/绿
     const up = vs[vs.length - 1] >= vs[0];
     ctx.strokeStyle = up ? '#ef4444' : '#22c55e';
@@ -460,12 +508,12 @@ const Trade = {
     ctx.beginPath();
     arr.forEach((a, i) => i === 0 ? ctx.moveTo(x(i), y(a.v)) : ctx.lineTo(x(i), y(a.v)));
     ctx.stroke();
-    // 标签
-    ctx.fillStyle = '#7a8499'; ctx.font = '11px Consolas'; ctx.textAlign = 'left';
-    ctx.fillText((max / 1e4).toFixed(2) + '万', 2, 12);
-    ctx.fillText((min / 1e4).toFixed(2) + '万', 2, H - 2);
-    ctx.fillText(arr[0].d, 4, H / 2);
+    // 日期固定放在图表底部，末点金额保留在曲线末端附近。
+    ctx.fillStyle = '#7a8499'; ctx.textAlign = 'left';
+    ctx.fillText(arr[0].d, padLeft, H - 4);
     ctx.textAlign = 'right';
-    ctx.fillText(arr[arr.length - 1].d + '  ' + fmtAmount(vs[vs.length - 1]), W - 4, H / 2);
+    ctx.fillText(arr[arr.length - 1].d, W - padRight, H - 4);
+    const lastY = Math.max(padTop + 12, Math.min(H - padBottom - 4, y(vs[vs.length - 1]) - 6));
+    ctx.fillText(fmtAmount(vs[vs.length - 1]), W - padRight, lastY);
   }
 };

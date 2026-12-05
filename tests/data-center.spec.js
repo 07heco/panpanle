@@ -1,7 +1,8 @@
-const { test, expect, useFixedMarket } = require('./fixtures');
+const { test, expect, useFixedMarket, authenticatePage } = require('./fixtures');
 
-test('the data center URL and legacy page display the same summary and ordered ranks', async ({ page, appUrl }) => {
+test('the data center URL and legacy page display the same summary and ordered ranks', async ({ page, request, appUrl }) => {
   await useFixedMarket(page);
+  await authenticatePage(page, request, appUrl);
   await page.goto(appUrl + '/?view=offline&date=20251112');
   const legacyTop = page.locator('#dc-top tbody tr[data-code]');
   await expect(legacyTop.first()).toBeVisible();
@@ -14,8 +15,10 @@ test('the data center URL and legacy page display the same summary and ordered r
     extractRanks(legacyTop),
     extractRanks(page.locator('#dc-bottom tbody tr[data-code]')),
   ]);
+  await expect(page.locator('.dc-sub')).toHaveCount(0);
+  await expect(page.locator('#dc-new-link')).toHaveCount(0);
 
-  await page.getByRole('link', { name: '打开数据中心' }).click();
+  await page.goto(appUrl + '/data-center/?date=20251112');
   await expect(page).toHaveURL(/\/data-center\/\?date=20251112$/);
   const tops = page.getByRole('region', { name: '涨幅榜', exact: true }).locator('tbody tr');
   const bottoms = page.getByRole('region', { name: '跌幅榜', exact: true }).locator('tbody tr');
@@ -25,7 +28,7 @@ test('the data center URL and legacy page display the same summary and ordered r
   expect(await page.locator('#dc-stats .dc-v').allTextContents()).toEqual(legacyStats);
   expect(await values(tops)).toEqual(legacyRanks[0]);
   expect(await values(bottoms)).toEqual(legacyRanks[1]);
-  await page.getByRole('link', { name: '旧版数据中心' }).click();
+  await page.goto(appUrl + '/?view=offline&date=20251112');
   await expect(page.locator('#offline-view')).toBeVisible();
   await expect(page.locator('#dc-date-label')).toHaveText('2025-11-12');
   await page.reload();
@@ -34,8 +37,9 @@ test('the data center URL and legacy page display the same summary and ordered r
   await expect(page.locator('#dc-date-label')).toHaveText('2025-11-12');
 });
 
-test('the mobile data center supports date picking, tabular browsing and stock navigation', async ({ page, appUrl }) => {
+test('the mobile data center supports date picking, tabular browsing and stock navigation', async ({ page, request, appUrl }) => {
   await useFixedMarket(page);
+  await authenticatePage(page, request, appUrl);
   await page.setViewportSize({ width: 360, height: 800 });
   const yearRequests = [];
   page.on('request', request => {
@@ -68,7 +72,8 @@ test('the mobile data center supports date picking, tabular browsing and stock n
   await expect(picker).toHaveText('2025-11-12');
 });
 
-test('a failed year slice is shown and can be fetched again', async ({ page, appUrl }) => {
+test('a failed year slice is shown and can be fetched again', async ({ page, request, appUrl }) => {
+  await authenticatePage(page, request, appUrl);
   let fail = true;
   await page.route('**/data/offline/topn/2025.json?*', async route => {
     if (fail) {

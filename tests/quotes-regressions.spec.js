@@ -1,4 +1,8 @@
-const { test, expect, useFixedMarket } = require('./fixtures');
+const { test, expect, useFixedMarket, authenticatePage } = require('./fixtures');
+
+test.beforeEach(async ({ page, request, appUrl }) => {
+  await authenticatePage(page, request, appUrl);
+});
 
 test('background quote batches prioritize visible or active securities without changing membership', async ({ page, appUrl }) => {
   await useFixedMarket(page);
@@ -124,6 +128,64 @@ test('a desktop cold start renders basic quotes while expanded fields are still 
   await expect(page.locator('#qb-table').getByText('回退板块')).toBeVisible();
 });
 
+test('基础行情栏目回到横向表格起点且重复点击不继续偏移', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  await page.route('**/api/qb-snapshot', route => route.fulfill({ json: { code: 1 } }));
+  await page.route('**/api/list?*', route => route.fulfill({ json: {
+    code: 0, total: 1, list: [{ f12: '600000', f13: 1, f14: '栏目定位样本', f2: 12, f3: 1 }],
+  } }));
+  await page.goto(appUrl + '/terminal/');
+  const wrap = page.locator('#qb-wrap');
+  const groups = page.locator('#qb-groups');
+  await expect(groups.getByRole('button', { name: '基本面', exact: true })).toBeVisible();
+  await groups.getByRole('button', { name: '基本面', exact: true }).click();
+  await expect.poll(() => wrap.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
+  await groups.getByRole('button', { name: '基础行情', exact: true }).click();
+  await expect.poll(() => wrap.evaluate(element => element.scrollLeft)).toBe(0);
+  await groups.getByRole('button', { name: '基础行情', exact: true }).click();
+  await expect.poll(() => wrap.evaluate(element => element.scrollLeft)).toBe(0);
+});
+
+test('the all-market board keeps listed securities without a usable quote', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  await page.route('**/api/qb-snapshot', route => route.fulfill({ json: { code: 1 } }));
+  await page.route('**/api/list?*', route => route.fulfill({ json: {
+    code: 0,
+    source: 'sina+xueqiu',
+    total: 4,
+    membershipCoverage: 'provider-complete',
+    list: [
+      { f12: '600001', f13: 1, f14: '无报价样本', f2: null, f3: null, status: 'active' },
+      { f12: '600002', f13: 1, f14: '零价样本', f2: 0, f3: 0, status: 'active' },
+      { f12: '600003', f13: 1, f14: '正常报价样本', f2: 12, f3: 1, status: 'active' },
+      { f12: '600004', f13: 1, f14: '无效样本', f2: 8, f3: 1, status: 'inactive' },
+    ],
+    pagination: { source: 'sina+xueqiu', nextPage: null, complete: true, version: '2026-12-05T01:00:00.000Z' },
+  } }));
+
+  await page.goto(appUrl + '/terminal/');
+
+  const rows = page.locator('#qb-table tbody tr[data-secid]');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.filter({ hasText: '无报价样本' }).locator('td').nth(2)).toHaveText('--');
+  await expect(rows.filter({ hasText: '零价样本' }).locator('td').nth(2)).toHaveText('--');
+  await expect(rows.filter({ hasText: '正常报价样本' }).locator('td').nth(2)).toHaveText('12.00');
+  await expect(page.locator('#qb-coverage')).toHaveText('名单 公开来源分页已校验 · 报价可用 1/3');
+
+  await page.reload();
+  await expect(rows).toHaveCount(3);
+  await expect(rows.filter({ hasText: '无报价样本' })).toHaveCount(1);
+  await expect(page.locator('#qb-coverage')).toHaveText('名单 公开来源分页已校验 · 报价可用 1/3');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const coverageBounds = await page.locator('#qb-coverage').evaluate(element => {
+    const { left, right } = element.getBoundingClientRect();
+    return { left, right, viewportWidth: window.innerWidth };
+  });
+  expect(coverageBounds.left).toBeGreaterThanOrEqual(0);
+  expect(coverageBounds.right).toBeLessThanOrEqual(coverageBounds.viewportWidth);
+});
+
 test('quote rankings move the wide table to the bottom panel and keep scope on return', async ({ page, appUrl }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await useFixedMarket(page);
@@ -170,14 +232,14 @@ test('ranking scope labels identify keyboard shortcuts instead of stock counts',
   await expect(page.locator('#rank-scope button.active')).toContainText('全部A股');
 });
 
-test('a watchlist over 50 stocks updates both batches and retains data when one fails', async ({ page, appUrl }) => {
+test('a watchlist over 50 stocks updates both batches and retains data when one fails', async ({ page, request, appUrl }) => {
   const ids = Array.from({ length: 60 }, (_, index) => '1.' + (600100 + index));
+  const token = await authenticatePage(page, request, appUrl);
+  await request.post(appUrl + '/api/watchlist/state', { data: {
+    token, revision: 0,
+    boards: [{ id: 'default', name: '自选股', stocks: ids.map(s => ({ s })) }],
+  } });
   await useFixedMarket(page);
-  await page.addInitScript(secids => {
-    localStorage.setItem('tdx_boards', JSON.stringify([
-      { id: 'default', name: '自选股', stocks: secids.map(s => ({ s })) },
-    ]));
-  }, ids);
   let partialFailure = false;
   const sizes = [];
   await page.route('**/api/watchlist-ex?**', route => {

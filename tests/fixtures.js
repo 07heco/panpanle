@@ -1,4 +1,5 @@
 const { test: base, expect } = require('@playwright/test');
+const { createHash, randomBytes } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -6,15 +7,30 @@ const path = require('node:path');
 const readline = require('node:readline');
 
 const project = path.resolve(__dirname, '..');
+async function authenticatePage(page, request, appUrl) {
+  const user = 'browser_' + randomBytes(5).toString('hex');
+  const hash = createHash('sha256').update('browser-fixture-password').digest('hex');
+  const result = await (await request.post(appUrl + '/api/user/register', {
+    data: { user, hash },
+  })).json();
+  if (result.code !== 0 || !result.token) throw new Error('Unable to create test account: ' + (result.msg || 'unknown error'));
+  await page.addInitScript(token => {
+    localStorage.setItem('tdx_session_exp', String(Date.now() + 24 * 3600000));
+    localStorage.setItem('tdx_token', token);
+  }, result.token);
+  return result.token;
+}
 
 const test = base.extend({
   quoteSnapshot: [null, { scope: 'worker', option: true }],
   quoteListing: [null, { scope: 'worker', option: true }],
+  equityUniverse: [null, { scope: 'worker', option: true }],
+  quoteEnrichment: [null, { scope: 'worker', option: true }],
   sectorCache: [null, { scope: 'worker', option: true }],
   sinaRegionFixture: [null, { scope: 'worker', option: true }],
   sinaBoards: [null, { scope: 'worker', option: true }],
   trendsFixture: [null, { scope: 'worker', option: true }],
-  appInstance: [async ({ quoteSnapshot, quoteListing, sectorCache, sinaRegionFixture, sinaBoards, trendsFixture }, use) => {
+  appInstance: [async ({ quoteSnapshot, quoteListing, equityUniverse, quoteEnrichment, sectorCache, sinaRegionFixture, sinaBoards, trendsFixture }, use) => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'panpanle-test-'));
     let child;
     let closed;
@@ -23,6 +39,11 @@ const test = base.extend({
         const cache = path.join(root, 'cache');
         await fs.mkdir(cache);
         await fs.writeFile(path.join(cache, '.qb-snapshot.json'), JSON.stringify(quoteSnapshot));
+      }
+      if (equityUniverse) {
+        const cache = path.join(root, 'cache');
+        await fs.mkdir(cache, { recursive: true });
+        await fs.writeFile(path.join(cache, '.equity-universe.json'), JSON.stringify(equityUniverse));
       }
       if (sectorCache) {
         const cache = path.join(root, 'cache');
@@ -43,6 +64,7 @@ const test = base.extend({
           PANPANLE_MYSQL_HISTORY_URL: '',
           PANPANLE_ADMIN_USER: '恢复管理员',
           PANPANLE_TEST_QUOTE_LISTING: JSON.stringify(quoteListing),
+          PANPANLE_TEST_QUOTE_ENRICHMENT: JSON.stringify(quoteEnrichment),
           PANPANLE_TEST_SINA_REGION: JSON.stringify(sinaRegionFixture),
           PANPANLE_TEST_SINA_BOARDS: JSON.stringify(sinaBoards),
           PANPANLE_TEST_TRENDS: JSON.stringify(trendsFixture),
@@ -117,4 +139,4 @@ async function useFixedMarket(page) {
   });
 }
 
-module.exports = { test, expect, useFixedMarket, candles };
+module.exports = { test, expect, useFixedMarket, authenticatePage, candles };

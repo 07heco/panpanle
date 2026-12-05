@@ -35,13 +35,7 @@ npm.cmd --prefix streaming ci
 npm.cmd run build:web
 ```
 
-干净克隆后若没有可登录账户，可在仓库根目录初始化本地演示账户：
-
-```powershell
-npm.cmd run demo:setup
-```
-
-命令会在 `restored-data/demo-users/` 创建隔离的演示数据目录，不会覆盖已有的其他账户数据。演示账号和密码见仓库根目录 README 的“新手快速体验”。后续三个 Node.js 进程都使用这个目录，便于登录后产生社区事件并验证实时链路。macOS/Linux 下使用 `npm run demo:setup`。
+干净克隆后若没有账户，可在主服务启动后通过账户页面的注册入口创建本地账户。默认账户和社区事件数据保存在仓库根目录的 `data/`。
 
 ### 2. 启动 Kafka 和 Flink
 
@@ -100,32 +94,28 @@ docker compose exec flink-jobmanager /opt/flink/bin/sql-client.sh -f /opt/panpan
 
 ### 5. 启动主服务、桥接程序和结果消费者
 
-保持 `streaming/` 目录的 Compose 服务运行，另外打开三个终端窗口，并都切换到仓库根目录。若刚才初始化了演示账户，三个窗口都将 `PANPANLE_DATA_DIR` 指向 `restored-data/demo-users`。若使用已有账户，则三个进程都指向同一个现有数据目录。
+保持 `streaming/` 目录的 Compose 服务运行，另外打开三个终端窗口，并都切换到仓库根目录。干净克隆默认使用 `data/`；若已有账户数据位于其他目录，则三个进程都指向该相同目录。
 
 窗口一启动主服务：
 
 ```powershell
-$env:PANPANLE_DATA_DIR = (Join-Path (Get-Location) 'restored-data/demo-users')
+$env:PANPANLE_DATA_DIR = (Join-Path (Get-Location) 'data')
 $env:PANPANLE_REALTIME_ANALYTICS = '1'
-$env:PANPANLE_DISABLE_EQUITY_SCHEDULER = '1'
 npm.cmd start
 ```
 
-`PANPANLE_DISABLE_EQUITY_SCHEDULER=1` 适用于本地演示账户。使用常规数据目录时，去掉该行或沿用原有的定时任务配置。
-
-如果使用仓库默认的 `data/` 或其他已有数据目录，窗口一、窗口二和窗口三都要将上面的路径改为同一个绝对路径。macOS/Linux 的主服务环境变量示例：
+如果使用其他已有数据目录，窗口一、窗口二和窗口三都要将上面的路径改为同一个绝对路径。macOS/Linux 的主服务环境变量示例：
 
 ```sh
-export PANPANLE_DATA_DIR="$PWD/restored-data/demo-users"
+export PANPANLE_DATA_DIR="$PWD/data"
 export PANPANLE_REALTIME_ANALYTICS=1
-export PANPANLE_DISABLE_EQUITY_SCHEDULER=1
 npm start
 ```
 
 窗口二启动事件桥接程序：
 
 ```powershell
-$env:PANPANLE_DATA_DIR = (Join-Path (Get-Location) 'restored-data/demo-users')
+$env:PANPANLE_DATA_DIR = (Join-Path (Get-Location) 'data')
 $env:PANPANLE_STREAM_USER_SALT = 'replace-with-a-local-secret-at-least-16-chars'
 npm.cmd --prefix streaming run bridge
 ```
@@ -133,7 +123,7 @@ npm.cmd --prefix streaming run bridge
 macOS/Linux 下在桥接程序窗口设置环境变量：
 
 ```sh
-export PANPANLE_DATA_DIR="$PWD/restored-data/demo-users"
+export PANPANLE_DATA_DIR="$PWD/data"
 export PANPANLE_STREAM_USER_SALT='replace-with-a-local-secret-at-least-16-chars'
 npm --prefix streaming run bridge
 ```
@@ -141,14 +131,14 @@ npm --prefix streaming run bridge
 窗口三启动结果消费者：
 
 ```powershell
-$env:PANPANLE_DATA_DIR = (Join-Path (Get-Location) 'restored-data/demo-users')
+$env:PANPANLE_DATA_DIR = (Join-Path (Get-Location) 'data')
 npm.cmd --prefix streaming run consume
 ```
 
 macOS/Linux 下在结果消费者窗口设置环境变量：
 
 ```sh
-export PANPANLE_DATA_DIR="$PWD/restored-data/demo-users"
+export PANPANLE_DATA_DIR="$PWD/data"
 npm --prefix streaming run consume
 ```
 

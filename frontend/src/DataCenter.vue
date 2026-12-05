@@ -118,11 +118,6 @@ onMounted(refresh);
       <header class="page-header">
         <div>
           <h1>数据中心</h1>
-          <p v-if="summary" class="metadata">
-            {{ summary.job }} · {{ summary.engine }}
-            <template v-if="summary.batchId"> · 批次 {{ summary.batchId }}</template>
-            · {{ displayNumber(summary.inputRows) }} 行 · {{ displayNumber(summary.days) }} 个交易日
-          </p>
         </div>
         <ElButton :loading="summaryLoading" @click="refresh">刷新</ElButton>
       </header>

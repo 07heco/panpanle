@@ -28,8 +28,8 @@ function refreshDelay() {
   const parts = shanghaiClock.formatToParts(new Date());
   const weekday = parts.find(part => part.type === 'weekday')?.value;
   const hhmm = parts.filter(part => part.type === 'hour' || part.type === 'minute').map(part => part.value).join(':');
-  const active = weekday && !['Sat', 'Sun'].includes(weekday) && ((hhmm >= '09:15' && hhmm < '11:31') || (hhmm >= '13:00' && hhmm < '15:01'));
-  return active ? 15000 : 300000;
+  const active = weekday && !['Sat', 'Sun'].includes(weekday) && ((hhmm >= '09:30' && hhmm < '11:30') || (hhmm >= '13:00' && hhmm < '15:00'));
+  return active ? 10000 : 300000;
 }
 
 async function refresh() {

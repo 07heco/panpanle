@@ -1,6 +1,7 @@
 // Keep browser regressions independent of live data providers.
 const originalFetch = global.fetch;
 const listing = JSON.parse(process.env.PANPANLE_TEST_QUOTE_LISTING || 'null')?.rows;
+const quoteEnrichment = JSON.parse(process.env.PANPANLE_TEST_QUOTE_ENRICHMENT || 'null');
 const sinaRegion = JSON.parse(process.env.PANPANLE_TEST_SINA_REGION || 'null');
 const sinaBoards = JSON.parse(process.env.PANPANLE_TEST_SINA_BOARDS || 'null');
 const trends = JSON.parse(process.env.PANPANLE_TEST_TRENDS || 'null');
@@ -11,7 +12,15 @@ if (trends?.now) {
 let localOrigin;
 global.fetch = async (input, options) => {
   const url = new URL(input);
-  if (url.origin === localOrigin) return originalFetch(input, options);
+  if (url.origin === localOrigin) {
+    if (quoteEnrichment && url.pathname === '/api/watchlist-ex') {
+      const secids = (url.searchParams.get('secids') || '').split(',').filter(Boolean);
+      const map = Object.fromEntries(secids.filter(secid => quoteEnrichment[secid])
+        .map(secid => [secid, quoteEnrichment[secid]]));
+      return Response.json({ code: 0, map });
+    }
+    return originalFetch(input, options);
+  }
   if (listing && url.hostname.endsWith('.eastmoney.com') && url.pathname === '/api/qt/clist/get') {
     const size = Math.min(100, Number(url.searchParams.get('pz')));
     const start = (Number(url.searchParams.get('pn')) - 1) * size;
