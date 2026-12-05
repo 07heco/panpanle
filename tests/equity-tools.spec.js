@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
-const { rebuildState, beijingDate } = require('../backend/modules/equity-rebuild');
+const { rebuildState, rebuildSettledState, beijingDate } = require('../backend/modules/equity-rebuild');
 
 test('user report includes rotated account events', () => {
   const fs = require('node:fs');
@@ -55,6 +55,31 @@ test('rebuild excludes the current day unless settlement is explicitly allowed',
   const value = { equity: [], intraday: [{ t: Date.parse('2026-12-03T01:00:00Z'), v: 101 }] };
   expect(rebuildState(value, { today: '2026-12-03' })).toMatchObject({ changed: false, added: 0 });
   expect(rebuildState(value, { today: '2026-12-03', allowToday: true })).toMatchObject({ changed: true, added: 1 });
+});
+
+test('settled rebuild corrects legacy points, expires old pending orders and adds the closed day', async () => {
+  const value = {
+    cash: 90,
+    positions: { '1.600000': { shares: 10, price: 10, mktValue: 100 } },
+    pending: [{ id: 'old', t: Date.parse('2026-12-03T11:00:00+08:00'), side: 'B', secid: '1.600000', price: 1, shares: 10, frozen: 10 }],
+    orders: [],
+    trades: [],
+    equity: [{ d: '2026-12-03', v: 100, calc: true }],
+    intraday: [],
+  };
+  const result = await rebuildSettledState(value, {
+    today: '2026-12-04', allowToday: true, expireThroughToday: true,
+    resolveClose: async secid => secid === '1.000001'
+      ? { '2026-12-04': 1 }
+      : { '2026-12-03': 12, '2026-12-04': 13 },
+  });
+  expect(result).toMatchObject({ changed: true, expired: 1, settledDays: ['2026-12-03', '2026-12-04'] });
+  expect(value.pending).toEqual([]);
+  expect(value.orders[0]).toMatchObject({ status: '未成交', fee: 0 });
+  expect(value.equity).toEqual([
+    { d: '2026-12-03', v: 220, r: 120 / 220, calc: true, settled: true },
+    { d: '2026-12-04', v: 230, r: 130 / 230, settled: true },
+  ]);
 });
 
 test('doctor reports an isolated empty data directory as an actionable error', () => {

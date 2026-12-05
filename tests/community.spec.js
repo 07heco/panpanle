@@ -23,8 +23,9 @@ test('returns respect Beijing Monday, frozen cash and account privacy', async ({
   await post('trade/state', { token: owner, state: ledger });
   const saved = (await post('trade/getstate', { token: owner, performance: true })).performance;
   const ownerRanks = (await post('user/rank/list', { token: owner })).list;
+  const settledPerformance = tradePerformance(ledger, Date.now(), { dayMode: 'settled' });
   expect(ownerRanks.find(row => row.me)).toMatchObject({
-    total: saved.total, day: saved.day, week: saved.week, positions: ledger.positions,
+    total: saved.total, day: settledPerformance.day, week: saved.week, positions: ledger.positions,
   });
   const others = (await post('user/rank/list', { token: other })).list;
   expect(others.every(row => !Object.hasOwn(row, 'positions'))).toBe(true);

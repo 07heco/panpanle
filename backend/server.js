@@ -25,14 +25,25 @@ const { createMarketLight, isTradingSession } = require('./modules/market-overvi
 require('./modules/offline')(app, PROJECT_ROOT);
 if (process.env.PANPANLE_DISABLE_EQUITY_SCHEDULER !== '1') {
   const { createEquityScheduler } = require('./modules/equity-scheduler');
-  const { rebuildAll } = require('./modules/equity-rebuild');
+  const { rebuildAll, beijingDate } = require('./modules/equity-rebuild');
   const equityState = {};
   const dataDir = path.resolve(process.env.PANPANLE_DATA_DIR || path.join(PROJECT_ROOT, 'data'));
   const fs = require('node:fs');
   const logFile = path.join(dataDir, 'logs', 'equity-scheduler.log');
   createEquityScheduler({
     state: equityState,
-    rebuild: ({ write }) => rebuildAll(path.join(dataDir, 'state', 'trade'), { write, keepBackups: 3 }),
+    rebuild: ({ day, write }) => rebuildAll(path.join(dataDir, 'state', 'trade'), {
+      write, keepBackups: 3, today: day, allowToday: true, expireThroughToday: false,
+      resolveClose: async secid => {
+        const result = await klineResolve(secid, '101', 400);
+        const closes = {};
+        for (const point of result.list || []) {
+          const close = Number(point.close);
+          if (close > 0) closes[beijingDate(point.timestamp)] = close;
+        }
+        return closes;
+      },
+    }),
     lockPath: path.join(dataDir, '.equity-rebuild.lock'),
     log: entry => { fs.mkdirSync(path.dirname(logFile), { recursive: true }); fs.appendFileSync(logFile, JSON.stringify({ ts: Date.now(), ...entry }) + '\n'); },
   }).start();
