@@ -1,0 +1,63 @@
+{
+  "format": 1,
+  "kind": "ppl-users-export",
+  "exportedAt": "2026-12-04T00:00:00.000Z",
+  "users": [
+    {
+      "user": "test_user_01"
+    },
+    {
+      "user": "test_user_02"
+    },
+    {
+      "user": "test_user_03"
+    }
+  ],
+  "files": [
+    {
+      "rel": "trade/test_user_01.json",
+      "size": 9651,
+      "sha256": "e497a9c462993fd0702b46bebbd370c3d34cc3ed781226928ab699b687a9153a"
+    },
+    {
+      "rel": "boards/test_user_01.json",
+      "size": 665,
+      "sha256": "cf2b4f78b1ffe0df1a913902198ec2079dd603de6cdf1f7d50b7170ee951146d"
+    },
+    {
+      "rel": "trade/test_user_02.json",
+      "size": 25687,
+      "sha256": "c8ab0d0ba5dae8dc9e3d05510d7613829f4b1bb3fc972a42223b85cfb29f174d"
+    },
+    {
+      "rel": "boards/test_user_02.json",
+      "size": 665,
+      "sha256": "0d1fd4630a62736c24b43beb7a876c4da1534b21b0562c9ed8ef127b96ddcd4d"
+    },
+    {
+      "rel": "trade/test_user_03.json",
+      "size": 7407,
+      "sha256": "9b052b72d3b99eb1b7152879a0e48a002ff1d9ba86b8995ccdef7694898b5642"
+    },
+    {
+      "rel": "boards/test_user_03.json",
+      "size": 667,
+      "sha256": "05c8770fc2bea3581118163215ae1776b2b2ef152fb9c6359dc101575ae93f9a"
+    },
+    {
+      "rel": "recent/test_user_03.json",
+      "size": 225,
+      "sha256": "77d35c4da474410d60ad25e8d8305180d134f46c74be7ba4b40c1aff173ef46e"
+    },
+    {
+      "rel": "community-uploads/test-avatar.png",
+      "size": 298,
+      "sha256": "f554e425d55900bc14b9cdf61b40ddc2d0f221b4c47c61bdddc32a38a5b3bc5f"
+    },
+    {
+      "rel": "accounts.json",
+      "size": 891,
+      "sha256": "c9d74daad3158bcb93c5ee90994e2303c4487d4b6184e3e29d61612a3235a342"
+    }
+  ]
+}

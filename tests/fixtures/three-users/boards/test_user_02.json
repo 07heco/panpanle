@@ -1,0 +1,40 @@
+{
+  "boards": [
+    {
+      "id": "b_self",
+      "name": "自选组 1",
+      "kind": "list",
+      "stocks": [
+        {
+          "s": "1.688707",
+          "n": "振华新材"
+        },
+        {
+          "s": "1.688148",
+          "n": "芳源股份"
+        }
+      ]
+    },
+    {
+      "id": "__pos",
+      "name": "持仓",
+      "kind": "positions",
+      "stocks": []
+    },
+    {
+      "id": "b_focus",
+      "name": "自选组 2",
+      "kind": "list",
+      "stocks": []
+    },
+    {
+      "id": "__recent",
+      "name": "自选组 3",
+      "kind": "list",
+      "stocks": []
+    }
+  ],
+  "cur": "b_self",
+  "updated": 1796386504423,
+  "rev": 26
+}

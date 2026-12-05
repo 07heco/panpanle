@@ -1,8 +1,22 @@
 # 盘盘乐
 
+## 新手快速体验
+
+在 `盘盘乐` 目录使用 Node.js 22.12 及以上版本，推荐使用 Node.js 24 LTS。首次克隆后按下面顺序安装并启动演示环境：
+
+```powershell
+npm.cmd ci
+npm.cmd --prefix frontend ci
+npm.cmd --prefix backend ci
+npm.cmd run build:web
+npm.cmd run demo
+```
+
+`demo` 会在本地没有演示数据时自动导入固定种子到 `restored-data/demo-users/`，已有演示账户时复用；如果目标目录包含其他账户，命令会停止并保护原数据。演示账户为 `test_user_01`、`test_user_02`、`test_user_03`，统一使用测试密码 `PanPanle-Test-Only-2026!`。也可以运行 `npm.cmd run demo:setup` 只初始化数据，再运行 `npm.cmd run demo:start` 启动演示服务。演示数据与手动导入的 `restored-data/three-users/` 相互独立。
+
 ## 运行盘盘乐
 
-在 `盘盘乐` 目录使用 Node.js 22.12 及以上版本，推荐使用 Node.js 24 LTS。
+上面的 `npm.cmd start` 不会自动导入演示账户，仍按原有方式读取项目 `data/`。已有本地账户或正式数据时继续使用该命令。
 
 ```powershell
 npm.cmd ci
@@ -71,6 +85,31 @@ Windows 已安装 Edge 时测试可直接运行。其他环境先执行 `npx.cmd
 - 模拟盘审计写入账户数据目录下的 `state/trade/_audit.jsonl`，记录操作时间、账户摘要、操作类型及已知版本号。审计写入失败时服务端输出日志，存档接口仍以实际保存结果为准。
 - 旧版服务端存档按原用户名读取。旧文件名可能对应多个账户时，保留旧文件，分别初始化账户的独立存档。
 - 在服务停止写入期间，可用 `node scripts/account-backup.js backup data backup-data` 备份。用 `node scripts/account-backup.js restore backup-data restored-data` 恢复到新目录。通过 `PANPANLE_DATA_DIR` 指定要读取的数据目录。
+- 三用户测试导出可先用 `node scripts/import-user-data.js <导出目录> restored-data/three-users --dry-run` 预检，再去掉 `--dry-run` 写入新的本地目录。导入工具会校验清单、转换账户级存档和头像归属，不覆盖已有目录；会话、社区帖子和事件日志不会从导出包伪造恢复。隔离预览使用独立端口和缓存，避免与常规服务共用运行状态：
+
+```powershell
+$env:PANPANLE_DATA_DIR = (Join-Path (Get-Location) 'restored-data/three-users')
+$env:PANPANLE_CACHE_DIR = (Join-Path (Get-Location) 'restored-data/three-users-cache')
+$env:PANPANLE_DISABLE_EQUITY_SCHEDULER = '1'
+$env:PORT = '3001'
+npm.cmd start
+```
+
+结束服务后在同一 PowerShell 窗口清除以上变量，再启动常规服务。
+
+- 仓库内的三账户演示种子位于 `tests/fixtures/three-users/`，只包含脱敏后的测试账户、模拟交易、自选板块、最近浏览和通用头像。拉取仓库后如需使用这三个账户，先在项目根目录执行一次：
+
+```powershell
+node scripts/import-user-data.js tests/fixtures/three-users restored-data/three-users --dry-run
+node scripts/import-user-data.js tests/fixtures/three-users restored-data/three-users
+
+$env:PANPANLE_DATA_DIR = (Resolve-Path 'restored-data/three-users').Path
+$env:PANPANLE_CACHE_DIR = (Join-Path (Get-Location) 'restored-data/three-users-cache')
+$env:PANPANLE_DISABLE_EQUITY_SCHEDULER = '1'
+npm.cmd start
+```
+
+目标目录已存在时导入工具会拒绝覆盖，请先停止使用该目录的服务并另行备份或指定新的目标目录。测试账户为 `test_user_01`、`test_user_02`、`test_user_03`，统一使用测试密码 `PanPanle-Test-Only-2026!`；该密码只用于本地演示，不能用于生产账户。`tests/fixtures/three-users/` 由 Git 管理，`restored-data/three-users/` 是本地运行数据，继续被 `.gitignore` 排除。
 
 ## 本地数据配置
 

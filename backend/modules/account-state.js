@@ -307,4 +307,4 @@ function mountAccountState(app, directory, checkToken, accountNames) {
   return user => load('trade', user).value;
 }
 
-module.exports = { mountAccountState, readJson, writeJson };
+module.exports = { mountAccountState, readJson, writeJson, validTrade, validWatchlist };
