@@ -1,0 +1,14 @@
+{
+  "name": "panpanle-community-streaming",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Kafka bridge and result consumer for PanPanLe community analytics",
+  "scripts": {
+    "test": "node --test",
+    "bridge": "node event-bridge.js",
+    "consume": "node result-consumer.js"
+  },
+  "dependencies": {
+    "kafkajs": "^2.2.4"
+  }
+}

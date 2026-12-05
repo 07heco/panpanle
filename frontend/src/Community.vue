@@ -12,6 +12,7 @@ type Report = { id: string; key: string; postId: string; targetUser: string; use
 type Notification = { id: string; type: string; text: string; time: number; read: boolean };
 type AnalyticsPost = { id: string; text: string; likeCount: number; commentCount: number; score: number; time: number };
 type Analytics = { available: boolean; generatedAt?: number; engine?: string; scopes: { scopeKey: string; posts: number; comments: number; likes: number; participants: number; score: number }[]; hotPosts: AnalyticsPost[] };
+type RealtimeAnalytics = { enabled: boolean; available: boolean; generatedAt?: number; engine?: string; scopes: { scopeKey: string; windowStart: number; windowEnd: number; posts: number; comments: number; likes: number; participants: number }[] };
 const params = new URLSearchParams(location.search);
 const loginUrl = '/account/?' + new URLSearchParams({
   panel: 'login',
@@ -57,7 +58,10 @@ const follows = shallowRef<string[]>([]);
 const activityKind = shallowRef<'posts' | 'comments' | 'likes' | ''>('');
 const activity = shallowRef<{ text: string; time: number; kind: string }[]>([]);
 const analytics = shallowRef<Analytics>({ available: false, scopes: [], hotPosts: [] });
+const realtimeAnalytics = shallowRef<RealtimeAnalytics>({ enabled: false, available: false, scopes: [] });
 const selection = computed(() => ({ scope: scope.value, key: scope.value === 'all' ? '' : board.value }));
+const selectionReady = computed(() => selection.value.scope === 'all' || Boolean(selection.value.key));
+const selectionPrompt = computed(() => scope.value === 'stock' ? '请输入证券代码' : '请选择板块');
 function groupComments(comments: Comment[]) {
   const byId = new Map(comments.map(comment => [comment.id, comment]));
   const rootIdFor = (id: string) => {
@@ -98,7 +102,9 @@ const commentThreads = computed(() => {
 let listRequest = 0;
 let boardRequest = 0;
 let notificationTimer = 0;
+let realtimeAnalyticsTimer = 0;
 let analyticsRequest = 0;
+let realtimeAnalyticsRequest = 0;
 
 async function refresh(append = false) {
   if (append && !nextCursor.value) return;
@@ -163,11 +169,40 @@ async function refreshFollows() {
 
 async function refreshAnalytics() {
   const request = ++analyticsRequest;
+  if (!selectionReady.value) {
+    analytics.value = { available: false, scopes: [], hotPosts: [] };
+    return;
+  }
   try {
     const result = await accountRequest<Analytics>('community/analytics', selection.value);
     if (request === analyticsRequest) analytics.value = result;
   } catch {
     if (request === analyticsRequest) analytics.value = { available: false, scopes: [], hotPosts: [] };
+  }
+}
+
+function setRealtimeAnalyticsPolling(enabled: boolean) {
+  window.clearInterval(realtimeAnalyticsTimer);
+  realtimeAnalyticsTimer = enabled && Boolean(token.value) && selectionReady.value
+    ? window.setInterval(() => void refreshRealtimeAnalytics(true), 30000)
+    : 0;
+}
+
+async function refreshRealtimeAnalytics(keepCurrent = false) {
+  const request = ++realtimeAnalyticsRequest;
+  if (!keepCurrent) realtimeAnalytics.value = { enabled: realtimeAnalytics.value.enabled, available: false, scopes: [] };
+  try {
+    const result = await accountRequest<RealtimeAnalytics>('community/realtime-analytics', selection.value);
+    if (request === realtimeAnalyticsRequest) {
+      realtimeAnalytics.value = result;
+      setRealtimeAnalyticsPolling(result.enabled);
+    }
+  } catch {
+    if (request === realtimeAnalyticsRequest) {
+      const enabled = Boolean(token.value);
+      realtimeAnalytics.value = { enabled, available: false, scopes: [] };
+      setRealtimeAnalyticsPolling(enabled);
+    }
   }
 }
 
@@ -358,6 +393,7 @@ function accountChanged() {
   files.value = [];
   message.value = '';
   void refresh();
+  void refreshRealtimeAnalytics();
 }
 
 watch(selection, () => {
@@ -368,11 +404,13 @@ watch(selection, () => {
   editingPost.value = editText.value = '';
   void refresh();
   void refreshAnalytics();
+  void refreshRealtimeAnalytics();
 });
 onMounted(() => {
   void changeScope();
   void refresh();
   void refreshAnalytics();
+  void refreshRealtimeAnalytics();
   void refreshReports();
   void refreshNotifications();
   void refreshFollows();
@@ -383,7 +421,9 @@ onBeforeUnmount(() => {
   listRequest++;
   boardRequest++;
   analyticsRequest++;
+  realtimeAnalyticsRequest++;
   window.clearInterval(notificationTimer);
+  window.clearInterval(realtimeAnalyticsTimer);
   document.removeEventListener('panpanle:account-changed', accountChanged);
 });
 </script>
@@ -394,7 +434,6 @@ onBeforeUnmount(() => {
       <div>
         <span class="eyebrow"><i aria-hidden="true"></i> PANPANLE COMMUNITY</span>
         <h2>市场观点，<em>有据可依</em></h2>
-        <p>围绕个股、行业与地区，和真实投资者交流每一个关键判断。</p>
         <p>围绕个股、行业与地区，和真实投资者交流每一个关键判断。</p>
       </div>
       <button v-if="token" class="icon-button" type="button" aria-label="刷新帖子" :disabled="busy || loading" @click="() => refresh()"><span aria-hidden="true">↻</span></button>
@@ -447,7 +486,9 @@ onBeforeUnmount(() => {
       <section class="analytics-panel" aria-labelledby="community-analytics-title">
         <header class="analytics-header"><div><span class="analytics-kicker">COMMUNITY PULSE</span><h3 id="community-analytics-title">社区热度</h3></div>
           <span v-if="analytics.available" class="analytics-updated">更新于 {{ displayPostTime(analytics.generatedAt || 0) }}</span></header>
-        <p v-if="!analytics.available" class="analytics-empty">分析数据尚未生成</p>
+        <p v-if="!selectionReady" class="analytics-empty">{{ selectionPrompt }}后查看社区热度</p>
+        <p v-else-if="!analytics.available" class="analytics-empty">分析数据尚未生成</p>
+        <p v-else-if="!analytics.scopes.length" class="analytics-empty">当前范围暂无社区热度</p>
         <template v-else>
           <dl v-for="item in analytics.scopes" :key="item.scopeKey" class="analytics-metrics">
             <div><dt>帖子</dt><dd>{{ item.posts }}</dd></div><div><dt>评论</dt><dd>{{ item.comments }}</dd></div>
@@ -461,6 +502,20 @@ onBeforeUnmount(() => {
             </article>
           </div>
         </template>
+      </section>
+      <section v-if="realtimeAnalytics.enabled" class="analytics-panel realtime-panel" aria-labelledby="community-realtime-title">
+        <header class="analytics-header"><div><span class="analytics-kicker">KAFKA · FLINK</span><h3 id="community-realtime-title">实时互动</h3></div>
+          <span v-if="realtimeAnalytics.available && realtimeAnalytics.generatedAt" class="analytics-updated">5 分钟窗口 · 更新于 {{ displayPostTime(realtimeAnalytics.generatedAt) }}</span></header>
+        <p v-if="!selectionReady" class="analytics-empty">{{ selectionPrompt }}后查看实时互动</p>
+        <p v-else-if="!realtimeAnalytics.available" class="analytics-empty">实时分析暂不可用</p>
+        <dl v-else-if="realtimeAnalytics.scopes.length" class="analytics-metrics realtime-metrics">
+          <div><dt>发帖</dt><dd>{{ realtimeAnalytics.scopes[0].posts }}</dd></div>
+          <div><dt>评论</dt><dd>{{ realtimeAnalytics.scopes[0].comments }}</dd></div>
+          <div><dt>点赞</dt><dd>{{ realtimeAnalytics.scopes[0].likes }}</dd></div>
+          <div><dt>参与用户</dt><dd>{{ realtimeAnalytics.scopes[0].participants }}</dd></div>
+        </dl>
+        <p v-if="realtimeAnalytics.available && realtimeAnalytics.scopes.length" class="realtime-window">统计窗口 {{ displayPostTime(realtimeAnalytics.scopes[0].windowStart) }} 至 {{ displayPostTime(realtimeAnalytics.scopes[0].windowEnd) }}</p>
+        <p v-else-if="realtimeAnalytics.available" class="analytics-empty">当前范围暂无实时互动</p>
       </section>
       <template v-if="scope === 'all' || board">
         <div class="feed-controls">
@@ -647,6 +702,7 @@ textarea { width: 100%; resize: vertical; }
   .comment-send { min-height: 44px; }
   .comment-cancel { min-height: 44px; padding-inline: 6px; }
   .analytics-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .realtime-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .analytics-post { grid-template-columns: 24px 1fr; }
   .analytics-post small { grid-column: 2; }
 }
@@ -663,6 +719,10 @@ textarea { width: 100%; resize: vertical; }
 .analytics-metrics dt { color: #8193a7; font-size: 11px; }
 .analytics-metrics dd { margin: 2px 0 0; color: #e3ebf4; font-size: 18px; font-weight: 700; }
 .analytics-metrics .heat-score dd { color: #f1c75b; }
+.realtime-panel { border-color: #315b58; }
+.realtime-panel .analytics-kicker { color: #63c9a9; }
+.realtime-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.realtime-window { margin: 10px 0 0; color: #8193a7; font-size: 11px; }
 .analytics-hot { margin-top: 14px; }
 .analytics-hot > strong { color: #bac8d6; font-size: 12px; }
 .analytics-post { display: grid; grid-template-columns: 28px 1fr auto; gap: 8px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid #273547; }

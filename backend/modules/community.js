@@ -3,6 +3,7 @@ const { randomUUID, createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { readJson, writeJson } = require('./account-state');
+const { readRealtimeStats } = require('./community-realtime');
 
 const maxImageBytes = 5 * 1024 * 1024;
 const imageName = /^[a-f0-9-]{36}\.(png|jpg|gif|webp)$/;
@@ -149,6 +150,9 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
     if (scope === 'stock' && /^\d{1,2}\.\d{6}$/.test(key)) return 'stock:' + key;
     if (['industry', 'region'].includes(scope) && /^(BK\d+|(?:hangye|diyu)_[\w]+)$/i.test(key)) return scope + ':' + key;
     throw new Error('请选择有效的社区范围');
+  }
+  function hasUnselectedScope(body) {
+    return ['stock', 'industry', 'region'].includes(body.scope) && !clip(body.key, 40);
   }
   const author = user => ({ nickname: accounts[user]?.profile?.nickname || '用户',
     avatar: accounts[user]?.profile?.avatar || '', deleted: Boolean(accounts[user]?.deletedAt) });
@@ -434,6 +438,25 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
       return post ? [{ ...decorate(post, user), score: item.score, commentCount: item.comments, likeCount: item.likes }] : [];
     });
     return { available: true, generatedAt: Number(payload.generatedAt) || 0, engine: String(payload.engine || ''), scopes, hotPosts };
+  });
+  route('community/realtime-analytics', body => {
+    if (process.env.PANPANLE_REALTIME_ANALYTICS !== '1') {
+      return { enabled: false, available: false, scopes: [], engine: '', generatedAt: 0 };
+    }
+    const payload = readRealtimeStats(path.join(directory, 'community-realtime-stats.json'));
+    if (!payload) return { enabled: true, available: false, scopes: [], engine: '', generatedAt: 0 };
+    if (hasUnselectedScope(body)) {
+      return { enabled: true, available: true, generatedAt: payload.generatedAt, engine: payload.engine, scopes: [] };
+    }
+    const key = bucket(body);
+    const scopeKey = key === 'all' ? 'all:all' : key;
+    return {
+      enabled: true,
+      available: true,
+      generatedAt: payload.generatedAt,
+      engine: payload.engine,
+      scopes: payload.scopes.filter(item => item.scopeKey === scopeKey),
+    };
   });
 }
 
