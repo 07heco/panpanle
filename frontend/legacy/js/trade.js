@@ -69,14 +69,13 @@ const Trade = {
   // 跨日处理：昨日的当日买入份额恢复可卖（T+1）
   newDay(state = this.state) {
     const today = this.todayStr();
-    let changed = false;
     for (const p of Object.values(state.positions || {})) {
-      if (p.t1Date && p.t1Date !== today) { p.todayBuy = 0; p.t1Date = null; changed = true; }
+      if (p.t1Date && p.t1Date !== today) { p.todayBuy = 0; p.t1Date = null; }
     }
     const pending = Array.isArray(state.pending) ? state.pending : [];
     const expired = pending.filter(order => Number.isFinite(Number(order.t))
       && this.marketClock(Number(order.t)).toISOString().slice(0, 10) < today);
-    if (!expired.length) return changed;
+    if (!expired.length) return false;
     state.pending = pending.filter(order => !expired.includes(order));
     if (!Array.isArray(state.orders)) state.orders = [];
     for (const order of expired.slice().reverse()) {
