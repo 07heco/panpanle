@@ -128,7 +128,7 @@ test('the classic profile address opens the working profile form', async ({ page
   const result = await (await request.post(appUrl + '/api/user/register', { data: { user: 'classic_profile_fix', hash } })).json();
   await page.addInitScript(token => localStorage.setItem('tdx_token', token), result.token);
   await useFixedMarket(page);
-  await page.goto(appUrl + '/?view=user&panel=profile');
+  await page.goto(appUrl + '/terminal/?view=user&panel=profile');
   await expect(page.getByRole('button', { name: '保存资料' })).toBeVisible();
 });
 
@@ -182,7 +182,7 @@ test('a poll cannot invalidate a pending order book response for the same stock'
 
 test('the trade entry requires login before exposing account values', async ({ page, appUrl }) => {
   await useFixedMarket(page);
-  await page.goto(appUrl + '/?view=user&panel=trade');
+  await page.goto(appUrl + '/terminal/?view=user&panel=trade');
   await expect(page.locator('#panel-login')).toBeVisible();
   await expect(page.locator('#acc-total')).toBeHidden();
 });
@@ -265,7 +265,7 @@ test('order feedback reflects server writes and failed reorders preserve the ori
   await confirm.click();
   await expect(status).toContainText('委托已提交');
   const original = (await getState()).pending[0];
-  await page.goto(appUrl + '/?view=user&panel=orders');
+  await page.goto(appUrl + '/terminal/?view=user&panel=orders');
   await page.getByRole('button', { name: '重新委托' }).click();
   await expect(price).toHaveValue('10');
   await price.fill('0');

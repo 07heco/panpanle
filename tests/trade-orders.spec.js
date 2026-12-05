@@ -25,8 +25,8 @@ test('cross-day pending orders become historical unfilled orders and release hol
   await page.clock.install({ time: new Date('2026-12-05T01:29:00+08:00') });
   await page.addInitScript(token => localStorage.setItem('tdx_token', token), registered.token);
   await useFixedMarket(page);
-  await page.goto(appUrl + '/?view=user&panel=orders');
-  await page.waitForFunction(() => Trade.sync.session?.ready);
+  await page.goto(appUrl + '/terminal/?view=user&panel=orders');
+  await page.waitForFunction(() => typeof Trade !== 'undefined' && Trade.sync.session?.ready);
   await expect.poll(() => page.evaluate(() => Trade.state.pending.length)).toBe(0);
   await expect.poll(() => page.evaluate(() => Trade.state.orders.length)).toBe(2);
 
@@ -61,8 +61,8 @@ test('historical orders fall back to Chinese names and matching trade fees', asy
   await page.clock.install({ time: new Date('2026-12-05T09:00:00+08:00') });
   await page.addInitScript(token => localStorage.setItem('tdx_token', token), registered.token);
   await useFixedMarket(page);
-  await page.goto(appUrl + '/?view=user&panel=orders');
-  await page.waitForFunction(() => Trade.sync.session?.ready);
+  await page.goto(appUrl + '/terminal/?view=user&panel=orders');
+  await page.waitForFunction(() => typeof Trade !== 'undefined' && Trade.sync.session?.ready);
   await page.locator('#order-subtabs button[data-opage="histOrders"]').click();
   await expect(page.locator('#orders-table tbody')).toContainText('天佑德酒');
   await expect(page.locator('#orders-table tbody')).toContainText('5.01');

@@ -83,7 +83,7 @@ appTest('event filters accept boolean strings and rotated logs remain queryable'
 
 appTest('classic account record panel displays the signed-in account summary and events', async ({ page, appUrl }) => {
   const user = '档案用户';
-  await page.goto(appUrl + '/?view=user&panel=login');
+  await page.goto(appUrl + '/terminal/?view=user&panel=login');
   await page.locator('#login-user').fill(user);
   await page.locator('#login-pwd').fill('profile-password');
   await page.locator('#register-submit').click();

@@ -31,8 +31,8 @@ test('monthly asset ranges use the natural month axis and the prior close only a
     { timestamp: Date.parse('2026-12-01T00:00:00Z'), date: '2026-12-01', close: 120 },
     { timestamp: Date.parse('2026-12-03T00:00:00Z'), date: '2026-12-03', close: 105 },
   ] } }));
-  await page.goto(appUrl + '/?view=user');
-  await page.waitForFunction(() => Trade.sync.session?.ready);
+  await page.goto(appUrl + '/terminal/?view=user');
+  await page.waitForFunction(() => typeof Trade !== 'undefined' && Trade.sync.session?.ready);
   await page.getByRole('region', { name: '账户服务' }).getByRole('button', { name: '资产分析' }).click();
   const dialog = page.getByRole('dialog', { name: '资产分析' });
   await expect(dialog.locator('#asset-return')).toHaveText('0.00%');
