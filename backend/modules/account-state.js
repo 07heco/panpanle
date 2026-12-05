@@ -158,7 +158,7 @@ function versionConflict(res, field, current) {
     revision: current.revision, [field]: current.value });
 }
 
-function mountAccountState(app, directory, checkToken, accountNames) {
+function mountAccountState(app, directory, checkToken, accountNames, importRecentBoardItems) {
   function auditTrade(user, action, revision, restoredFrom) {
     const folder = path.join(directory, 'state', 'trade');
     try {
@@ -200,8 +200,24 @@ function mountAccountState(app, directory, checkToken, accountNames) {
       if (!user) return res.json({ code: 1, msg: '会话已过期' });
       try {
         const current = load(kind, user);
+        let recentBoardMigrated = false;
+        let recentItems;
+        if (kind === 'watchlist' && typeof importRecentBoardItems === 'function' && Array.isArray(current.value)) {
+          const migrated = importRecentBoardItems(user, current.value);
+          if (migrated.changed) {
+            current.value = migrated.boards;
+            current.revision++;
+            writeJson(current.file, { revision: current.revision, value: current.value });
+            recentBoardMigrated = true;
+            recentItems = migrated.recentItems;
+          }
+        }
         const data = { code: 0, [field]: current.value };
         if (req.body.versioned || kind === 'watchlist') data.revision = current.revision;
+        if (recentBoardMigrated) {
+          data.recentMigrated = true;
+          data.recentItems = recentItems;
+        }
         if (kind === 'trade' && req.body.performance) data.performance = tradePerformance(current.value);
         if (current.legacyConflict) data.notice = '旧文件可能属于多个账户，已保留原文件。当前账户使用独立存档。';
         res.json(data);
@@ -216,8 +232,8 @@ function mountAccountState(app, directory, checkToken, accountNames) {
         auditTrade(user, 'reject-owner');
         return res.json({ code: 1, msg: '存档归属与当前账号不一致，请重新登录' });
       }
-      const value = req.body[field];
-      if (!validate(value)) return res.json({ code: 1, msg: '存档数据无效' });
+      const submitted = req.body[field];
+      if (!validate(submitted)) return res.json({ code: 1, msg: '存档数据无效' });
 
       try {
         const current = load(kind, user);
@@ -227,6 +243,16 @@ function mountAccountState(app, directory, checkToken, accountNames) {
         if (!legacyFirstWrite && expected !== current.revision) {
           if (kind === 'trade') auditTrade(user, 'reject-revision', current.revision);
           return versionConflict(res, field, current);
+        }
+        let value = submitted;
+        let recentBoardMigrated = false;
+        let recentItems;
+        if (kind === 'watchlist' && typeof importRecentBoardItems === 'function') {
+          const migrated = importRecentBoardItems(user, submitted);
+          value = migrated.boards;
+          recentBoardMigrated = migrated.changed;
+          recentItems = migrated.recentItems;
+          if (!validate(value)) return res.json({ code: 1, msg: '存档数据无效' });
         }
         const revision = current.revision + 1;
         if (kind === 'trade') {
@@ -251,7 +277,13 @@ function mountAccountState(app, directory, checkToken, accountNames) {
         } else {
           writeJson(current.file, { revision, value });
         }
-        res.json(legacyFirstWrite ? { code: 0 } : { code: 0, revision });
+        const result = legacyFirstWrite ? { code: 0 } : { code: 0, revision };
+        if (recentBoardMigrated) {
+          result.boards = value;
+          result.recentMigrated = true;
+          result.recentItems = recentItems;
+        }
+        res.json(result);
       } catch {
         if (kind === 'trade') auditTrade(user, 'save-failed');
         res.json({ code: 1, msg: '存档保存失败，请重试' });

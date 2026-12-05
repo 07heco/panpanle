@@ -33,7 +33,7 @@ class AccountSync {
   accept(session, result) {
     session.revision = result.revision;
     session.ready = true;
-    this.apply(result[this.field]);
+    this.apply(result[this.field], result);
   }
 
   async refresh() {
@@ -82,6 +82,7 @@ class AccountSync {
       }
       if (result.code !== 0) throw new Error(result.msg);
       session.revision = result.revision;
+      if (Object.hasOwn(result, this.field)) this.apply(result[this.field], result);
       if (session.pending === submitted) session.pending = null;
       wasSaved = true;
     } catch (error) {

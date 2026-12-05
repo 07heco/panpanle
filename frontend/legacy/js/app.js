@@ -50,8 +50,13 @@ const App = {
   // 数据结构：tdx_boards = [{id, name, stocks:[{s,n,t,c}]}]（t=标记文字 c=标记颜色）
   // 当前板块 id 存于 tdx_cur_board；旧 tdx_watchlist 首次自动迁移为默认板块「自选股」
   accountBoards: [],
-  boardsSync: new AccountSync('watchlist', 'boards', boards => {
+  boardsSync: new AccountSync('watchlist', 'boards', (boards, result) => {
     App.accountBoards = boards || [];
+    if (result?.recentMigrated) {
+      App.recentRequest = (App.recentRequest || 0) + 1;
+      App.recentItems = Array.isArray(result.recentItems) ? result.recentItems : [];
+      App.recentReady = true;
+    }
     App.renderWatchlist();
     if (typeof WlBoards !== 'undefined') WlBoards.renderChips();
   }),
@@ -64,6 +69,7 @@ const App = {
     return this.boardsSync.refresh();
   },
   async syncRecent(token) {
+    const request = this.recentRequest = (this.recentRequest || 0) + 1;
     this.recentReady = false;
     this.recentItems = [];
     if (!token) {
@@ -72,16 +78,19 @@ const App = {
     }
     try {
       const result = await API.recentGet(token);
-      if (result.code === 0 && UserMod.token() === token) this.recentItems = Array.isArray(result.list) ? result.list : [];
+      if (request === this.recentRequest && result.code === 0 && UserMod.token() === token) {
+        this.recentItems = Array.isArray(result.list) ? result.list : [];
+      }
     } catch (e) { /* 最近浏览失败不影响行情和自选 */ }
-    if (UserMod.token() === token) {
+    if (request === this.recentRequest && UserMod.token() === token) {
       this.recentReady = true;
       if (typeof WlBoards !== 'undefined') WlBoards.renderChips();
     }
   },
   getBoards() {
     if (this.boardsSync.session || (typeof UserMod !== 'undefined' && UserMod.token())) {
-      const boards = structuredClone(this.accountBoards);
+      const boards = structuredClone(this.accountBoards.filter(board =>
+        board.kind !== 'recent' && board.id !== '__recent' && String(board.name || '').trim() !== '最近浏览'));
       if (!boards.length) boards.push({ id: 'default', name: '自选股', stocks: [] });
       if (this.recentReady) boards.push({ id: '__recent', name: '最近浏览', kind: 'recent', stocks: structuredClone(this.recentItems).map(x => ({ s: x.s, n: x.n })) });
       const positions = typeof Trade !== 'undefined' ? Trade.state?.positions || {} : {};

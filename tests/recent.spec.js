@@ -1,3 +1,6 @@
+const { createHash } = require('node:crypto');
+const { mkdir, readFile, writeFile } = require('node:fs/promises');
+const path = require('node:path');
 const { test, expect, useFixedMarket } = require('./fixtures');
 
 async function register(request, appUrl, user) {
@@ -41,6 +44,66 @@ test('logged-in terminal exposes recent browsing as a read-only board', async ({
   await page.locator('#board-chips button:visible', { hasText: '最近浏览' }).click();
   await expect(page.locator('#watchlist-table')).toContainText('页面样本股');
   await expect(page.locator('#board-chips button:visible', { hasText: '最近浏览' })).toHaveClass(/active/);
+});
+
+test('legacy board named recent is merged into account history and shown once', async ({ page, request, appUrl }) => {
+  const token = await register(request, appUrl, 'recent_merge_user');
+  const post = async (route, data) => (await request.post(appUrl + '/api/' + route, { data })).json();
+
+  await post('recent/add', { token, secid: '0.100003', name: '最近记录' });
+  await post('recent/add', { token, secid: '0.100002', name: '最近记录' });
+  const saved = await post('watchlist/state', {
+    token,
+    revision: 0,
+    boards: [
+      { id: 'default', name: '自选股', stocks: [{ s: '0.100001', n: '自选股票' }] },
+      { id: 'b_old_recent', name: '最近浏览', stocks: [
+        { s: '0.100004', n: '旧记录一' },
+        { s: '0.100002', n: '重复记录' },
+        { s: '1.000001', n: '上证指数' },
+        { s: '0.100005', n: '旧记录二' },
+      ] },
+    ],
+  });
+  expect(saved).toMatchObject({ code: 0, recentMigrated: true, boards: [{ id: 'default' }] });
+
+  const boards = await post('watchlist/getstate', { token });
+  expect(boards.boards.map(board => board.id)).toEqual(['default']);
+  const reread = await post('watchlist/getstate', { token });
+  expect(reread.recentMigrated).toBeUndefined();
+  expect(reread.revision).toBe(boards.revision);
+  const recent = await post('recent/get', { token });
+  expect(recent.list.map(item => item.s)).toEqual(['0.100002', '0.100003', '0.100004', '0.100005']);
+  expect(recent.list[0].n).toBe('最近记录');
+
+  await useFixedMarket(page);
+  await page.addInitScript(value => localStorage.setItem('tdx_token', value), token);
+  await page.goto(appUrl + '/terminal/?view=analysis&secid=0.100001');
+  await expect(page.locator('#board-chips button:visible', { hasText: '最近浏览' })).toHaveCount(1);
+});
+
+test('stored legacy recent board migrates once on read and remains account-scoped', async ({ request, appUrl, appInstance }) => {
+  const token = await register(request, appUrl, 'recent_read_user');
+  const otherToken = await register(request, appUrl, 'recent_other_user');
+  const digest = createHash('sha256').update('recent_read_user').digest('hex');
+  const file = path.join(appInstance.dataDir, 'state', 'watchlist', digest + '.json');
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, JSON.stringify({ revision: 1, value: [
+    { id: 'default', name: '自选股', stocks: [] },
+    { id: 'b_old_recent', name: '最近浏览', stocks: [{ s: '0.100010', n: '旧数据个股' }] },
+  ] }));
+  const post = async (route, session) => (await request.post(appUrl + '/api/' + route, { data: { token: session } })).json();
+
+  const migrated = await post('watchlist/getstate', token);
+  expect(migrated).toMatchObject({ code: 0, revision: 2, recentMigrated: true, boards: [{ id: 'default' }] });
+  const persisted = JSON.parse(await readFile(file, 'utf8'));
+  expect(persisted.value).toEqual(migrated.boards);
+  expect((await post('recent/get', token)).list).toMatchObject([{ s: '0.100010', n: '旧数据个股' }]);
+  expect(await post('recent/get', otherToken)).toEqual({ code: 0, list: [] });
+
+  const reread = await post('watchlist/getstate', token);
+  expect(reread.recentMigrated).toBeUndefined();
+  expect(reread.revision).toBe(2);
 });
 
 test('positions board sorts by market value and shows derived holding fields without persisting it', async ({ page, request, appUrl }) => {
