@@ -96,3 +96,25 @@ test('manual refresh requests current region data again', async ({ page, appUrl 
   await page.getByRole('button', { name: '刷新行情' }).click();
   await expect.poll(() => liveRequests).toBe(2);
 });
+
+test('market overview refreshes every ten seconds during continuous trading', async ({ page, appUrl }) => {
+  await page.clock.install({ time: new Date('2026-12-07T13:05:00+08:00') });
+  await useFixedMarket(page);
+  let overviewRequests = 0;
+  await page.route('**/api/market/overview', route => {
+    overviewRequests++;
+    return route.fulfill({ json: {
+      code: 0, total: 1, listed: 1, up: 1, flat: 0, down: 0, avg: 1,
+      buckets: [], source: 'light', stale: false, ts: Date.now(), dataTs: Date.now(),
+    } });
+  });
+  await page.route('**/api/market/region', route => route.fulfill({ json: {
+    code: 0, source: 'sina', ts: Date.now(), list: [{ code: 'diyu_110000', name: '北京市', pct: 1 }],
+  } }));
+  await page.goto(appUrl + '/market/');
+  await expect.poll(() => overviewRequests).toBe(1);
+  await page.clock.fastForward(5000);
+  expect(overviewRequests).toBe(1);
+  await page.clock.fastForward(5000);
+  await expect.poll(() => overviewRequests).toBe(2);
+});

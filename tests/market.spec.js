@@ -55,6 +55,7 @@ async function mockRegions(page) {
 test('desktop map and ranking share data and open the quote board', async ({ page, appUrl }) => {
   await mockRegions(page);
   await page.goto(appUrl + '/market/');
+  await expect(page.getByText('地图边界来源：阿里云 DataV')).toHaveCount(0);
   const shape = page.getByRole('button', { name: '北京市' });
   await shape.click();
   await expect(page.getByText('北京市 0.50%', { exact: true }).last()).toBeVisible();
