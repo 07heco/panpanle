@@ -3,6 +3,7 @@ const { randomUUID, createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { readJson, writeJson } = require('./account-state');
+const { readRealtimeStats } = require('./community-realtime');
 
 const maxImageBytes = 5 * 1024 * 1024;
 const imageName = /^[a-f0-9-]{36}\.(png|jpg|gif|webp)$/;
@@ -434,6 +435,21 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
       return post ? [{ ...decorate(post, user), score: item.score, commentCount: item.comments, likeCount: item.likes }] : [];
     });
     return { available: true, generatedAt: Number(payload.generatedAt) || 0, engine: String(payload.engine || ''), scopes, hotPosts };
+  });
+  route('community/realtime-analytics', body => {
+    if (process.env.PANPANLE_REALTIME_ANALYTICS !== '1') {
+      return { available: false, scopes: [], engine: '', generatedAt: 0 };
+    }
+    const payload = readRealtimeStats(path.join(directory, 'community-realtime-stats.json'));
+    if (!payload) return { available: false, scopes: [], engine: '', generatedAt: 0 };
+    const key = bucket(body);
+    const scopeKey = key === 'all' ? 'all:all' : key;
+    return {
+      available: true,
+      generatedAt: payload.generatedAt,
+      engine: payload.engine,
+      scopes: payload.scopes.filter(item => item.scopeKey === scopeKey),
+    };
   });
 }
 
