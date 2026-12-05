@@ -526,7 +526,7 @@ const UserMod = {
     if (page === 'todayOrders' || page === 'histOrders') {
       const list = (Trade.state.orders || []).filter(o => isToday(o.t) === (page === 'todayOrders'));
       // 当日委托页：排队中的置顶显示（附撤单按钮）
-      const pend = page === 'todayOrders' ? (Trade.state.pending || []) : [];
+      const pend = page === 'todayOrders' ? (Trade.state.pending || []).filter(o => isToday(o.t)) : [];
       head = '<tr><th>时间</th><th>方向</th><th>代码</th><th>名称</th><th>委托价/成交价</th><th>数量(股)</th><th>金额</th><th>费用(元)</th><th>状态</th><th>操作</th></tr>';
       const pendRows = pend.map(o => `<tr>
         <td class="num">${timeStr(o.t)}</td>

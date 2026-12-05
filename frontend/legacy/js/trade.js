@@ -20,7 +20,7 @@ const Trade = {
       if (!PanpanleSession.token()) guest = JSON.parse(localStorage.getItem(this.KEY));
     } catch {}
     this.state = this.freshState(guest);
-    this.newDay();
+    if (this.newDay()) this.save();
   },
 
   canEdit() {
@@ -40,7 +40,7 @@ const Trade = {
 
   sync: new AccountSync('trade', 'state', value => {
     Trade.state = Trade.freshState(value);
-    Trade.newDay();
+    if (Trade.newDay()) Trade.save();
     Trade.render();
     UserMod.refreshAccount();
     UserMod.renderOrders();
@@ -69,9 +69,30 @@ const Trade = {
   // 跨日处理：昨日的当日买入份额恢复可卖（T+1）
   newDay(state = this.state) {
     const today = this.todayStr();
-    for (const p of Object.values(state.positions)) {
-      if (p.t1Date && p.t1Date !== today) { p.todayBuy = 0; p.t1Date = null; }
+    let changed = false;
+    for (const p of Object.values(state.positions || {})) {
+      if (p.t1Date && p.t1Date !== today) { p.todayBuy = 0; p.t1Date = null; changed = true; }
     }
+    const pending = Array.isArray(state.pending) ? state.pending : [];
+    const expired = pending.filter(order => Number.isFinite(Number(order.t))
+      && this.marketClock(Number(order.t)).toISOString().slice(0, 10) < today);
+    if (!expired.length) return changed;
+    state.pending = pending.filter(order => !expired.includes(order));
+    if (!Array.isArray(state.orders)) state.orders = [];
+    for (const order of expired.slice().reverse()) {
+      if (order.side === 'B') {
+        const frozen = Number.isFinite(Number(order.frozen))
+          ? Number(order.frozen)
+          : Number(order.price) * Number(order.shares) + this.calcFees(Number(order.price) * Number(order.shares), 'B').total;
+        state.cash += frozen;
+      } else {
+        const position = state.positions?.[order.secid];
+        if (position) position.frozen = Math.max((position.frozen || 0) - order.shares, 0);
+      }
+      state.orders.unshift({ t: order.t, orderId: order.id, side: order.side, secid: order.secid,
+        name: order.name, price: order.price, shares: order.shares, fee: 0, status: '未成交' });
+    }
+    return true;
   },
 
   // ===== 实盘规则工具 =====
