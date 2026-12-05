@@ -64,7 +64,8 @@ function sameOrder(entry, order) {
 }
 
 function isCancellation(entry, order) {
-  return entry.status === '已撤单' && sameOrder(entry, order) && entry.t === order.t && entry.price === order.price;
+  return (entry.status === '已撤单' || entry.status === '未成交')
+    && sameOrder(entry, order) && entry.t === order.t && entry.price === order.price;
 }
 
 function preservesTradeRecords(previous, next) {

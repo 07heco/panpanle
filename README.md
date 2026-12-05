@@ -115,7 +115,7 @@ npm.cmd start
 
 正式行情、账户和离线结果由运行环境提供。现有本地路径继续适用，可通过以下变量配置独立运行或联调环境。
 
-运行 `npm.cmd run data:status` 可检查离线榜单、历史行情和 Hadoop 输入是否已准备。上述大数据目录不纳入 Git：干净克隆后需要按运行环境提供对应目录；测试使用 `tests/fixtures/offline/`，不会依赖本机生产数据。缺少正式数据时，检查命令会明确返回错误，避免把空页面误判为功能完整。
+运行 `npm.cmd run data:status` 可检查本地证券名单缓存、离线榜单、历史行情和 Hadoop 输入是否已准备，并报告名单缓存的完整度与更新时间。上述大数据目录不纳入 Git：干净克隆后需要按运行环境提供对应目录；测试使用 `tests/fixtures/offline/`，不会依赖本机生产数据。缺少正式数据时，检查命令会明确返回错误，避免把空页面误判为功能完整。
 
 | 环境变量 | 用途 |
 | --- | --- |
@@ -127,8 +127,26 @@ npm.cmd start
 | `PANPANLE_HISTORY_URL` | 历史查询服务，默认 `http://127.0.0.1:8765` |
 | `PANPANLE_MYSQL_HISTORY_URL` | 可选的 MySQL 历史日线连接，格式为 `mysql://用户名:密码@主机:端口/库名` |
 
+历史查询沿用项目原有本机历史服务，通过 `PANPANLE_HISTORY_URL` 配置。证券名单和历史覆盖检查使用本地 JSON、索引及二进制文件。
+
 查看 BaoStock 历史分时需要能运行 `python`，并在该环境中安装 `baostock`。生成离线批次所需的 JDK 和 Hadoop 见 Hadoop 运行说明。
 
+## A 股证券名单与覆盖状态
+
+项目没有配置交易所机器可读名册或授权数据供应商。当前证券名单使用新浪沪市 `sh_a`、深市 `sz_a` 的完整分页，以及雪球北交所 `bj` 列表作为公开来源。接口报告数量会随上市状态变化；2026-12-05 检查时新浪报告沪市 2318 条、深市 2905 条，雪球报告北交所 358 条。这些数量是数据源自报值，不代表交易所权威核验结果。
+
+名单刷新会核对来源报告总数、分页长度、证券代码和同来源重复记录。完整公开来源名单保存在 `PANPANLE_CACHE_DIR/.equity-universe.json`，默认缓存目录为项目目录。`provider-complete` 表示公开来源分页和记录数校验通过，`stale` 表示当前刷新失败但仍有上次完整缓存，`partial` 表示没有可用的完整名单。证券是否在名单中不由现价是否为零决定。价格、涨跌幅、成交量、成交额和换手率分别按实际来源提供，缺失时保持不可用。
+
+本次全市场覆盖检查使用本地名单 JSON 和 `PANPANLE_MARKET_DATA_DIR` 中的日线索引、二进制文件。历史覆盖报告只读取这些本地文件，并要求名单快照已通过完整分页校验。
+
+从项目根目录运行以下命令，按名单、市场、日期范围和复权口径核对本地日线覆盖。`--from-date` 与 `--to-date` 可选，缺省时统计索引中的全部日期。
+
+```powershell
+python scripts/equity-history-coverage.py --universe .equity-universe.json --market-data market-data
+python scripts/equity-history-coverage.py --from-date 2025-01-01 --to-date 2025-12-31
+```
+
+报告中的 `missing` 表示所选日期范围内没有日线记录的当前有效证券。交易日历不在现有本地文件中，因此报告不会把周末、节假日或未交易日推断为缺失日线。
 ## MySQL 日线试点
 
 在独立 MySQL 实例的空库中执行 `backend/sql/daily-bars.sql`。脚本创建 `securities` 和 `daily_bars` 两张表。证券按市场和代码唯一识别，日线按证券、复权口径和交易日唯一识别。按证券与日期区间查询使用主键，按交易日查询使用专门的索引。

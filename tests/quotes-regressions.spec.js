@@ -124,6 +124,46 @@ test('a desktop cold start renders basic quotes while expanded fields are still 
   await expect(page.locator('#qb-table').getByText('回退板块')).toBeVisible();
 });
 
+test('the all-market board keeps listed securities without a usable quote', async ({ page, appUrl }) => {
+  await useFixedMarket(page);
+  await page.route('**/api/qb-snapshot', route => route.fulfill({ json: { code: 1 } }));
+  await page.route('**/api/list?*', route => route.fulfill({ json: {
+    code: 0,
+    source: 'sina+xueqiu',
+    total: 4,
+    membershipCoverage: 'provider-complete',
+    list: [
+      { f12: '600001', f13: 1, f14: '无报价样本', f2: null, f3: null, status: 'active' },
+      { f12: '600002', f13: 1, f14: '零价样本', f2: 0, f3: 0, status: 'active' },
+      { f12: '600003', f13: 1, f14: '正常报价样本', f2: 12, f3: 1, status: 'active' },
+      { f12: '600004', f13: 1, f14: '无效样本', f2: 8, f3: 1, status: 'inactive' },
+    ],
+    pagination: { source: 'sina+xueqiu', nextPage: null, complete: true, version: '2026-12-05T01:00:00.000Z' },
+  } }));
+
+  await page.goto(appUrl + '/terminal/');
+
+  const rows = page.locator('#qb-table tbody tr[data-secid]');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.filter({ hasText: '无报价样本' }).locator('td').nth(2)).toHaveText('--');
+  await expect(rows.filter({ hasText: '零价样本' }).locator('td').nth(2)).toHaveText('--');
+  await expect(rows.filter({ hasText: '正常报价样本' }).locator('td').nth(2)).toHaveText('12.00');
+  await expect(page.locator('#qb-coverage')).toHaveText('名单 公开来源分页已校验 · 报价可用 1/3');
+
+  await page.reload();
+  await expect(rows).toHaveCount(3);
+  await expect(rows.filter({ hasText: '无报价样本' })).toHaveCount(1);
+  await expect(page.locator('#qb-coverage')).toHaveText('名单 公开来源分页已校验 · 报价可用 1/3');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const coverageBounds = await page.locator('#qb-coverage').evaluate(element => {
+    const { left, right } = element.getBoundingClientRect();
+    return { left, right, viewportWidth: window.innerWidth };
+  });
+  expect(coverageBounds.left).toBeGreaterThanOrEqual(0);
+  expect(coverageBounds.right).toBeLessThanOrEqual(coverageBounds.viewportWidth);
+});
+
 test('quote rankings move the wide table to the bottom panel and keep scope on return', async ({ page, appUrl }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await useFixedMarket(page);

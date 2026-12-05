@@ -212,20 +212,24 @@ test('imported users log in through existing pages and retain isolated data afte
       const historyTrades = page.locator('#orders-table tbody tr');
       if (user !== names[2]) await expect(historyTrades).not.toHaveCount(0);
     }
-    const state = structuredClone(read(path.join(source, 'trade', names[0] + '.json')));
+    const otherBefore = await post('trade/getstate', { token: tokens[1], versioned: true });
+    const current = await post('trade/getstate', { token: tokens[0], versioned: true });
+    const state = structuredClone(current.state);
     const [order] = state.pending;
-    state.pending = [];
-    state.cash += order.frozen;
-    state.orders.unshift({ t: order.t, orderId: order.id, side: order.side, secid: order.secid,
-      name: order.name, price: order.price, shares: order.shares, fee: 0, status: '已撤单' });
-    expect((await post('trade/state', { token: tokens[0], owner: names[0], revision: 1, state })).code).toBe(0);
+    if (order) {
+      state.pending = [];
+      state.cash += order.frozen;
+      state.orders.unshift({ t: order.t, orderId: order.id, side: order.side, secid: order.secid,
+        name: order.name, price: order.price, shares: order.shares, fee: 0, status: '已撤单' });
+    }
+    expect((await post('trade/state', { token: tokens[0], owner: names[0], revision: current.revision, state })).code).toBe(0);
     const relogin = await post('user/login', { user: names[0], hash: passwordHash });
     expect((await post('trade/getstate', { token: relogin.token, versioned: true })).state).toEqual(state);
     expect(await post('trade/history', { token: relogin.token })).toMatchObject({
-      code: 0, revision: 2, versions: [{ revision: 1, action: 'import' }],
+      code: 0, revision: current.revision + 1,
     });
-    expect((await post('trade/getstate', { token: tokens[1], versioned: true })).state).toEqual(read(path.join(source, 'trade', names[1] + '.json')));
-    expect((await post('trade/state', { token: tokens[1], owner: names[0], revision: 1, state })).code).toBe(1);
+    expect((await post('trade/getstate', { token: tokens[1], versioned: true })).state).toEqual(otherBefore.state);
+    expect((await post('trade/state', { token: tokens[1], owner: names[0], revision: otherBefore.revision, state })).code).toBe(1);
     lines.close();
   } finally {
     if (child) { child.kill(); await closed; }

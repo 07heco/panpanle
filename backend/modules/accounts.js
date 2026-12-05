@@ -168,7 +168,7 @@ module.exports = function mountAccounts(app, root, resolveMinute = null) {
       let state;
       try { state = loadTrade(name); } catch { continue; }
       if (!state || account.deletedAt) continue;
-      const { total, day, week, all } = tradePerformance(state, now);
+      const { total, day, week, all } = tradePerformance(state, now, { dayMode: 'settled' });
       list.push({ nickname: account.profile?.nickname || name.slice(0, 1) + '***',
         avatar: account.profile?.avatar || '', me: name === me, total, day, week, all,
         ...(name === me ? { positions: state.positions || {} } : {}) });

@@ -321,8 +321,10 @@ const OfflinePage = {
     }
     const alternate = document.getElementById('dc-new-link');
     const onDataCenter = location.pathname === '/data-center/';
-    alternate.textContent = onDataCenter ? '旧版数据中心' : '打开数据中心';
-    alternate.href = (onDataCenter ? '/?view=offline&date=' : '/data-center/?date=') + encodeURIComponent(this.curDate);
+    if (alternate) {
+      alternate.textContent = onDataCenter ? '旧版数据中心' : '打开数据中心';
+      alternate.href = (onDataCenter ? '/?view=offline&date=' : '/data-center/?date=') + encodeURIComponent(this.curDate);
+    }
     document.getElementById('dc-history-link').href = '/history/?date=' + encodeURIComponent(this.curDate);
 
     meta.innerHTML = `计算任务 <b>${d.job || 'DailyTopN'}</b>` +

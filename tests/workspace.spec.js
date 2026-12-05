@@ -103,7 +103,8 @@ test('account retention modes share the session across pages and expire on sched
 test('combined history handles an offline service and supports day and stock queries after a retry', async ({ page, appUrl }) => {
   await useFixedMarket(page);
   await page.goto(appUrl + '/history/');
-  await expect(page.locator('#offline-view')).toBeVisible();
+  await expect(page.locator('#offline-view')).toBeHidden();
+  await expect(page.locator('#hh-status')).toBeVisible();
   // The real proxy is exercised with upstream networking disabled by the fixture.
   await expect(page.getByRole('alert')).toContainText('历史服务未响应');
   const dates = ['2026-11-26', '2026-11-27'];

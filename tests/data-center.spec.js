@@ -14,8 +14,10 @@ test('the data center URL and legacy page display the same summary and ordered r
     extractRanks(legacyTop),
     extractRanks(page.locator('#dc-bottom tbody tr[data-code]')),
   ]);
+  await expect(page.locator('.dc-sub')).toHaveCount(0);
+  await expect(page.locator('#dc-new-link')).toHaveCount(0);
 
-  await page.getByRole('link', { name: '打开数据中心' }).click();
+  await page.goto(appUrl + '/data-center/?date=20251112');
   await expect(page).toHaveURL(/\/data-center\/\?date=20251112$/);
   const tops = page.getByRole('region', { name: '涨幅榜', exact: true }).locator('tbody tr');
   const bottoms = page.getByRole('region', { name: '跌幅榜', exact: true }).locator('tbody tr');
@@ -25,7 +27,7 @@ test('the data center URL and legacy page display the same summary and ordered r
   expect(await page.locator('#dc-stats .dc-v').allTextContents()).toEqual(legacyStats);
   expect(await values(tops)).toEqual(legacyRanks[0]);
   expect(await values(bottoms)).toEqual(legacyRanks[1]);
-  await page.getByRole('link', { name: '旧版数据中心' }).click();
+  await page.goto(appUrl + '/?view=offline&date=20251112');
   await expect(page.locator('#offline-view')).toBeVisible();
   await expect(page.locator('#dc-date-label')).toHaveText('2025-11-12');
   await page.reload();

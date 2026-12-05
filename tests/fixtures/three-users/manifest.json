@@ -26,8 +26,8 @@
     },
     {
       "rel": "trade/test_user_02.json",
-      "size": 25687,
-      "sha256": "c8ab0d0ba5dae8dc9e3d05510d7613829f4b1bb3fc972a42223b85cfb29f174d"
+      "size": 25711,
+      "sha256": "da214082bad9a697feb85ed12d997aa1a6139b0d7c316133fb713d560dc2508c"
     },
     {
       "rel": "boards/test_user_02.json",

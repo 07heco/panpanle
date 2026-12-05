@@ -23,6 +23,7 @@ test('classic order confirmation accepts one order per dialog and keeps account 
 
   await page.locator('#btn-buy').click();
   await expect(page.locator('#modal-price')).toHaveValue('10');
+  await expect(page.locator('label[for="modal-code"]')).toHaveText('代码或名称');
   await page.route('**/api/search?*', route => route.fulfill({ json: { code: 0, list: [
     { secid: '1.000001', name: '上证指数' }, { secid: '1.600519', name: '贵州茅台' },
     { secid: '1.600000', name: '浦发银行' },
