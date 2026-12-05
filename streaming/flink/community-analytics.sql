@@ -1,5 +1,8 @@
 -- Flink SQL 1.19+.
 -- The bridge publishes only hashed users and validated community actions.
+-- Keep event de-duplication bounded; deliveries older than this retention may be counted again.
+SET 'table.exec.state.ttl' = '7 d';
+
 CREATE TABLE community_events (
   eventId STRING,
   eventTs BIGINT,
@@ -16,6 +19,14 @@ CREATE TABLE community_events (
   'scan.startup.mode' = 'earliest-offset',
   'format' = 'json'
 );
+
+CREATE VIEW unique_community_events AS
+SELECT eventTs, action, scopeKey, userHash, eventTime
+FROM (
+  SELECT *, ROW_NUMBER() OVER (PARTITION BY eventId ORDER BY eventTime) AS row_num
+  FROM community_events
+)
+WHERE row_num = 1;
 
 CREATE TABLE community_analytics (
   windowStart TIMESTAMP_LTZ(3),
@@ -38,5 +49,5 @@ SELECT window_start, window_end, scopeKey,
   SUM(CASE WHEN action = 'comment' THEN 1 ELSE 0 END),
   SUM(CASE WHEN action = 'like' THEN 1 ELSE 0 END),
   COUNT(DISTINCT userHash)
-FROM TABLE(TUMBLE(TABLE community_events, DESCRIPTOR(eventTime), INTERVAL '5' MINUTES))
+FROM TABLE(TUMBLE(TABLE unique_community_events, DESCRIPTOR(eventTime), INTERVAL '5' MINUTES))
 GROUP BY window_start, window_end, scopeKey;

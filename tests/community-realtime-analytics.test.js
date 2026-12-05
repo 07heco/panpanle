@@ -46,3 +46,10 @@ test('older windows cannot replace a newer scope result', () => {
   const older = mergeStats(newer, { scopeKey: 'all:all', windowStart: 1000, windowEnd: 2000, posts: 1 });
   assert.equal(older.scopes[0].posts, 3);
 });
+
+test('Flink analytics SQL de-duplicates event IDs before window aggregation', () => {
+  const sql = fs.readFileSync(path.join(__dirname, '..', 'streaming', 'flink', 'community-analytics.sql'), 'utf8');
+  assert.match(sql, /table\.exec\.state\.ttl/);
+  assert.match(sql, /ROW_NUMBER\(\) OVER \(PARTITION BY eventId ORDER BY eventTime\)/);
+  assert.match(sql, /TUMBLE\(TABLE unique_community_events/);
+});

@@ -15,6 +15,21 @@ function settings(env = process.env) {
   };
 }
 
+function processAnalyticsMessage(messageValue, stats, outputFile) {
+  let value;
+  try { value = JSON.parse(messageValue?.toString('utf8') || ''); }
+  catch { return stats; }
+
+  let nextStats;
+  try { nextStats = mergeStats(stats, value); }
+  catch (error) {
+    console.error('[community-result-consumer]', error.message);
+    return stats;
+  }
+  writeStats(outputFile, nextStats);
+  return nextStats;
+}
+
 async function run(options = {}) {
   const config = { ...settings(), ...options };
   const kafka = new Kafka({ clientId: config.clientId, brokers: config.brokers });
@@ -24,19 +39,11 @@ async function run(options = {}) {
   let stats = readStats(config.outputFile) || { version: 1, engine: 'flink-kafka', generatedAt: 0, scopes: [] };
   await consumer.run({
     eachMessage: async ({ message }) => {
-      let value;
-      try { value = JSON.parse(message.value?.toString('utf8') || ''); }
-      catch { return; }
-      try {
-        stats = mergeStats(stats, value);
-        writeStats(config.outputFile, stats);
-      } catch (error) {
-        console.error('[community-result-consumer]', error.message);
-      }
+      stats = processAnalyticsMessage(message.value, stats, config.outputFile);
     },
   });
 }
 
 if (require.main === module) run().catch(error => { console.error(error.message); process.exitCode = 1; });
 
-module.exports = { run, settings };
+module.exports = { processAnalyticsMessage, run, settings };

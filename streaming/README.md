@@ -37,7 +37,7 @@ npm.cmd --prefix streaming run consume
 
 Set `PANPANLE_REALTIME_ANALYTICS=1` when starting the main server to expose the optional `/api/user/community/realtime-analytics` endpoint. The endpoint is disabled by default.
 
-The first version reports five-minute interaction trends. It does not replace the existing snapshot-based hot-post analysis and does not ingest market quotes.
+The first version reports five-minute interaction trends. It does not replace the existing snapshot-based hot-post analysis and does not ingest market quotes. The bridge and Flink job use at-least-once delivery with event-ID de-duplication retained for seven days; this does not provide strict end-to-end exactly-once guarantees.
 
 ## Tests
 

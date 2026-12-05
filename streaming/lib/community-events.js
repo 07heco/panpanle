@@ -13,9 +13,9 @@ function hashUser(user, salt) {
   return crypto.createHmac('sha256', salt).update(user).digest('hex');
 }
 
-function createEventId(fileName, offset, line) {
+function createEventId(sourceIdentity, offset, line) {
   return crypto.createHash('sha256')
-    .update(fileName)
+    .update(sourceIdentity)
     .update(':')
     .update(String(offset))
     .update(':')
@@ -23,7 +23,7 @@ function createEventId(fileName, offset, line) {
     .digest('hex');
 }
 
-function normalizeCommunityEvent(line, fileName, offset, salt) {
+function normalizeCommunityEvent(line, sourceIdentity, offset, salt) {
   let value;
   try {
     value = JSON.parse(line);
@@ -39,7 +39,7 @@ function normalizeCommunityEvent(line, fileName, offset, salt) {
   if (!Number.isFinite(eventTime) || eventTime <= 0 || !user) return null;
 
   return {
-    eventId: createEventId(fileName, offset, line),
+    eventId: createEventId(sourceIdentity, offset, line),
     eventTs: eventTime,
     action: value.action,
     scope,
@@ -69,43 +69,56 @@ function listEventFiles(dataDir) {
 
 function readFileEvents(file, cursor, salt) {
   const fileStat = fs.statSync(file);
-  const buffer = fs.readFileSync(file);
   const previousOffset = Number(cursor?.offset) || 0;
   const identity = `${fileStat.dev}:${fileStat.ino}`;
   const replaced = cursor?.identity && cursor.identity !== identity;
+  if (!replaced && Number(cursor?.size) === fileStat.size && Number(cursor?.mtimeMs) === fileStat.mtimeMs) {
+    return { events: [], checkpoints: [], cursor: { identity, offset: previousOffset, size: fileStat.size, mtimeMs: fileStat.mtimeMs } };
+  }
+  const buffer = fs.readFileSync(file);
   const start = !replaced && previousOffset <= buffer.length ? previousOffset : 0;
   const remainder = buffer.subarray(start);
   const end = remainder.lastIndexOf(0x0a);
-  if (end < 0) return { events: [], cursor: { identity, offset: start, size: buffer.length } };
+  if (end < 0) return { events: [], checkpoints: [], cursor: { identity, offset: start, size: buffer.length, mtimeMs: fileStat.mtimeMs } };
 
   const complete = remainder.subarray(0, end + 1);
   const events = [];
+  const checkpoints = [];
   let offset = start;
   const lines = complete.toString('utf8').slice(0, -1).split('\n');
   for (const lineBuffer of lines) {
+    const nextOffset = offset + Buffer.byteLength(lineBuffer, 'utf8') + 1;
     if (lineBuffer) {
-      const event = normalizeCommunityEvent(lineBuffer, path.basename(file), offset, salt);
-      if (event) events.push(event);
+      const event = normalizeCommunityEvent(lineBuffer, identity, offset, salt);
+      if (event) {
+        events.push(event);
+        checkpoints.push({ identity, offset: nextOffset, size: nextOffset, mtimeMs: fileStat.mtimeMs });
+      }
     }
-    offset += Buffer.byteLength(lineBuffer, 'utf8') + 1;
+    offset = nextOffset;
   }
-  return { events, cursor: { identity, offset, size: buffer.length } };
+  return { events, checkpoints, cursor: { identity, offset, size: buffer.length, mtimeMs: fileStat.mtimeMs } };
 }
 
 function readNewCommunityEvents(dataDir, state, salt) {
   const files = listEventFiles(dataDir);
   const cursors = { ...(state?.files || {}) };
   const events = [];
+  const checkpoints = [];
   for (const file of files) {
     const name = path.basename(file);
     const stat = fs.statSync(file);
     const identity = `${stat.dev}:${stat.ino}`;
     const cursor = cursors[name] || Object.values(cursors).find(item => item?.identity === identity);
     const result = readFileEvents(file, cursor, salt);
+    for (let index = 0; index < result.events.length; index += 1) {
+      cursors[name] = result.checkpoints[index];
+      events.push(result.events[index]);
+      checkpoints.push({ version: 1, files: { ...cursors } });
+    }
     cursors[name] = result.cursor;
-    events.push(...result.events);
   }
-  return { events, state: { version: 1, files: cursors } };
+  return { events, checkpoints, state: { version: 1, files: cursors } };
 }
 
 module.exports = {

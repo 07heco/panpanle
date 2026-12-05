@@ -48,6 +48,7 @@ async function bridgeOnce({ producer, dataDir, cursorFile, topic, salt, batchSiz
         value: JSON.stringify(event),
       })),
     });
+    saveState(cursorFile, result.checkpoints[start + batch.length - 1]);
   }
   saveState(cursorFile, result.state);
   return { events: result.events.length, files: Object.keys(result.state.files).length };
