@@ -1509,7 +1509,7 @@ body.view-user #layout, body.view-user #quote-board { display: none; }
 .qb-hint { font-size: 11px; color: var(--dim); white-space: nowrap; }
 
 /* 行情报价栏目分组导航（与左侧自选股一致） */
-#qb-groups { flex: 0 0 auto; display: flex; gap: 4px; padding: 4px 10px; background: var(--panel); border-bottom: 1px solid var(--border); }
+#qb-groups { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 10px; background: var(--panel); border-bottom: 1px solid var(--border); }
 #qb-groups .wl-grp-tabs { display: flex; gap: 3px; overflow-x: auto; flex: 1; }
 #qb-groups .wl-grp-tabs::-webkit-scrollbar { height: 0; }
 #qb-groups button {
@@ -1683,7 +1683,8 @@ body.wl-dragging, body.wl-dragging * { cursor: grabbing !important; user-select:
 #watchlist-wrap tr[data-secid] { cursor: pointer; }
 
 /* 全A股行情：栏目导航条右侧「加载更多」按钮 */
-#qb-groups #qb-more { margin-left: auto; color: #ffb84d; border-color: rgba(234,179,8,.5); }
+#qb-groups #qb-coverage { margin-left: auto; color: var(--dim); font-size: 11px; white-space: normal; }
+#qb-groups #qb-more { color: #ffb84d; border-color: rgba(234,179,8,.5); }
 #qb-groups #qb-more:hover { color: #ffd08a; background: #1d2737; }
 #qb-groups #qb-more:disabled { color: var(--dim); border-color: var(--border); cursor: default; background: var(--panel2); }
 

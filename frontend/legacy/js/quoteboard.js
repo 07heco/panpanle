@@ -46,7 +46,7 @@ const AStockCache = {
   },
 
   // 行情块和完整标记在同一事务中替换。
-  async replace(secids, rows, epoch) {
+  async replace(secids, rows, epoch, membershipCoverage) {
     const st = await this._store('readwrite');
     const tx = st.transaction;
     st.clear();
@@ -55,7 +55,7 @@ const AStockCache = {
       const list = secids.slice(start, start + 300).map(s => ({ s, d: rows[s] || {} }));
       st.put({ k: 'c' + i, i, list });
     }
-    st.put({ k: 'meta', updatedAt: Date.now(), complete: true, total: secids.length, epoch });
+    st.put({ k: 'meta', updatedAt: Date.now(), complete: true, total: secids.length, epoch, membershipCoverage });
     await new Promise((res, rej) => {
       tx.oncomplete = () => res();
       tx.onerror = () => rej(tx.error);
@@ -358,16 +358,18 @@ const QuoteBoard = {
 
   // ===== 全A股行情：全市场（剔除退市/指数/债券），代码升序；虚拟滚动渲染 + IndexedDB 缓存 =====
   frozenW: 162,
-  CACHE_EPOCH: 20261202,             // 旧缓存可能存有被误判为完整的部分名单
+  CACHE_EPOCH: 20261205,             // 列表现在保留缺少行情的有效证券
   CACHE_FRESH_MS: 3 * 60 * 1000,     // 缓存 3 分钟内视为新鲜：直接秒开，不发任何请求
   qbNextPage: 1, qbTotal: 0, qbSecids: [], qbLoading: false,
-  qbComplete: false, qbSource: null, qbFails: 0, qbGen: 0, qbSnapshotStale: false, qbSnapshotRefreshing: false,
+  qbComplete: false, qbSource: null, qbUniverseVersion: null, qbMembershipCoverage: 'partial',
+  qbFails: 0, qbGen: 0, qbSnapshotStale: false, qbSnapshotRefreshing: false,
 
   async loadQuote(refresh = false) {
     const gen = ++this.qbGen;
     this.stopLive();
     this.qbNextPage = 1; this.qbTotal = 0; this.qbSecids = []; this.qbComplete = false;
-    this.qbSource = null; this.qbFails = 0; this.qbLoading = false; this.qbSnapshotStale = false;
+    this.qbSource = null; this.qbUniverseVersion = null; this.qbMembershipCoverage = 'partial';
+    this.qbFails = 0; this.qbLoading = false; this.qbSnapshotStale = false;
     this._qbSort = null;               // 重新加载恢复默认代码升序
     this._vbData = null;
     this.refreshSummary();
@@ -387,7 +389,7 @@ const QuoteBoard = {
 
     if (cached && cached.secids.length) {
       // 退市/长期无行情个股剔除（历史缓存里可能混有已退市股，如现价 0.00、名称含退/PT）
-      const aliveSecids = cached.secids.filter(s => !this.isDeadQuote(cached.map[s]));
+      const aliveSecids = cached.secids.filter(s => cached.map[s]?.status !== 'inactive');
       if (aliveSecids.length < cached.secids.length) {
         AStockCache.clear().catch(() => {});      // 清掉混有退市股的旧缓存，稍后走网络重拉
         cached = { secids: aliveSecids, map: cached.map, meta: null };
@@ -395,9 +397,11 @@ const QuoteBoard = {
       const age = Date.now() - ((cached.meta && cached.meta.updatedAt) || 0);
       // epoch 不匹配（服务端名单更新过，如摘牌股清理）→ 旧缓存作废，强制后台重拉
       const fresh = !!(!refresh && cached.meta?.complete && cached.meta.epoch === this.CACHE_EPOCH
+        && ['authoritative', 'provider-complete', 'stale'].includes(cached.meta.membershipCoverage)
         && cached.meta.total === aliveSecids.length && age < this.CACHE_FRESH_MS);
       this.qbSecids = cached.secids.slice();
       this.qbTotal = cached.secids.length;
+      this.qbMembershipCoverage = cached.meta?.membershipCoverage || 'partial';
       this.renderWideBoard(this.qbSecids, cached.map);
       if (fresh) {                       // 完整且新鲜：直接用缓存，零网络请求
         this.qbNextPage = null;
@@ -418,6 +422,8 @@ const QuoteBoard = {
       if (gen === this.qbGen && snap && snap.code === 0 && Array.isArray(snap.secids) && snap.secids.length > 100) {
         this.qbSecids = snap.secids;
         this.qbTotal = snap.total || snap.secids.length;
+        this.qbUniverseVersion = snap.universeCapturedAt || null;
+        this.qbMembershipCoverage = snap.membershipCoverage || (snap.universeComplete ? 'provider-complete' : 'partial');
         this.renderWideBoard(this.qbSecids, snap.rows || {});
         if (snap.complete === true && !refresh) {
           this.qbNextPage = null;
@@ -444,7 +450,7 @@ const QuoteBoard = {
   async persistSnapshotCache() {
     if (!this.qbComplete || !this.qbSecids.length || !this._vbData) return;
     try {
-      await AStockCache.replace(this.qbSecids, this._vbData.map, this.CACHE_EPOCH);
+      await AStockCache.replace(this.qbSecids, this._vbData.map, this.CACHE_EPOCH, this.qbMembershipCoverage);
     } catch (e) { /* 缓存写失败不影响展示 */ }
   },
 
@@ -496,22 +502,10 @@ const QuoteBoard = {
     else if (this.qbNextPage != null && !this.qbAutoGen) void this.autoLoadMore(this.qbGen);
   },
 
-  // 退市/摘牌个股判定（用于全A股表）：
-  // ① 名称含「退」/ 以 PT 开头（退市整理板，仍有报价）；
-  // ② 完全没有报价（f2 为 '-' 或 0）——摘牌、未上市新股、换股代码。
-  // 行情字段整体缺失时不动判（避免把缓存不完整的行误删）；ST/*ST 正常交易，不误杀。
-  isDeadQuote(d) {
-    if (!d || d.f2 == null || d.f2 === '') return false;
-    const p = typeof d.f2 === 'number' ? d.f2 : parseFloat(d.f2);
-    const name = String(d.f14 || d.name || '');
-    if (/退/.test(name) || /^PT/i.test(name)) return true;
-    return !isFinite(p) || p <= 0;
-  },
-
   // 分页基础行情直接渲染。扩展字段由 enrichQuotePage 合并。
-  // 过滤：只留沪深京 A 股（代码白名单），剔除指数/债券/退市（无行情/现价 0/名称含「退」或 PT）
+  // 名单状态决定是否保留证券，行情缺失只影响价格显示。
   async fetchQuotePage(page) {
-    const result = await API.list(Panels.fsAll, 'f12', page, 100, 0);
+    const result = await API.list(Panels.fsAll, 'f12', page, 100, 0, page > 1 ? this.qbUniverseVersion : null);
     if (result.code !== 0) throw new Error(result.msg || '基础行情暂不可用');
     const list = result.list || [];
     const total = result.total || 0;
@@ -522,15 +516,10 @@ const QuoteBoard = {
     };
     if (!list.length && !result.pagination) throw new Error('list empty');
     if (page > 1 && (progress.source !== this.qbSource ||
-      (progress.source === 'eastmoney' && total !== this.qbTotal))) throw new Error('行情名单变更');
+      (progress.source === 'eastmoney' && total !== this.qbTotal) ||
+      (this.qbUniverseVersion && progress.version !== this.qbUniverseVersion))) throw new Error('行情名单变更');
     const isA = s => s.f13 === 1 ? /^(60|68)/.test(s.f12) : /^(00|30|43|83|87|92)/.test(s.f12);
-    const keep = list.filter(s =>
-      isA(s)
-      && s.f2 !== '-' && s.f2 != null        // 无行情（退市 / 长期停牌）剔除
-      && +s.f2 !== 0                          // 现价 0.00（已退市/摘牌）剔除
-      && !/退/.test(s.f14 || '')              // 名称含「退」（退市整理期 / 已摘牌）剔除
-      && !/^PT/.test(s.f14 || '')             // PT 股（退市整理期）剔除
-    );
+    const keep = list.filter(s => isA(s) && s.status !== 'inactive');
     const seen = new Set(); const secids = [];
     keep.forEach(s => {
       const id = (s.f13 === 1 ? '1.' : '0.') + s.f12;
@@ -548,10 +537,12 @@ const QuoteBoard = {
       for (const id of secids) {
         if (!quotes[id]) continue;
         const present = Object.fromEntries(Object.entries(quotes[id]).filter(([, value]) => value != null && value !== '-'));
+        if (present.price != null && !(Number(present.price) > 0)) present.price = null;
         board.map[id] = { ...board.map[id], ...present };
       }
       if (this._qbSort) { this.applyQbSort(); this.vbRender(true); }
       else this.patchVisibleRows(secids, board.map);
+      if (this.kind === 'quote') this.updateMoreBtn();
     };
     board.enrichment = (board.enrichment || Promise.resolve()).then(run);
     await board.enrichment;
@@ -559,7 +550,13 @@ const QuoteBoard = {
 
   basicQuotes(list) {
     return Object.fromEntries(list.map(stock => {
-      const quote = { code: stock.f12, name: stock.f14, price: stock.f2, pct: stock.f3 };
+      const quote = {
+        code: stock.f12,
+        name: stock.f14,
+        status: stock.status || 'active',
+        price: Number(stock.f2) > 0 ? stock.f2 : null,
+        pct: stock.f3,
+      };
       for (const [name, field] of [['amount', 'f6'], ['turnover', 'f8'], ['volRatio', 'f10']]) {
         if (stock[field] != null && stock[field] !== '-') quote[name] = stock[field];
       }
@@ -592,6 +589,8 @@ const QuoteBoard = {
       this.qbNextPage = r.progress.nextPage;
       this.qbComplete = r.progress.complete === true && this.qbNextPage == null;
       this.qbSource = r.progress.source;
+      this.qbUniverseVersion = r.progress.version || this.qbUniverseVersion;
+      this.qbMembershipCoverage = r.membershipCoverage || (r.progress.complete ? 'provider-complete' : 'partial');
       this.qbFails = 0;
       if (page === 1) {
         this.qbSecids = add;
@@ -677,6 +676,7 @@ const QuoteBoard = {
       for (const id of Object.keys(quotes)) Object.assign(d.map[id] ||= {}, quotes[id]);
       this.refreshSummary();
       this.patchVisibleRows(slice.filter(id => quotes[id]), d.map);
+      this.updateMoreBtn();
     } catch (e) { /* 静默失败，下一轮再试 */ }
     finally { this._liveBusy = false; }
   },
@@ -719,6 +719,22 @@ const QuoteBoard = {
       });
       bar.appendChild(btn);
     }
+    let coverage = bar.querySelector('#qb-coverage');
+    if (!coverage) {
+      coverage = document.createElement('span');
+      coverage.id = 'qb-coverage';
+      coverage.setAttribute('role', 'status');
+      bar.insertBefore(coverage, btn);
+    }
+    const coverageLabel = {
+      authoritative: '权威名册已核验',
+      'provider-complete': '公开来源分页已校验',
+      stale: '名单缓存陈旧',
+      partial: '名单覆盖未确认',
+    }[this.qbMembershipCoverage] || '名单覆盖未知';
+    const loaded = this.qbSecids.length;
+    const available = Object.values(this._vbData?.map || {}).filter(row => Number(row.price) > 0).length;
+    coverage.textContent = `名单 ${coverageLabel} · 报价可用 ${available}/${loaded}${this.qbComplete ? '' : '（已载入）'}`;
     bar.classList.remove('hidden');
     btn.classList.remove('hidden');
     const shown = this.qbSecids.length;

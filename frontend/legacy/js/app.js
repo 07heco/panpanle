@@ -400,7 +400,9 @@ const App = {
       case 'pct':        return { text: fmtPct(v), cls: cls(v) };
       case 'pct0':       return { text: fmtNum(v) + '%', cls: '' };
       case 'chg':        return { text: fmtNum(v), cls: cls(v) };
-      case 'price':      return { text: fmtNum(v), cls: cmpClass(v, d.preClose) };
+      case 'price':      return +v > 0
+        ? { text: fmtNum(v), cls: cmpClass(v, d.preClose) }
+        : { text: '--', cls: 'na' };
       case 'plain':      return { text: fmtNum(v), cls: '' };
       case 'num':        return { text: fmtNum(v), cls: '' };
       case 'int':        return { text: String(Math.round(+v)), cls: '' };

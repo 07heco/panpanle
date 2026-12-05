@@ -126,22 +126,44 @@ test('data status reports prepared datasets and missing datasets explicitly', ()
   const os = require('node:os');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'panpanle-data-status-'));
   const offline = path.join(root, 'offline');
+  const cache = path.join(root, 'cache');
   const market = path.join(root, 'market');
   const hadoop = path.join(root, 'hadoop');
   fs.mkdirSync(path.join(offline, 'topn'), { recursive: true });
   fs.writeFileSync(path.join(offline, 'daily_stats.json'), JSON.stringify({ range: ['20250101', '20250102'] }));
   fs.writeFileSync(path.join(offline, 'topn', '2025.json'), '{}');
   fs.mkdirSync(path.join(market, 'index-day'), { recursive: true });
+  fs.mkdirSync(cache, { recursive: true });
   fs.writeFileSync(path.join(market, 'hist-day.idx.json'), '{}');
   fs.writeFileSync(path.join(market, 'hist-day.bin'), 'fixture');
+  const universe = {
+    schemaVersion: 1,
+    capturedAt: '2026-12-05T01:00:00.000Z',
+    membershipCoverage: 'provider-complete',
+    total: 1,
+    securities: [{ market: 'SH', code: '600001', name: '样本', status: 'active', source: 'sina-sh' }],
+  };
+  const universeFile = path.join(cache, '.equity-universe.json');
+  fs.writeFileSync(universeFile, JSON.stringify(universe));
   fs.mkdirSync(path.join(hadoop, 'year=2025'), { recursive: true });
   fs.writeFileSync(path.join(hadoop, 'year=2025', 'part-00000.csv'), 'fixture');
   fs.writeFileSync(path.join(hadoop, '_manifest.json'), JSON.stringify({ dataRange: ['20250101', '20250102'] }));
   const script = path.join(__dirname, '..', 'scripts', 'data-status.js');
-  const env = { ...process.env, PANPANLE_OFFLINE_DIR: offline, PANPANLE_MARKET_DATA_DIR: market, PANPANLE_HADOOP_INPUT_DIR: hadoop };
+  const env = { ...process.env, PANPANLE_CACHE_DIR: cache, PANPANLE_OFFLINE_DIR: offline,
+    PANPANLE_MARKET_DATA_DIR: market, PANPANLE_HADOOP_INPUT_DIR: hadoop };
   const ready = spawnSync(process.execPath, [script, '--json'], { encoding: 'utf8', env });
   expect(ready.status).toBe(0);
   expect(JSON.parse(ready.stdout).summary.err).toBe(0);
+  expect(JSON.parse(ready.stdout).items).toContainEqual(expect.objectContaining({
+    level: 'ok', name: '证券名单缓存', detail: expect.stringContaining(universe.capturedAt),
+  }));
+  fs.writeFileSync(universeFile, JSON.stringify({ ...universe, membershipCoverage: 'partial' }));
+  const invalidUniverse = spawnSync(process.execPath, [script, '--json'], { encoding: 'utf8', env });
+  expect(invalidUniverse.status).toBe(1);
+  expect(JSON.parse(invalidUniverse.stdout).items).toContainEqual(expect.objectContaining({
+    level: 'err', name: '证券名单缓存',
+  }));
+  fs.writeFileSync(universeFile, JSON.stringify(universe));
   fs.rmSync(path.join(market, 'hist-day.bin'));
   const missing = spawnSync(process.execPath, [script, '--json'], { encoding: 'utf8', env });
   expect(missing.status).toBe(1);
