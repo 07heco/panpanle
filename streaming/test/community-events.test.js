@@ -79,3 +79,19 @@ test('bridge persists a cursor only after Kafka accepts the batch', async () => 
   assert.equal(retry[0].messages.length, 1);
   fs.rmSync(directory, { recursive: true, force: true });
 });
+
+test('bridge limits Kafka sends to the configured batch size', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'panpanle-events-'));
+  const dataFile = path.join(directory, 'user-events.jsonl');
+  const rows = Array.from({ length: 3 }, (_, index) => JSON.stringify({
+    ts: 1000 + index, event: 'community', action: 'post', user: 'alice', scope: 'all', postId: String(index),
+  })).join('\n') + '\n';
+  fs.writeFileSync(dataFile, rows);
+  const batches = [];
+  await bridgeOnce({
+    producer: { send: async request => batches.push(request.messages) },
+    dataDir: directory, cursorFile: path.join(directory, 'cursor.json'), topic: 'community.events.v1', salt, batchSize: 2,
+  });
+  assert.deepEqual(batches.map(batch => batch.length), [2, 1]);
+  fs.rmSync(directory, { recursive: true, force: true });
+});

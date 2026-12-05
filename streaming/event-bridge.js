@@ -15,6 +15,7 @@ function settings(env = process.env) {
     cursorFile: path.resolve(env.PANPANLE_STREAM_CURSOR_FILE || path.join(dataDir, 'streaming', 'community-events.cursor.json')),
     salt: env.PANPANLE_STREAM_USER_SALT || '',
     pollMs: Math.max(250, Number(env.PANPANLE_STREAM_POLL_MS) || 1000),
+    batchSize: Math.max(1, Number(env.PANPANLE_STREAM_BATCH_SIZE) || 500),
   };
 }
 
@@ -35,13 +36,14 @@ function saveState(file, state) {
   fs.renameSync(temporary, file);
 }
 
-async function bridgeOnce({ producer, dataDir, cursorFile, topic, salt }) {
+async function bridgeOnce({ producer, dataDir, cursorFile, topic, salt, batchSize = 500 }) {
   const state = loadState(cursorFile);
   const result = readNewCommunityEvents(dataDir, state, salt);
-  if (result.events.length) {
+  for (let start = 0; start < result.events.length; start += batchSize) {
+    const batch = result.events.slice(start, start + batchSize);
     await producer.send({
       topic,
-      messages: result.events.map(event => ({
+      messages: batch.map(event => ({
         key: event.scopeKey,
         value: JSON.stringify(event),
       })),

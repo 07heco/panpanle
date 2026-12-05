@@ -40,3 +40,9 @@ test('malformed realtime files are treated as unavailable', () => {
   assert.equal(readStats(file), null);
   fs.rmSync(directory, { recursive: true, force: true });
 });
+
+test('older windows cannot replace a newer scope result', () => {
+  const newer = mergeStats(null, { scopeKey: 'all:all', windowStart: 2000, windowEnd: 3000, posts: 3 });
+  const older = mergeStats(newer, { scopeKey: 'all:all', windowStart: 1000, windowEnd: 2000, posts: 1 });
+  assert.equal(older.scopes[0].posts, 3);
+});

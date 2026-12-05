@@ -47,7 +47,8 @@ function mergeStats(previous, message) {
   const normalized = normalizeAnalyticsMessage(message);
   if (!normalized) throw new Error('invalid analytics message');
   const scopes = new Map((previous?.scopes || []).map(item => [item.scopeKey, item]));
-  scopes.set(normalized.scopeKey, normalized);
+  const current = scopes.get(normalized.scopeKey);
+  if (!current || normalized.windowEnd >= current.windowEnd) scopes.set(normalized.scopeKey, normalized);
   return {
     version: 1,
     engine: 'flink-kafka',
