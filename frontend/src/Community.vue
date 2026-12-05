@@ -12,6 +12,7 @@ type Report = { id: string; key: string; postId: string; targetUser: string; use
 type Notification = { id: string; type: string; text: string; time: number; read: boolean };
 type AnalyticsPost = { id: string; text: string; likeCount: number; commentCount: number; score: number; time: number };
 type Analytics = { available: boolean; generatedAt?: number; engine?: string; scopes: { scopeKey: string; posts: number; comments: number; likes: number; participants: number; score: number }[]; hotPosts: AnalyticsPost[] };
+type RealtimeAnalytics = { enabled: boolean; available: boolean; generatedAt?: number; engine?: string; scopes: { scopeKey: string; windowStart: number; windowEnd: number; posts: number; comments: number; likes: number; participants: number }[] };
 const params = new URLSearchParams(location.search);
 const loginUrl = '/account/?' + new URLSearchParams({
   panel: 'login',
@@ -57,6 +58,7 @@ const follows = shallowRef<string[]>([]);
 const activityKind = shallowRef<'posts' | 'comments' | 'likes' | ''>('');
 const activity = shallowRef<{ text: string; time: number; kind: string }[]>([]);
 const analytics = shallowRef<Analytics>({ available: false, scopes: [], hotPosts: [] });
+const realtimeAnalytics = shallowRef<RealtimeAnalytics>({ enabled: false, available: false, scopes: [] });
 const selection = computed(() => ({ scope: scope.value, key: scope.value === 'all' ? '' : board.value }));
 function groupComments(comments: Comment[]) {
   const byId = new Map(comments.map(comment => [comment.id, comment]));
@@ -99,6 +101,7 @@ let listRequest = 0;
 let boardRequest = 0;
 let notificationTimer = 0;
 let analyticsRequest = 0;
+let realtimeAnalyticsRequest = 0;
 
 async function refresh(append = false) {
   if (append && !nextCursor.value) return;
@@ -168,6 +171,17 @@ async function refreshAnalytics() {
     if (request === analyticsRequest) analytics.value = result;
   } catch {
     if (request === analyticsRequest) analytics.value = { available: false, scopes: [], hotPosts: [] };
+  }
+}
+
+async function refreshRealtimeAnalytics() {
+  const request = ++realtimeAnalyticsRequest;
+  realtimeAnalytics.value = { enabled: realtimeAnalytics.value.enabled, available: false, scopes: [] };
+  try {
+    const result = await accountRequest<RealtimeAnalytics>('community/realtime-analytics', selection.value);
+    if (request === realtimeAnalyticsRequest) realtimeAnalytics.value = result;
+  } catch {
+    if (request === realtimeAnalyticsRequest) realtimeAnalytics.value = { enabled: true, available: false, scopes: [] };
   }
 }
 
@@ -358,6 +372,7 @@ function accountChanged() {
   files.value = [];
   message.value = '';
   void refresh();
+  void refreshRealtimeAnalytics();
 }
 
 watch(selection, () => {
@@ -368,11 +383,13 @@ watch(selection, () => {
   editingPost.value = editText.value = '';
   void refresh();
   void refreshAnalytics();
+  void refreshRealtimeAnalytics();
 });
 onMounted(() => {
   void changeScope();
   void refresh();
   void refreshAnalytics();
+  void refreshRealtimeAnalytics();
   void refreshReports();
   void refreshNotifications();
   void refreshFollows();
@@ -383,6 +400,7 @@ onBeforeUnmount(() => {
   listRequest++;
   boardRequest++;
   analyticsRequest++;
+  realtimeAnalyticsRequest++;
   window.clearInterval(notificationTimer);
   document.removeEventListener('panpanle:account-changed', accountChanged);
 });
@@ -461,6 +479,19 @@ onBeforeUnmount(() => {
             </article>
           </div>
         </template>
+      </section>
+      <section v-if="realtimeAnalytics.enabled" class="analytics-panel realtime-panel" aria-labelledby="community-realtime-title">
+        <header class="analytics-header"><div><span class="analytics-kicker">KAFKA · FLINK</span><h3 id="community-realtime-title">实时互动</h3></div>
+          <span v-if="realtimeAnalytics.available && realtimeAnalytics.generatedAt" class="analytics-updated">5 分钟窗口 · 更新于 {{ displayPostTime(realtimeAnalytics.generatedAt) }}</span></header>
+        <p v-if="!realtimeAnalytics.available" class="analytics-empty">实时分析暂不可用</p>
+        <dl v-else-if="realtimeAnalytics.scopes.length" class="analytics-metrics realtime-metrics">
+          <div><dt>发帖</dt><dd>{{ realtimeAnalytics.scopes[0].posts }}</dd></div>
+          <div><dt>评论</dt><dd>{{ realtimeAnalytics.scopes[0].comments }}</dd></div>
+          <div><dt>点赞</dt><dd>{{ realtimeAnalytics.scopes[0].likes }}</dd></div>
+          <div><dt>参与用户</dt><dd>{{ realtimeAnalytics.scopes[0].participants }}</dd></div>
+        </dl>
+        <p v-if="realtimeAnalytics.available && realtimeAnalytics.scopes.length" class="realtime-window">统计窗口 {{ displayPostTime(realtimeAnalytics.scopes[0].windowStart) }} 至 {{ displayPostTime(realtimeAnalytics.scopes[0].windowEnd) }}</p>
+        <p v-else-if="realtimeAnalytics.available" class="analytics-empty">当前范围暂无实时互动</p>
       </section>
       <template v-if="scope === 'all' || board">
         <div class="feed-controls">
@@ -647,6 +678,7 @@ textarea { width: 100%; resize: vertical; }
   .comment-send { min-height: 44px; }
   .comment-cancel { min-height: 44px; padding-inline: 6px; }
   .analytics-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .realtime-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .analytics-post { grid-template-columns: 24px 1fr; }
   .analytics-post small { grid-column: 2; }
 }
@@ -663,6 +695,10 @@ textarea { width: 100%; resize: vertical; }
 .analytics-metrics dt { color: #8193a7; font-size: 11px; }
 .analytics-metrics dd { margin: 2px 0 0; color: #e3ebf4; font-size: 18px; font-weight: 700; }
 .analytics-metrics .heat-score dd { color: #f1c75b; }
+.realtime-panel { border-color: #315b58; }
+.realtime-panel .analytics-kicker { color: #63c9a9; }
+.realtime-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.realtime-window { margin: 10px 0 0; color: #8193a7; font-size: 11px; }
 .analytics-hot { margin-top: 14px; }
 .analytics-hot > strong { color: #bac8d6; font-size: 12px; }
 .analytics-post { display: grid; grid-template-columns: 28px 1fr auto; gap: 8px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid #273547; }

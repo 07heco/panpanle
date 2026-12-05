@@ -438,13 +438,14 @@ function mountCommunity(app, directory, checkToken, accounts, saveAccounts, even
   });
   route('community/realtime-analytics', body => {
     if (process.env.PANPANLE_REALTIME_ANALYTICS !== '1') {
-      return { available: false, scopes: [], engine: '', generatedAt: 0 };
+      return { enabled: false, available: false, scopes: [], engine: '', generatedAt: 0 };
     }
     const payload = readRealtimeStats(path.join(directory, 'community-realtime-stats.json'));
-    if (!payload) return { available: false, scopes: [], engine: '', generatedAt: 0 };
+    if (!payload) return { enabled: true, available: false, scopes: [], engine: '', generatedAt: 0 };
     const key = bucket(body);
     const scopeKey = key === 'all' ? 'all:all' : key;
     return {
+      enabled: true,
       available: true,
       generatedAt: payload.generatedAt,
       engine: payload.engine,

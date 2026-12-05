@@ -558,11 +558,64 @@ test('community analytics panel keeps the post feed available when analysis data
   const registered = await (await request.post(appUrl + '/api/user/register', { data: { user: '社区分析页面', hash } })).json();
   await page.addInitScript(token => localStorage.setItem('tdx_token', token), registered.token);
   const secid = '1.' + Date.now().toString().slice(-6);
+  await page.route('**/api/user/community/realtime-analytics', route => route.fulfill({ json: {
+    code: 0, enabled: false, available: false, scopes: [], engine: '', generatedAt: 0,
+  } }));
   await page.goto(appUrl + '/community/?secid=' + secid);
   await expect(page.getByRole('heading', { name: '社区热度' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '实时互动' })).toHaveCount(0);
   await expect(page.getByText('分析数据尚未生成')).toBeVisible();
   await expect(page.getByLabel('排序').locator('option', { hasText: '关注推荐' })).toHaveCount(1);
   await expect(page.getByText('当前范围暂无帖子。')).toBeVisible();
+});
+
+test('community page reports realtime analytics unavailable without hiding offline heat', async ({ page, request, appUrl }) => {
+  const hash = createHash('sha256').update('community-realtime-unavailable-password').digest('hex');
+  const registered = await (await request.post(appUrl + '/api/user/register', { data: { user: '社区实时不可用', hash } })).json();
+  await page.route('**/api/user/community/realtime-analytics', route => route.fulfill({ json: {
+    code: 0, enabled: true, available: false, scopes: [], engine: 'flink-kafka', generatedAt: 0,
+  } }));
+  await page.addInitScript(token => localStorage.setItem('tdx_token', token), registered.token);
+  await page.goto(appUrl + '/community/');
+  await expect(page.getByRole('heading', { name: '社区热度' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '实时互动' })).toBeVisible();
+  await expect(page.getByText('实时分析暂不可用')).toBeVisible();
+  await expect(page.getByText('分析数据尚未生成')).toBeVisible();
+});
+
+test('community page shows realtime interaction metrics beside offline heat', async ({ page, request, appUrl }) => {
+  const hash = createHash('sha256').update('community-realtime-page-password').digest('hex');
+  const registered = await (await request.post(appUrl + '/api/user/register', { data: { user: '社区实时页面', hash } })).json();
+  const queries = [];
+  await page.route('**/api/user/community/realtime-analytics', route => {
+    const query = route.request().postDataJSON();
+    queries.push(query);
+    const scopeKey = query.scope === 'all' ? 'all:all' : `${query.scope}:${query.key}`;
+    const now = Date.now();
+    const posts = query.scope === 'stock' && query.key === '1.600519' ? 5 : 4;
+    return route.fulfill({ json: {
+      code: 0,
+      enabled: true,
+      available: true,
+      engine: 'flink-kafka',
+      generatedAt: now,
+      scopes: [{ scopeKey, windowStart: now - 300000, windowEnd: now, posts, comments: 12, likes: 23, participants: 8 }],
+    } });
+  });
+  await page.addInitScript(token => localStorage.setItem('tdx_token', token), registered.token);
+  await page.goto(appUrl + '/community/');
+  await expect(page.getByRole('heading', { name: '社区热度' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '实时互动' })).toBeVisible();
+  await expect(page.getByText('KAFKA · FLINK')).toBeVisible();
+  await expect(page.locator('.realtime-metrics dd').nth(0)).toHaveText('4');
+  await expect(page.locator('.realtime-metrics dd').nth(1)).toHaveText('12');
+  await expect(page.locator('.realtime-metrics dd').nth(2)).toHaveText('23');
+  await expect(page.locator('.realtime-metrics dd').nth(3)).toHaveText('8');
+  await page.getByRole('button', { name: '个股社区' }).click();
+  await page.getByLabel(/证券代码/).fill('1.600519');
+  await page.getByLabel(/证券代码/).press('Tab');
+  await expect.poll(() => queries.at(-1)).toMatchObject({ scope: 'stock', key: '1.600519' });
+  await expect(page.locator('.realtime-metrics dd').nth(0)).toHaveText('5');
 });
 
 test('community behavior events cover interactions without exposing post text', async ({ request, appUrl }) => {

@@ -31,7 +31,7 @@ test('realtime analytics endpoint is disabled by default', async () => {
     const response = await fetch(url + '/api/user/community/realtime-analytics', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: 'token', scope: 'all' }),
     });
-    assert.deepEqual(await response.json(), { code: 0, available: false, scopes: [], engine: '', generatedAt: 0 });
+    assert.deepEqual(await response.json(), { code: 0, enabled: false, available: false, scopes: [], engine: '', generatedAt: 0 });
   });
   if (previous === undefined) delete process.env.PANPANLE_REALTIME_ANALYTICS;
   else process.env.PANPANLE_REALTIME_ANALYTICS = previous;
@@ -52,6 +52,7 @@ test('realtime analytics endpoint reads only the selected scope when enabled', a
     });
     assert.deepEqual(await response.json(), {
       code: 0,
+      enabled: true,
       available: true,
       engine: 'flink-kafka',
       generatedAt: 1234,
