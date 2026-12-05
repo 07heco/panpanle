@@ -57,12 +57,13 @@ const UserMod = {
   // 启动时用 token 自动登录：任何浏览器/设备只要登录过一次，7 天内重开无需再输密码
   async validateSession() {
     const token = this.token();
-    if (!token) return;
+    if (!token) return false;
     const j = await this.call('session', { token });
-    if (token !== this.token() || j.msg?.startsWith('服务未响应')) return;
+    if (token !== this.token() || j.msg?.startsWith('服务未响应')) return false;
     if (j.code === 0) this.currentUser = j.user;
     else { PanpanleSession.clear(token); this.currentUser = ''; }
     this.scheduleExpiry();
+    return this.isLogin();
   },
   token() { return PanpanleSession.token(); },
   scheduleExpiry() {
@@ -77,7 +78,7 @@ const UserMod = {
       void this.call('logout', { token });
       this.currentUser = '';
       this.afterAuthChange();
-      if (App.view === 'user') setUserPage('login');
+      if (typeof requireLogin === 'function') requireLogin();
       this.toast('登录已过期（保持在线时间到），请重新登录');
     }, Math.max(0, deadline - Date.now()));
   },
@@ -173,8 +174,7 @@ const UserMod = {
     $('user-session').addEventListener('click', e => {
       if (e.target.dataset && e.target.dataset.act === 'logout' && this.isLogin()) {
         this.logout();
-        this.afterAuthChange();
-        if (typeof setUserPage === 'function') setUserPage('login');
+        location.replace('/account/?panel=login');
       }
     });
 
@@ -217,7 +217,6 @@ const UserMod = {
     this.syncGates();
     // 启动时用服务端会话 token 自动登录（跨浏览器/设备共享账号）
     this.scheduleExpiry();
-    this.validateSession().then(() => this.afterAuthChange());
     this.renderKeepAlive();
     const keepAlive = $('ka-modal');
     $('panel-account').querySelector('[data-act="keepalive"]').addEventListener('click', () => keepAlive.showModal());
@@ -236,9 +235,16 @@ const UserMod = {
       this.scheduleExpiry();
       if (event.key !== PanpanleSession.key && event.key !== null) return;
       this.currentUser = '';
-      this.afterAuthChange();
-      this.validateSession().then(() => this.afterAuthChange());
+      this.syncSession();
+      this.syncGates();
+      this.validateSession().then(valid => {
+        this.afterAuthChange();
+        if (!valid && typeof requireLogin === 'function') requireLogin();
+      });
     });
+    return this.validateSession()
+      .then(() => this.afterAuthChange())
+      .then(() => this.isLogin());
   },
 
   // 登录/注册/登出后统一刷新
@@ -414,11 +420,8 @@ const UserMod = {
     });
     // 切换账户 / 退出登录
     const goLogout = () => {
-      if (this.isLogin()) {
-        this.logout(); this.afterAuthChange();
-        this.toast('已退出登录');
-      }
-      if (typeof setUserPage === 'function') setUserPage('login');
+      if (this.isLogin()) this.logout();
+      location.replace('/account/?panel=login');
     };
     $('ah-switch').addEventListener('click', goLogout);
     $('ah-logout').addEventListener('click', goLogout);

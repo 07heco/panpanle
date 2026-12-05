@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto');
-const { test, expect, useFixedMarket } = require('./fixtures');
+const { test, expect, useFixedMarket, authenticatePage } = require('./fixtures');
 
 const day = '2026-11-27';
 const orderbook = { code: 0, data: { f43: 10, f39: 10, f19: 9.8, f60: 10 } };
@@ -24,8 +24,9 @@ async function historyFixture(page, dates = [day]) {
   } }));
 }
 
-test('market overview can leave for quotes without hiding the application', async ({ page, appUrl }) => {
+test('market overview can leave for quotes without hiding the application', async ({ page, request, appUrl }) => {
   await useFixedMarket(page);
+  await authenticatePage(page, request, appUrl);
   await page.goto(appUrl + '/market/');
   await expect(page.locator('.market-page')).toBeVisible();
   await page.locator('#main-nav [data-view=quote]').click();
@@ -39,6 +40,7 @@ test('market overview can leave for quotes without hiding the application', asyn
 
 test('a delayed orderbook preserves the manually entered price', async ({ page, request, appUrl }) => {
   await useFixedMarket(page);
+  await authenticatePage(page, request, appUrl);
   let release;
   const delay = new Promise(resolve => { release = resolve; });
   await page.route('**/api/orderbook?*', async route => {
@@ -48,7 +50,6 @@ test('a delayed orderbook preserves the manually entered price', async ({ page, 
   try {
     await page.goto(appUrl + '/terminal/?secid=1.600519');
     await page.locator('#stock-buy').click();
-    await signIn(page, request, appUrl, 'bugfix_manual_price');
     const price = page.getByLabel('价格', { exact: true });
     await expect(price).toBeVisible();
     await price.fill('9.70');
@@ -59,9 +60,9 @@ test('a delayed orderbook preserves the manually entered price', async ({ page, 
     release();
   }
 });
-
-test('empty stock history clears the previous chart', async ({ page, appUrl }) => {
+test('empty stock history clears the previous chart', async ({ page, request, appUrl }) => {
   await historyFixture(page);
+  await authenticatePage(page, request, appUrl);
   await page.route('**/api/hist/stock?*', route => {
     const code = new URL(route.request().url()).searchParams.get('code');
     return route.fulfill({ json: {
@@ -85,9 +86,10 @@ test('empty stock history clears the previous chart', async ({ page, appUrl }) =
   expect(await drawn()).toBe(false);
 });
 
-test('a failed daily history query clears the previous trading day', async ({ page, appUrl }) => {
+test('a failed daily history query clears the previous trading day', async ({ page, request, appUrl }) => {
   const previous = '2026-11-26';
   await historyFixture(page, [previous, day]);
+  await authenticatePage(page, request, appUrl);
   await page.route('**/api/hist/day?*', route => route.fulfill({ json:
     new URL(route.request().url()).searchParams.get('date') === previous
       ? { error: '历史服务暂不可用' }
@@ -112,11 +114,12 @@ async function quoteFixture(page, count) {
   } }));
 }
 
-test('phone users can read complete quote columns after horizontal scrolling', async ({ browser, appUrl }) => {
+test('phone users can read complete quote columns after horizontal scrolling', async ({ browser, request, appUrl }) => {
   const context = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
   try {
     const page = await context.newPage();
     await quoteFixture(page, 4);
+    await authenticatePage(page, request, appUrl);
     await page.goto(appUrl + '/terminal/');
     await expect(page.locator('#qb-table tr[data-secid]').first()).toBeVisible();
     await page.locator('#qb-fields').tap();
@@ -138,8 +141,9 @@ test('phone users can read complete quote columns after horizontal scrolling', a
   }
 });
 
-test('returning from a stock restores quote sorting and scroll position', async ({ page, appUrl }) => {
+test('returning from a stock restores quote sorting and scroll position', async ({ page, request, appUrl }) => {
   await quoteFixture(page, 100);
+  await authenticatePage(page, request, appUrl);
   await page.goto(appUrl + '/terminal/');
   await expect(page.locator('#qb-table tr[data-secid]').first()).toBeVisible();
   const wrap = page.locator('#qb-wrap');
@@ -155,32 +159,29 @@ test('returning from a stock restores quote sorting and scroll position', async 
   await expect.poll(() => wrap.evaluate(element => element.scrollTop)).toBe(top);
 });
 
-test('browser back and forward restore the selected main navigation views', async ({ page, appUrl }) => {
+test('browser back and forward restore the selected main navigation views', async ({ page, request, appUrl }) => {
   await useFixedMarket(page);
+  await authenticatePage(page, request, appUrl);
   await page.goto(appUrl + '/market/');
   const nav = page.locator('#main-nav');
   await nav.getByRole('link', { name: '数据中心' }).click();
   await expect(page.locator('#dc-date-label')).not.toHaveText('--');
   await nav.getByRole('link', { name: '我的账户' }).click();
-  await expect(page.locator('#panel-login')).toBeVisible();
+  await expect(page.locator('#panel-account')).toBeVisible();
   await page.goBack();
   await expect(page.locator('#offline-view')).toBeVisible({ timeout: 3500 });
   await page.goForward();
-  await expect(page.locator('#panel-login')).toBeVisible();
+  await expect(page.locator('#panel-account')).toBeVisible();
   await page.reload();
-  await expect(page.locator('#panel-login')).toBeVisible();
+  await expect(page.locator('#panel-account')).toBeVisible();
 });
 
 test('community sign-in and its return button preserve the selected stock', async ({ page, request, appUrl }) => {
   await useFixedMarket(page);
   const stockCommunity = appUrl + '/community/?secid=1.600519';
-  const loginLink = page.getByRole('link', { name: '登录后查看社区' });
   await page.goto(stockCommunity);
-  await loginLink.click();
+  await expect(page).toHaveURL(/\/account\/\?panel=login&returnTo=/);
   await expect(page.locator('#panel-login')).toBeVisible();
-  await page.locator('#user-back-btn').click();
-  await expect(page).toHaveURL(stockCommunity, { timeout: 3500 });
-  await loginLink.click();
   await signIn(page, request, appUrl, 'bugfix_community');
   await expect(page).toHaveURL(stockCommunity);
   await expect(page.getByRole('button', { name: '个股社区', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -210,9 +211,9 @@ test('the trading page can start a buy by choosing a stock', async ({ page, requ
   await expect(page.getByRole('dialog', { name: '买入' })).toBeHidden();
   await expect(page.locator('#btn-buy')).toBeFocused();
 });
-
-test('a slow stock history response cannot replace the most recent query', async ({ page, appUrl }) => {
+test('a slow stock history response cannot replace the most recent query', async ({ page, request, appUrl }) => {
   await historyFixture(page);
+  await authenticatePage(page, request, appUrl);
   let release;
   const delay = new Promise(resolve => { release = resolve; });
   await page.route('**/api/hist/stock?*', async route => {

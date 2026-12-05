@@ -1,9 +1,10 @@
 const { createHash } = require('node:crypto');
-const { test, expect, useFixedMarket, candles } = require('./fixtures');
+const { test, expect, useFixedMarket, authenticatePage, candles } = require('./fixtures');
 
-test('the intraday chart shows dated auction points and clears them when switching symbols', async ({ page, appUrl }) => {
+test('the intraday chart shows dated auction points and clears them when switching symbols', async ({ page, request, appUrl }) => {
   await page.clock.install({ time: new Date('2026-12-01T01:45:00Z') });
   await useFixedMarket(page);
+  await authenticatePage(page, request, appUrl);
   await page.route('**/api/trends?*', route => {
     const query = new URL(route.request().url()).searchParams;
     const makePoint = (time, price) => ({ time, price, avg: price, volume: 10 });
@@ -23,8 +24,9 @@ test('the intraday chart shows dated auction points and clears them when switchi
   await expect.poll(() => page.evaluate(() => [ChartMod.secid, ChartMod.trendsData?.list?.length])).toEqual(['0.920001', 1]);
 });
 
-test('an existing stock deep link opens the chart and a double click opens its historical intraday chart', async ({ page, appUrl }) => {
+test('an existing stock deep link opens the chart and a double click opens its historical intraday chart', async ({ page, request, appUrl }) => {
   await useFixedMarket(page);
+  await authenticatePage(page, request, appUrl);
   await page.goto(appUrl + '/?secid=1.600519&name=%E6%B5%8B%E8%AF%95%E8%82%A1');
   await expect.poll(() => page.evaluate(() => ChartMod.lastKline?.length)).toBe(candles.length);
   expect(await page.evaluate(() => ({ view: App.view, symbol: App.secid }))).toEqual({
@@ -64,19 +66,17 @@ test('the existing login API and page restore a saved paper-trading account', as
   const state = { cash: 54321, positions: {}, trades: [], equity: [] };
   expect(await post('/api/trade/state', { token: registered.token, state })).toEqual({ code: 0 });
   await useFixedMarket(page);
-  await page.goto(appUrl);
-  await page.locator('[data-view="user"]').click();
-  await expect(page).toHaveURL(appUrl + '/?view=user');
+  await page.goto(appUrl + '/account/?panel=login&returnTo=' + encodeURIComponent('/?view=user'));
   await expect(page.locator('#login-user')).toBeVisible();
   await page.locator('#login-user').fill(user);
   await page.locator('#login-pwd').fill(password);
   await page.locator('#login-submit').click();
+  await expect(page).toHaveURL(appUrl + '/?view=user');
   await expect(page.locator('#user-session')).toContainText(user);
   await expect.poll(() => page.evaluate(() => Trade.state.cash)).toBe(54321);
   await page.reload();
   await expect.poll(() => page.evaluate(() => [UserMod.current(), Trade.state.cash])).toEqual([user, 54321]);
 });
-
 test('the equity chart draws dynamic capital guides and bottom date labels', async ({ page, request, appUrl }) => {
   const user = 'equity_guides';
   const password = 'equity-guides-password';
@@ -193,9 +193,9 @@ test('login icons and password feedback stay accessible and consistent', async (
   await page.locator('#login-submit').click();
   await expect(message).toContainText('用户不存在');
 });
-
-test('the existing data center loads the published summary and opens a stock', async ({ page, appUrl }) => {
+test('the existing data center loads the published summary and opens a stock', async ({ page, request, appUrl }) => {
   await useFixedMarket(page);
+  await authenticatePage(page, request, appUrl);
   const date = '20261127';
   const summary = require('./fixtures/offline/daily_stats.json');
   const day = summary.dates.find(row => row[0] === date);
@@ -212,8 +212,9 @@ test('the existing data center loads the published summary and opens a stock', a
   await expect.poll(() => page.evaluate(() => [App.view, App.secid])).toEqual(['analysis', '0.' + code]);
 });
 
-test('classic history runs its ranking on first click and preserves custom SQL', async ({ page, appUrl }) => {
+test('classic history runs its ranking on first click and preserves custom SQL', async ({ page, request, appUrl }) => {
   await useFixedMarket(page);
+  await authenticatePage(page, request, appUrl);
   const dates = ['2026-11-05', '2026-11-06'];
   const presetQueries = [];
   const customQueries = [];

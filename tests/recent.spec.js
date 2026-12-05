@@ -34,9 +34,11 @@ test('logged-in terminal exposes recent browsing as a read-only board', async ({
   const token = await register(request, appUrl, 'recent_ui_user');
   const added = await (await request.post(appUrl + '/api/recent/add', { data: { token, secid: '0.100001', name: '页面样本股' } })).json();
   expect(added.list).toEqual(expect.arrayContaining([expect.objectContaining({ s: '0.100001', n: '页面样本股' })]));
+  const latest = [{ s: '0.100002', n: '当前样本股' }, ...added.list];
   await page.route('**/api/recent/get', route => route.fulfill({ json: added }));
+  await page.route('**/api/recent/add', route => route.fulfill({ json: { code: 0, list: latest } }));
   await page.addInitScript(value => localStorage.setItem('tdx_token', value), token);
-  await page.goto(appUrl + '/terminal/?view=analysis&secid=0.100001');
+  await page.goto(appUrl + '/terminal/?view=analysis&secid=0.100002');
   await expect(page.locator('#board-chips')).toContainText('最近浏览');
   await page.locator('#board-chips button:visible', { hasText: '最近浏览' }).click();
   await expect(page.locator('#watchlist-table')).toContainText('页面样本股');

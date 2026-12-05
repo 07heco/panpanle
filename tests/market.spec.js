@@ -1,4 +1,8 @@
-const { test, expect, useFixedMarket } = require('./fixtures');
+const { test, expect, useFixedMarket, authenticatePage } = require('./fixtures');
+
+test.beforeEach(async ({ page, request, appUrl }) => {
+  await authenticatePage(page, request, appUrl);
+});
 
 test.use({ quoteSnapshot: {
   ts: Date.parse('2025-11-30T08:00:00Z'),
@@ -141,10 +145,11 @@ test('Eastmoney cached board names map to the same provinces and values as the r
   await expect(page).toHaveURL(/region=BK0153/);
 });
 
-test('phone opens a region from the ranking without double tapping', async ({ browser, appUrl }) => {
+test('phone opens a region from the ranking without double tapping', async ({ browser, request, appUrl }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
     const page = await context.newPage();
+    await authenticatePage(page, request, appUrl);
     await mockRegions(page);
     await page.goto(appUrl + '/market/');
     const map = page.getByRole('heading', { name: '地区涨跌分布' });

@@ -1,4 +1,8 @@
-const { test, expect, useFixedMarket } = require('./fixtures');
+const { test, expect, useFixedMarket, authenticatePage } = require('./fixtures');
+
+test.beforeEach(async ({ page, request, appUrl }) => {
+  await authenticatePage(page, request, appUrl);
+});
 
 test('background quote batches prioritize visible or active securities without changing membership', async ({ page, appUrl }) => {
   await useFixedMarket(page);
@@ -210,14 +214,14 @@ test('ranking scope labels identify keyboard shortcuts instead of stock counts',
   await expect(page.locator('#rank-scope button.active')).toContainText('全部A股');
 });
 
-test('a watchlist over 50 stocks updates both batches and retains data when one fails', async ({ page, appUrl }) => {
+test('a watchlist over 50 stocks updates both batches and retains data when one fails', async ({ page, request, appUrl }) => {
   const ids = Array.from({ length: 60 }, (_, index) => '1.' + (600100 + index));
+  const token = await authenticatePage(page, request, appUrl);
+  await request.post(appUrl + '/api/watchlist/state', { data: {
+    token, revision: 0,
+    boards: [{ id: 'default', name: '自选股', stocks: ids.map(s => ({ s })) }],
+  } });
   await useFixedMarket(page);
-  await page.addInitScript(secids => {
-    localStorage.setItem('tdx_boards', JSON.stringify([
-      { id: 'default', name: '自选股', stocks: secids.map(s => ({ s })) },
-    ]));
-  }, ids);
   let partialFailure = false;
   const sizes = [];
   await page.route('**/api/watchlist-ex?**', route => {

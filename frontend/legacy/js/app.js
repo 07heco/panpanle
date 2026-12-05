@@ -838,10 +838,31 @@ function accountReturnUrl() {
   if (!target) return null;
   try {
     const url = new URL(target, location.origin);
-    return url.origin === location.origin && ['/community/', '/returns/'].includes(url.pathname) ? url.href : null;
+    const allowed = ['/', '/terminal/', '/history/', '/market/', '/data-center/', '/account/', '/community/', '/returns/'];
+    const params = new URLSearchParams(url.search);
+    const loginPage = (url.pathname === '/account/' && params.get('panel') === 'login') ||
+      (url.pathname === '/' && params.get('view') === 'user' && params.get('panel') === 'login');
+    return url.origin === location.origin && allowed.includes(url.pathname) && !loginPage ? url.href : null;
   } catch {
     return null;
   }
+}
+
+function isLoginRoute() {
+  const params = new URLSearchParams(location.search);
+  return (location.pathname === '/account/' && params.get('panel') === 'login') ||
+    (location.pathname === '/' && params.get('view') === 'user' && params.get('panel') === 'login');
+}
+
+function loginRouteUrl() {
+  const target = location.pathname + location.search;
+  return '/account/?' + new URLSearchParams({ panel: 'login', returnTo: target }).toString();
+}
+
+function requireLogin() {
+  if (typeof UserMod !== 'undefined' && UserMod.isLogin()) return true;
+  if (!isLoginRoute()) location.replace(loginRouteUrl());
+  return false;
 }
 
 function finishSignIn(ready) {
@@ -1598,7 +1619,7 @@ function initKeypad() {
 }
 
 // ===== 初始化 =====
-onTerminalReady(() => {
+onTerminalReady(async () => {
   // 防重：DOMContentLoaded 若被重复触发，事件监听会绑两次（点一下＝执行两下，表现为“点了没反应”）
   if (window.__tdxInited) return;
   window.__tdxInited = true;
@@ -1631,17 +1652,26 @@ onTerminalReady(() => {
   }
   safe('模式初始化', () => ChartMod.showMode('kline', '101'));
   safe('持仓加载', () => Trade.load());
-  safe('用户模块', () => UserMod.init());
+  let authenticated = false;
+  try {
+    authenticated = await UserMod.init();
+  } catch (e) {
+    console.error('[init:用户模块]', e);
+  }
+  if (!authenticated) {
+    if (isLoginRoute()) {
+      setView('user');
+      setUserPage('login');
+    } else {
+      requireLogin();
+    }
+    document.dispatchEvent(new CustomEvent('panpanle:auth-ready', { detail: false }));
+    return;
+  }
+  document.dispatchEvent(new CustomEvent('panpanle:auth-ready', { detail: true }));
 
   // 初始板块：首次（无 tdx_boards 且无旧 tdx_watchlist）填充默认「自选股」
-  safe('自选股初始化', () => {
-    App.ensureBoards();
-    const _def = App.curBoard();
-    if (!UserMod.token() && !_def.stocks.length && !localStorage.getItem('tdx_watchlist')) {
-      _def.stocks = ['1.600519', '0.000001', '1.601318', '0.300750', '1.688981', '0.000858'].map(s => ({ s }));
-      App.saveBoards(App.ensureBoards());
-    }
-  });
+  safe('自选股初始化', () => App.ensureBoards());
 
   // 默认进入「行情报价」主界面；?secid=... 深链则直开个股分析
   safe('视图初始化', () => setView(location.pathname.split('/')[1] === 'market' ? 'market' : 'quote'));

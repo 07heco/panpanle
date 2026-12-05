@@ -1,7 +1,8 @@
-const { test, expect, useFixedMarket } = require('./fixtures');
+const { test, expect, useFixedMarket, authenticatePage } = require('./fixtures');
 
-test('the data center URL and legacy page display the same summary and ordered ranks', async ({ page, appUrl }) => {
+test('the data center URL and legacy page display the same summary and ordered ranks', async ({ page, request, appUrl }) => {
   await useFixedMarket(page);
+  await authenticatePage(page, request, appUrl);
   await page.goto(appUrl + '/?view=offline&date=20251112');
   const legacyTop = page.locator('#dc-top tbody tr[data-code]');
   await expect(legacyTop.first()).toBeVisible();
@@ -36,8 +37,9 @@ test('the data center URL and legacy page display the same summary and ordered r
   await expect(page.locator('#dc-date-label')).toHaveText('2025-11-12');
 });
 
-test('the mobile data center supports date picking, tabular browsing and stock navigation', async ({ page, appUrl }) => {
+test('the mobile data center supports date picking, tabular browsing and stock navigation', async ({ page, request, appUrl }) => {
   await useFixedMarket(page);
+  await authenticatePage(page, request, appUrl);
   await page.setViewportSize({ width: 360, height: 800 });
   const yearRequests = [];
   page.on('request', request => {
@@ -70,7 +72,8 @@ test('the mobile data center supports date picking, tabular browsing and stock n
   await expect(picker).toHaveText('2025-11-12');
 });
 
-test('a failed year slice is shown and can be fetched again', async ({ page, appUrl }) => {
+test('a failed year slice is shown and can be fetched again', async ({ page, request, appUrl }) => {
+  await authenticatePage(page, request, appUrl);
   let fail = true;
   await page.route('**/data/offline/topn/2025.json?*', async route => {
     if (fail) {

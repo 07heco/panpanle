@@ -1,7 +1,7 @@
 const { createHash } = require('node:crypto');
 const { mkdir, readFile, writeFile } = require('node:fs/promises');
 const path = require('node:path');
-const { test, expect, useFixedMarket } = require('./fixtures');
+const { test, expect, useFixedMarket, authenticatePage } = require('./fixtures');
 
 const hash = createHash('sha256').update('temporary-only-password').digest('hex');
 
@@ -147,6 +147,7 @@ test('failed and delayed account reads cannot initialize or replace a different 
   await post('trade/state', { token: first, state: { cash: 290000 } });
   await post('trade/state', { token: second, state: { cash: 580000 } });
   await useFixedMarket(page);
+  await page.addInitScript(token => localStorage.setItem('tdx_token', token), second);
   await page.goto(appUrl + '/?view=user&panel=account');
   const otherTab = await context.newPage();
   await otherTab.goto(appUrl + '/account/');

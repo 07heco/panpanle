@@ -1,4 +1,4 @@
-const { test, expect, useFixedMarket } = require('./fixtures');
+const { test, expect, useFixedMarket, authenticatePage } = require('./fixtures');
 
 const sinaRegionFixture = Object.fromEntries(Array.from({ length: 31 }, (_, index) => [
   'diyu_' + String(110000 + index),
@@ -29,7 +29,8 @@ test('fresh Sina region API wins over an older Eastmoney region cache', async ({
   expect(cached).toMatchObject({ code: 0, source: 'sina', ts: data.ts });
 });
 
-async function mockOverview(page) {
+async function mockOverview(page, request, appUrl) {
+  await authenticatePage(page, request, appUrl);
   await useFixedMarket(page);
   await page.route('**/api/market/overview', route => route.fulfill({ json: {
     code: 0, total: 1, listed: 1, up: 1, flat: 0, down: 0, avg: 1,
@@ -37,8 +38,8 @@ async function mockOverview(page) {
   } }));
 }
 
-test('market page uses fresh region data first and shows its update time', async ({ page, appUrl }) => {
-  await mockOverview(page);
+test('market page uses fresh region data first and shows its update time', async ({ page, request, appUrl }) => {
+  await mockOverview(page, request, appUrl);
   const timestamp = Date.parse('2026-12-04T02:00:00Z');
   let fallbackRequests = 0;
   await page.route('**/api/market/region', route => route.fulfill({ json: {
@@ -63,8 +64,8 @@ test('market page uses fresh region data first and shows its update time', async
   expect(fallbackRequests).toBe(0);
 });
 
-test('market page falls back to the existing region endpoint when Sina is unavailable', async ({ page, appUrl }) => {
-  await mockOverview(page);
+test('market page falls back to the existing region endpoint when Sina is unavailable', async ({ page, request, appUrl }) => {
+  await mockOverview(page, request, appUrl);
   let liveRequests = 0;
   await page.route('**/api/market/region', route => {
     liveRequests++;
@@ -81,8 +82,8 @@ test('market page falls back to the existing region endpoint when Sina is unavai
   expect(liveRequests).toBe(1);
 });
 
-test('manual refresh requests current region data again', async ({ page, appUrl }) => {
-  await mockOverview(page);
+test('manual refresh requests current region data again', async ({ page, request, appUrl }) => {
+  await mockOverview(page, request, appUrl);
   let liveRequests = 0;
   await page.route('**/api/market/region', route => {
     liveRequests++;
@@ -97,8 +98,9 @@ test('manual refresh requests current region data again', async ({ page, appUrl 
   await expect.poll(() => liveRequests).toBe(2);
 });
 
-test('market overview refreshes every ten seconds during continuous trading', async ({ page, appUrl }) => {
+test('market overview refreshes every ten seconds during continuous trading', async ({ page, request, appUrl }) => {
   await page.clock.install({ time: new Date('2026-12-07T13:05:00+08:00') });
+  await authenticatePage(page, request, appUrl);
   await useFixedMarket(page);
   let overviewRequests = 0;
   await page.route('**/api/market/overview', route => {
