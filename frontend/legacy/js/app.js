@@ -950,7 +950,7 @@ function setView(v) {
   // 进入用户模块：按当前子页重绘（画布可见后尺寸才正确）
   if (v === 'user') setUserPage(userPage);
   // 进入数据中心：读取离线批处理结果（首次加载后复用缓存，点刷新才重读）
-  if ((v === 'offline' || v === 'hist') && typeof OfflinePage !== 'undefined') {
+  if (v === 'offline' && typeof OfflinePage !== 'undefined') {
     try { OfflinePage.render(); } catch (e) { /* 结果文件缺失时页面自会提示 */ }
   }
   // 进入历史查询：连接本机历史服务（首次后缓存，切回不重复拉元数据）
