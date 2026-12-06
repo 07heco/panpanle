@@ -14,6 +14,8 @@ npm.cmd run demo
 
 `demo` 会在本地没有演示数据时自动导入固定种子到 `restored-data/demo-users/`，已有演示账户时复用；如果目标目录包含其他账户，命令会停止并保护原数据。演示账户为 `test_user_01`、`test_user_02`、`test_user_03`，统一使用测试密码 `PanPanle-Test-Only-2026!`。也可以运行 `npm.cmd run demo:setup` 只初始化数据，再运行 `npm.cmd run demo:start` 启动演示服务。演示数据与手动导入的 `restored-data/three-users/` 相互独立。
 
+Kafka + Flink 社区实时分析需要 Docker Compose、Kafka、Flink、事件桥接程序和结果消费者单独运行，不会随 `npm.cmd run demo` 自动启动。完整步骤见 [`streaming/README.md`](streaming/README.md)。使用演示账户接入实时分析时，主服务、桥接程序和结果消费者必须共用 `restored-data/demo-users/`。
+
 ## 运行盘盘乐
 
 上面的 `npm.cmd start` 不会自动导入演示账户，仍按原有方式读取项目 `data/`。已有本地账户或正式数据时继续使用该命令。

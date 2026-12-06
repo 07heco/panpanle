@@ -94,12 +94,12 @@ docker compose exec flink-jobmanager /opt/flink/bin/sql-client.sh -f /opt/panpan
 
 ### 5. 启动主服务、桥接程序和结果消费者
 
-保持 `streaming/` 目录的 Compose 服务运行，另外打开三个终端窗口，并都切换到仓库根目录。干净克隆默认使用 `data/`；若已有账户数据位于其他目录，则三个进程都指向该相同目录。
+保持 `streaming/` 目录的 Compose 服务运行，另外打开三个终端窗口，并都切换到仓库根目录。需要使用仓库中的三个演示账户时，先在仓库根目录运行一次 `npm.cmd run demo:setup`（macOS/Linux 使用 `npm run demo:setup`）。后续三个进程都要设置相同的 `PANPANLE_DATA_DIR`，指向生成的 `restored-data/demo-users/`。使用自行注册的账户时，可继续使用 `data/`，但三个进程也必须统一指向该目录。
 
 窗口一启动主服务：
 
 ```powershell
-$env:PANPANLE_DATA_DIR = (Join-Path (Get-Location) 'data')
+$env:PANPANLE_DATA_DIR = (Join-Path (Get-Location) 'restored-data/demo-users')
 $env:PANPANLE_REALTIME_ANALYTICS = '1'
 npm.cmd start
 ```
@@ -107,7 +107,7 @@ npm.cmd start
 如果使用其他已有数据目录，窗口一、窗口二和窗口三都要将上面的路径改为同一个绝对路径。macOS/Linux 的主服务环境变量示例：
 
 ```sh
-export PANPANLE_DATA_DIR="$PWD/data"
+export PANPANLE_DATA_DIR="$PWD/restored-data/demo-users"
 export PANPANLE_REALTIME_ANALYTICS=1
 npm start
 ```
@@ -115,7 +115,7 @@ npm start
 窗口二启动事件桥接程序：
 
 ```powershell
-$env:PANPANLE_DATA_DIR = (Join-Path (Get-Location) 'data')
+$env:PANPANLE_DATA_DIR = (Join-Path (Get-Location) 'restored-data/demo-users')
 $env:PANPANLE_STREAM_USER_SALT = 'replace-with-a-local-secret-at-least-16-chars'
 npm.cmd --prefix streaming run bridge
 ```
@@ -123,7 +123,7 @@ npm.cmd --prefix streaming run bridge
 macOS/Linux 下在桥接程序窗口设置环境变量：
 
 ```sh
-export PANPANLE_DATA_DIR="$PWD/data"
+export PANPANLE_DATA_DIR="$PWD/restored-data/demo-users"
 export PANPANLE_STREAM_USER_SALT='replace-with-a-local-secret-at-least-16-chars'
 npm --prefix streaming run bridge
 ```
@@ -131,14 +131,14 @@ npm --prefix streaming run bridge
 窗口三启动结果消费者：
 
 ```powershell
-$env:PANPANLE_DATA_DIR = (Join-Path (Get-Location) 'data')
+$env:PANPANLE_DATA_DIR = (Join-Path (Get-Location) 'restored-data/demo-users')
 npm.cmd --prefix streaming run consume
 ```
 
 macOS/Linux 下在结果消费者窗口设置环境变量：
 
 ```sh
-export PANPANLE_DATA_DIR="$PWD/data"
+export PANPANLE_DATA_DIR="$PWD/restored-data/demo-users"
 npm --prefix streaming run consume
 ```
 

@@ -1,1 +1,5 @@
 *.sh text eol=lf
+
+# Keep the fixed JSON seed bytes stable on Windows and Unix.
+tests/fixtures/three-users/*.json -text
+tests/fixtures/three-users/**/*.json -text
