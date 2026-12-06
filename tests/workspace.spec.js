@@ -1,4 +1,4 @@
-const { test, expect, useFixedMarket, candles } = require('./fixtures');
+const { test, expect, useFixedMarket, authenticatePage, candles } = require('./fixtures');
 
 for (const mode of ['24h', '3h', 'off']) test(`login form applies ${mode} retention to registration and login`, async ({ page, context, appUrl }) => {
   await useFixedMarket(page);
@@ -99,9 +99,9 @@ test('account retention modes share the session across pages and expire on sched
   await expect(page.locator('#panel-login')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('tdx_token'))).toBeNull();
 });
-
-test('combined history handles an offline service and supports day and stock queries after a retry', async ({ page, appUrl }) => {
+test('combined history handles an offline service and supports day and stock queries after a retry', async ({ page, request, appUrl }) => {
   await useFixedMarket(page);
+  await authenticatePage(page, request, appUrl);
   await page.goto(appUrl + '/history/');
   await expect(page.locator('#offline-view')).toBeHidden();
   await expect(page.locator('#hh-status')).toBeVisible();
@@ -158,12 +158,15 @@ async function marketFixtures(page) {
   }));
 }
 
-test('Vue terminal reuses virtual scroll and existing watchlist and chart settings on desktop', async ({ page, appUrl }) => {
+test('Vue terminal reuses virtual scroll and existing watchlist and chart settings on desktop', async ({ page, request, appUrl }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  const token = await authenticatePage(page, request, appUrl);
+  const boards = [{ id: 'default', name: '自选股', stocks: [{ s: '1.600000', n: '旧自选' }] }];
+  expect(await (await request.post(appUrl + '/api/watchlist/state', { data: { token, revision: 0, boards } })).json())
+    .toMatchObject({ code: 0 });
   await marketFixtures(page);
   await page.addInitScript(() => {
-    localStorage.setItem('tdx_boards', JSON.stringify([{ id: 'default', name: '自选股', stocks: [{ s: '1.600000', n: '旧自选' }] }]));
     localStorage.setItem('tdx_drawings_map', JSON.stringify({
       '1.600000': { priceLine: [{ name: 'priceLine', points: [{ timestamp: 1795392000000, value: 20 }] }] },
     }));
@@ -199,8 +202,9 @@ test('Vue terminal reuses virtual scroll and existing watchlist and chart settin
 test.describe('phone viewport', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test('wide quotes page through light data and open a stock by touch', async ({ page, appUrl }) => {
+  test('wide quotes page through light data and open a stock by touch', async ({ page, request, appUrl }) => {
     await useFixedMarket(page);
+    await authenticatePage(page, request, appUrl);
     let snapshots = 0;
     page.on('request', request => {
       if (new URL(request.url()).pathname === '/api/qb-snapshot') snapshots++;
@@ -232,8 +236,9 @@ test.describe('phone viewport', () => {
     await expect.poll(() => page.evaluate(() => QuoteBoard._liveTimer)).toBeNull();
   });
 
-  test('phone can switch chart periods and tap back to the quote list', async ({ page, appUrl }) => {
+  test('phone can switch chart periods and tap back to the quote list', async ({ page, request, appUrl }) => {
     await useFixedMarket(page);
+    await authenticatePage(page, request, appUrl);
     await page.route('**/api/list?*', route => route.fulfill({ json: {
       code: 0, total: 1, pagination: { source: 'eastmoney', nextPage: null, complete: true },
       list: [{ f12: '600519', f13: 1, f14: '贵州茅台', f2: 1500, f3: 1 }],
@@ -249,8 +254,9 @@ test.describe('phone viewport', () => {
     await expect(page.locator('#err-banner').filter({ hasText: 'ResizeObserver' })).toHaveCount(0);
   });
 
-  test('sector drill-down uses the wide table and refreshes basic fields', async ({ page, appUrl }) => {
+  test('sector drill-down uses the wide table and refreshes basic fields', async ({ page, request, appUrl }) => {
     await useFixedMarket(page);
+    await authenticatePage(page, request, appUrl);
     await page.route('**/api/sectors?**', route => route.fulfill({
       json: { code: 0, list: [{ code: 'BK1001', name: '测试板块', pct: 1.3, count: 1 }] },
     }));
@@ -271,8 +277,9 @@ test.describe('phone viewport', () => {
   });
 });
 
-test('a delayed K-line period cannot overwrite the newer period', async ({ page, appUrl }) => {
+test('a delayed K-line period cannot overwrite the newer period', async ({ page, request, appUrl }) => {
   await marketFixtures(page);
+  await authenticatePage(page, request, appUrl);
   let release;
   let requested;
   const gate = new Promise(resolve => { release = resolve; });

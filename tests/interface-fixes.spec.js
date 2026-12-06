@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto');
-const { test, expect, useFixedMarket } = require('./fixtures');
+const { test, expect, useFixedMarket, authenticatePage } = require('./fixtures');
 
 test.use({ sinaBoards: { sh_a: {
   sort: 'turnoverratio',
@@ -39,11 +39,12 @@ test('Sina price rankings expose the second page when Tencent is unavailable', a
   expect(second.list.map(row => row.f12)).toEqual(['688892']);
 });
 
-test('compact quotes retain zero and populated turnover amounts', async ({ browser, appUrl }) => {
+test('compact quotes retain zero and populated turnover amounts', async ({ browser, request, appUrl }) => {
   const context = await browser.newContext({ viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true });
   try {
     const page = await context.newPage();
     await useFixedMarket(page);
+    await authenticatePage(page, request, appUrl);
     const list = [0, 68000000].map((f6, i) => ({
       f12: String(600000 + i), f13: 1, f14: '样本' + i, f2: 10, f3: 0, f6,
     }));
@@ -59,8 +60,9 @@ test('compact quotes retain zero and populated turnover amounts', async ({ brows
   }
 });
 
-test('quote keyboard focus survives live updates, row actions and returning from a stock', async ({ page, appUrl }) => {
+test('quote keyboard focus survives live updates, row actions and returning from a stock', async ({ page, request, appUrl }) => {
   await useFixedMarket(page);
+  await authenticatePage(page, request, appUrl);
   await page.route('**/api/list?*', route => route.fulfill({ json: {
     code: 0, total: 1, list: [{ f12: '600519', f13: 1, f14: '贵州茅台', f2: 10 }],
   } }));
@@ -89,9 +91,10 @@ test('quote keyboard focus survives live updates, row actions and returning from
   await expect(link).toBeFocused();
 });
 
-test('phone rankings can retry and continue a partial provider page', async ({ page, appUrl }) => {
+test('phone rankings can retry and continue a partial provider page', async ({ page, request, appUrl }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   await useFixedMarket(page);
+  await authenticatePage(page, request, appUrl);
   let attempts = 0;
   await page.route('**/api/list?*', route => {
     const query = new URL(route.request().url()).searchParams;
@@ -116,9 +119,10 @@ test('phone rankings can retry and continue a partial provider page', async ({ p
   expect(attempts).toBe(2);
 });
 
-test('the stock chart has a tappable area in a short landscape viewport', async ({ page, appUrl }) => {
+test('the stock chart has a tappable area in a short landscape viewport', async ({ page, request, appUrl }) => {
   await page.setViewportSize({ width: 820, height: 400 });
   await useFixedMarket(page);
+  await authenticatePage(page, request, appUrl);
   await page.goto(appUrl + '/terminal/?secid=1.600519');
   await expect(page.locator('#chart-stage')).toBeInViewport({ ratio: 0.5 });
 });
@@ -132,8 +136,9 @@ test('the classic profile address opens the working profile form', async ({ page
   await expect(page.getByRole('button', { name: '保存资料' })).toBeVisible();
 });
 
-test('a failed quote and order book cannot show the previous security', async ({ page, appUrl }) => {
+test('a failed quote and order book cannot show the previous security', async ({ page, request, appUrl }) => {
   await useFixedMarket(page);
+  await authenticatePage(page, request, appUrl);
   await page.route('**/api/quote?*', route => route.fulfill({ json: route.request().url().includes('600519')
     ? { code: 0, data: { f43: 1588, f58: '贵州茅台' } } : { code: 1 } }));
   let recovered = false;
@@ -154,8 +159,9 @@ test('a failed quote and order book cannot show the previous security', async ({
   await expect(page.locator('#orderbook')).toContainText('浦发银行');
 });
 
-test('a poll cannot invalidate a pending order book response for the same stock', async ({ page, appUrl }) => {
+test('a poll cannot invalidate a pending order book response for the same stock', async ({ page, request, appUrl }) => {
   await useFixedMarket(page);
+  await authenticatePage(page, request, appUrl);
   await page.goto(appUrl + '/terminal/?secid=1.600519');
   await expect(page.locator('#orderbook')).toContainText('盘口暂不可用');
   let calls = 0;
@@ -186,7 +192,6 @@ test('the trade entry requires login before exposing account values', async ({ p
   await expect(page.locator('#panel-login')).toBeVisible();
   await expect(page.locator('#acc-total')).toBeHidden();
 });
-
 test('a pending or missing previous close cannot bypass order validation', async ({ page, request, appUrl }) => {
   const hash = createHash('sha256').update('limit-regression').digest('hex');
   const account = await (await request.post(appUrl + '/api/user/register', {

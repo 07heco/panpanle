@@ -1,15 +1,33 @@
 const MIN_ROWS = 3000;
 const BATCH_SIZE = 800;
 const CONCURRENCY = 3;
-const ACTIVE_TTL = 8 * 1000;
+const ACTIVE_TTL = 10 * 1000;
 const IDLE_TTL = 120 * 1000;
 
+const BEIJING_CLOCK = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Shanghai', weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
+
+function beijingParts(date = new Date()) {
+  const parts = Object.fromEntries(BEIJING_CLOCK.formatToParts(date).map(part => [part.type, part.value]));
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    weekday: parts.weekday,
+    seconds: Number(parts.hour) * 3600 + Number(parts.minute) * 60 + Number(parts.second),
+  };
+}
+
+function marketSessionAt(date = new Date()) {
+  const { weekday, seconds } = beijingParts(date);
+  if (weekday === 'Sat' || weekday === 'Sun') return 'closed';
+  if (seconds >= 9 * 3600 + 30 * 60 && seconds < 11 * 3600 + 30 * 60) return 'morning';
+  if (seconds >= 13 * 3600 && seconds < 15 * 3600) return 'afternoon';
+  return 'closed';
+}
+
 function isTradingSession(date = new Date()) {
-  const day = date.getDay();
-  if (day === 0 || day === 6) return false;
-  const seconds = date.getHours() * 3600 + date.getMinutes() * 60 + date.getSeconds();
-  return (seconds >= 9 * 3600 + 15 * 60 && seconds <= 11 * 3600 + 31 * 60)
-    || (seconds >= 12 * 3600 + 59 * 60 && seconds <= 15 * 3600 + 60);
+  return marketSessionAt(date) !== 'closed';
 }
 
 function uniqueSymbols(entries) {
@@ -68,7 +86,7 @@ function createMarketLight({ getEntries, fetchBatch, now = () => Date.now(), ses
     const ts = now();
     cache = {
       name: 'light', rows, total, listed: symbols.length,
-      complete: total >= symbols.length, ts, dataTs: dataTs || ts,
+      complete: total >= symbols.length, ts, dataTs: dataTs || null,
     };
     return cache;
   }
@@ -92,6 +110,8 @@ module.exports = {
   MIN_ROWS,
   BATCH_SIZE,
   CONCURRENCY,
+  beijingParts,
+  marketSessionAt,
   isTradingSession,
   uniqueSymbols,
   createMarketLight,

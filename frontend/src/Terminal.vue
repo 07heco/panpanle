@@ -5,7 +5,9 @@ import './terminal.css';
 const shell = ref('');
 const error = ref('');
 const loading = ref(true);
+const authenticated = ref(false);
 const page = location.pathname.split('/')[1];
+const loginEntry = page === 'account' && new URLSearchParams(location.search).get('panel') === 'login';
 const market = page === 'market';
 const locationPanel = new URLSearchParams(location.search).get('panel');
 const Market = defineAsyncComponent(() => import('./Market.vue'));
@@ -56,7 +58,11 @@ onMounted(async () => {
     shell.value = source.body.innerHTML;
     await nextTick();
     for (const src of scripts) await loadScript(src);
+    const authReady = new Promise<boolean>(resolve => {
+      document.addEventListener('panpanle:auth-ready', event => resolve((event as CustomEvent<boolean>).detail), { once: true });
+    });
     document.dispatchEvent(new Event('panpanle:terminal-ready'));
+    authenticated.value = await authReady;
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause);
     document.body.classList.remove('vue-terminal', 'view-quote');
@@ -71,15 +77,15 @@ onMounted(async () => {
   <p v-if="loading" class="terminal-status" role="status">正在加载行情终端…</p>
   <p v-if="error" class="terminal-status" role="alert">{{ error }} <a href="/terminal-shell.html">打开经典终端</a></p>
   <!-- The template is supplied by this application's existing static entry. -->
-  <div id="terminal-shell" :inert="loading || Boolean(error)" v-html="shell"></div>
-  <Market v-if="market && !loading && !error" />
-  <Teleport v-if="!loading && !error && locationPanel === 'profile'" to="#account-profile">
+  <div id="terminal-shell" v-show="authenticated || loginEntry" :inert="loading || Boolean(error)" v-html="shell"></div>
+  <Market v-if="authenticated && market && !loading && !error" />
+  <Teleport v-if="authenticated && !loading && !error && locationPanel === 'profile'" to="#account-profile">
     <AccountProfile />
   </Teleport>
-  <Teleport v-if="!loading && !error && page === 'community'" to="#community-box">
+  <Teleport v-if="authenticated && !loading && !error && page === 'community'" to="#community-box">
     <Community />
   </Teleport>
-  <Teleport v-if="!loading && !error && page === 'returns'" to="#returns-box">
+  <Teleport v-if="authenticated && !loading && !error && page === 'returns'" to="#returns-box">
     <TradeReturns />
   </Teleport>
 </template>

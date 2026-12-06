@@ -1,4 +1,4 @@
-const { test, expect } = require('./fixtures');
+const { test, expect, authenticatePage } = require('./fixtures');
 
 test('homepage fits desktop and phone viewports and loads the real workspace preview', async ({ page, appUrl }) => {
   const failedRequests = [];
@@ -42,19 +42,21 @@ test('phone navigation opens, follows section links and closes accessibly', asyn
   }
 });
 
-test('homepage login and workspace actions reach their existing pages', async ({ page, appUrl }) => {
+test('homepage login and workspace actions reach their existing pages', async ({ page, request, appUrl }) => {
   await page.goto(appUrl + '/');
   await page.getByRole('link', { name: '注册 / 登录' }).click();
   await expect(page).toHaveURL(appUrl + '/account/?panel=login');
   await expect(page.locator('#panel-login')).toBeVisible();
 
+  await authenticatePage(page, request, appUrl);
   await page.goto(appUrl + '/');
   await page.locator('.hero-actions .primary-action').click();
   await expect(page).toHaveURL(appUrl + '/terminal/');
   await expect(page.locator('#quote-board')).toBeVisible();
 });
 
-test('stock deep links from the former homepage route still reach the analysis page', async ({ page, appUrl }) => {
+test('stock deep links from the former homepage route still reach the analysis page', async ({ page, request, appUrl }) => {
+  await authenticatePage(page, request, appUrl);
   await page.goto(appUrl + '/?secid=1.600000');
   await expect(page.locator('#chart-container')).toBeVisible({ timeout: 10000 });
   await expect(page).toHaveURL(/\/terminal\/\?secid=1\.600000$/);

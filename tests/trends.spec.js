@@ -1,4 +1,4 @@
-const { test, expect, useFixedMarket } = require('./fixtures');
+const { test, expect, useFixedMarket, authenticatePage } = require('./fixtures');
 
 test.use({ trendsFixture: {
   now: '2026-12-02T09:26:00+08:00',
@@ -23,6 +23,7 @@ test('pre-open data keeps dated auction and previous-session points and omits op
   expect(await get('0.920002')).toMatchObject({ code: 0, source: 'tencent', preOpen: true, list: [] });
 
   await useFixedMarket(page);
+  await authenticatePage(page, request, appUrl);
   await page.route('**/api/trends?*', route => route.continue());
   await page.goto(appUrl + '/terminal/?secid=1.600519');
   await page.locator('#period-tabs [data-mode="trends"]').click();

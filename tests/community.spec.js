@@ -559,11 +559,132 @@ test('community analytics panel keeps the post feed available when analysis data
   const registered = await (await request.post(appUrl + '/api/user/register', { data: { user: '社区分析页面', hash } })).json();
   await page.addInitScript(token => localStorage.setItem('tdx_token', token), registered.token);
   const secid = '1.' + Date.now().toString().slice(-6);
+  let realtimeRequests = 0;
+  await page.clock.install();
+  await page.route('**/api/user/community/realtime-analytics', route => {
+    realtimeRequests += 1;
+    return route.fulfill({ json: {
+      code: 0, enabled: false, available: false, scopes: [], engine: '', generatedAt: 0,
+    } });
+  });
   await page.goto(appUrl + '/community/?secid=' + secid);
   await expect(page.getByRole('heading', { name: '社区热度' })).toBeVisible();
+  await expect(page.getByText('围绕个股、行业与地区，和真实投资者交流每一个关键判断。')).toHaveCount(1);
+  await expect(page.getByRole('heading', { name: '实时互动' })).toHaveCount(0);
   await expect(page.getByText('分析数据尚未生成')).toBeVisible();
   await expect(page.getByLabel('排序').locator('option', { hasText: '关注推荐' })).toHaveCount(1);
   await expect(page.getByText('当前范围暂无帖子。')).toBeVisible();
+  await page.clock.fastForward(60000);
+  expect(realtimeRequests).toBe(1);
+});
+
+test('community analytics waits for a board selection before reading scoped results', async ({ page, request, appUrl }) => {
+  const hash = createHash('sha256').update('community-analytics-board-selection-password').digest('hex');
+  const registered = await (await request.post(appUrl + '/api/user/register', { data: { user: '社区板块选择', hash } })).json();
+  let offlineRequests = 0;
+  let realtimeRequests = 0;
+  await page.route('**/api/sectors*', route => route.fulfill({ json: {
+    code: 0, list: [{ code: 'diyu_520000', name: '贵州省' }],
+  } }));
+  await page.route('**/api/user/community/analytics', route => {
+    offlineRequests++;
+    return route.fulfill({ json: { code: 0, available: true, generatedAt: 1, scopes: [], hotPosts: [] } });
+  });
+  await page.route('**/api/user/community/realtime-analytics', route => {
+    realtimeRequests++;
+    return route.fulfill({ json: { code: 0, enabled: true, available: true, generatedAt: 1, scopes: [] } });
+  });
+  await page.addInitScript(token => localStorage.setItem('tdx_token', token), registered.token);
+  await page.goto(appUrl + '/community/?scope=region');
+  await expect(page.getByText('请选择板块后查看社区热度')).toBeVisible();
+  await expect(page.getByText('请选择板块后查看实时互动')).toBeVisible();
+  expect(offlineRequests).toBe(0);
+  expect(realtimeRequests).toBe(1);
+  await page.getByLabel('板块').selectOption('diyu_520000');
+  await expect.poll(() => offlineRequests).toBe(1);
+  await expect.poll(() => realtimeRequests).toBe(2);
+  await expect(page.getByText('当前范围暂无社区热度')).toBeVisible();
+  await expect(page.getByText('当前范围暂无实时互动')).toBeVisible();
+});
+
+test('community page reports realtime analytics unavailable without hiding offline heat', async ({ page, request, appUrl }) => {
+  const hash = createHash('sha256').update('community-realtime-unavailable-password').digest('hex');
+  const registered = await (await request.post(appUrl + '/api/user/register', { data: { user: '社区实时不可用', hash } })).json();
+  await page.route('**/api/user/community/realtime-analytics', route => route.fulfill({ json: {
+    code: 0, enabled: true, available: false, scopes: [], engine: 'flink-kafka', generatedAt: 0,
+  } }));
+  await page.addInitScript(token => localStorage.setItem('tdx_token', token), registered.token);
+  await page.goto(appUrl + '/community/');
+  await expect(page.getByRole('heading', { name: '社区热度' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '实时互动' })).toBeVisible();
+  await expect(page.getByText('实时分析暂不可用')).toBeVisible();
+  await expect(page.getByText('分析数据尚未生成')).toBeVisible();
+});
+
+test('community page shows realtime interaction metrics beside offline heat', async ({ page, request, appUrl }) => {
+  const hash = createHash('sha256').update('community-realtime-page-password').digest('hex');
+  const registered = await (await request.post(appUrl + '/api/user/register', { data: { user: '社区实时页面', hash } })).json();
+  const queries = [];
+  await page.clock.install();
+  await page.route('**/api/user/community/realtime-analytics', route => {
+    const query = route.request().postDataJSON();
+    queries.push(query);
+    const scopeKey = query.scope === 'all' ? 'all:all' : `${query.scope}:${query.key}`;
+    const now = Date.now();
+    const posts = query.scope === 'stock' && query.key === '1.600519' ? 5 : 4;
+    return route.fulfill({ json: {
+      code: 0,
+      enabled: true,
+      available: true,
+      engine: 'flink-kafka',
+      generatedAt: now,
+      scopes: [{ scopeKey, windowStart: now - 300000, windowEnd: now, posts, comments: 12, likes: 23, participants: 8 }],
+    } });
+  });
+  await page.addInitScript(token => localStorage.setItem('tdx_token', token), registered.token);
+  await page.goto(appUrl + '/community/');
+  await expect(page.getByRole('heading', { name: '社区热度' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '实时互动' })).toBeVisible();
+  await expect(page.getByText('KAFKA · FLINK')).toBeVisible();
+  await expect(page.locator('.realtime-metrics dd').nth(0)).toHaveText('4');
+  await expect(page.locator('.realtime-metrics dd').nth(1)).toHaveText('12');
+  await expect(page.locator('.realtime-metrics dd').nth(2)).toHaveText('23');
+  await expect(page.locator('.realtime-metrics dd').nth(3)).toHaveText('8');
+  await page.clock.fastForward(30000);
+  await expect.poll(() => queries.length).toBe(2);
+  await expect.poll(() => queries.at(-1)).toMatchObject({ scope: 'all', key: '' });
+  await page.getByRole('button', { name: '个股社区' }).click();
+  await page.getByLabel(/证券代码/).fill('1.600519');
+  await page.getByLabel(/证券代码/).press('Tab');
+  await expect.poll(() => queries.at(-1)).toMatchObject({ scope: 'stock', key: '1.600519' });
+  await expect(page.locator('.realtime-metrics dd').nth(0)).toHaveText('5');
+  const requestCount = queries.length;
+  await page.goto(appUrl + '/');
+  await page.clock.fastForward(60000);
+  expect(queries).toHaveLength(requestCount);
+});
+
+test('community realtime polling stops after account sign-out', async ({ page, request, appUrl }) => {
+  const hash = createHash('sha256').update('community-realtime-signout-password').digest('hex');
+  const registered = await (await request.post(appUrl + '/api/user/register', { data: { user: '社区实时退出', hash } })).json();
+  let realtimeRequests = 0;
+  await page.clock.install();
+  await page.route('**/api/user/community/realtime-analytics', route => {
+    realtimeRequests += 1;
+    return route.fulfill({ json: {
+      code: 0, enabled: true, available: false, scopes: [], engine: 'flink-kafka', generatedAt: 0,
+    } });
+  });
+  await page.addInitScript(token => localStorage.setItem('tdx_token', token), registered.token);
+  await page.goto(appUrl + '/community/');
+  await expect(page.getByRole('heading', { name: '实时互动' })).toBeVisible();
+  expect(realtimeRequests).toBe(1);
+  await page.evaluate(() => {
+    localStorage.removeItem('tdx_token');
+    document.dispatchEvent(new Event('panpanle:account-changed'));
+  });
+  await page.clock.fastForward(60000);
+  expect(realtimeRequests).toBe(1);
 });
 
 test('community behavior events cover interactions without exposing post text', async ({ request, appUrl }) => {

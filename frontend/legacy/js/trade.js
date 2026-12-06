@@ -1,9 +1,8 @@
-// 模拟交易模块：本地模拟盘（数据存 localStorage，不接真实交易）
+// 模拟交易模块：账户模拟盘（数据存服务端，不接真实交易）
 // 交易规则与实盘 A 股一致：涨跌停限制、T+1、佣金/印花税/过户费
 // 委托撮合：下单后进入委托队列排队等待（买入冻结资金 / 卖出冻结持仓），
 // 交易时段内随行情刷新撮合——最新价触及委托价即成交（限价保护：以不劣于委托价的更优价成交），可撤单
 const Trade = {
-  KEY: 'tdx_trade_v1',
   DEFAULT_CAPITAL: 1000000,  // 默认初始资金 100 万
   // 实盘费率：佣金万 2.5（最低 5 元，双边）、印花税卖出 0.05%、过户费 0.001%（双边）
   FEE: { commission: 0.00025, minCommission: 5, stamp: 0.0005, transfer: 0.00001 },
@@ -15,27 +14,17 @@ const Trade = {
   },
 
   load() {
-    let guest = null;
-    try {
-      if (!PanpanleSession.token()) guest = JSON.parse(localStorage.getItem(this.KEY));
-    } catch {}
-    this.state = this.freshState(guest);
+    this.state = this.freshState(null);
     if (this.newDay()) this.save();
   },
 
   canEdit() {
     const session = this.sync.session;
-    if (session) return session.ready && !session.replacing && this.sync.isCurrent(session);
-    return typeof UserMod === 'undefined' || !UserMod.token();
+    return !!session && session.ready && !session.replacing && this.sync.isCurrent(session);
   },
 
   save() {
-    if (this.sync.session) {
-      this.sync.save(this.state);
-      return;
-    }
-    if (typeof UserMod !== 'undefined' && UserMod.token()) return;
-    try { localStorage.setItem(this.KEY, JSON.stringify(this.state)); } catch {}
+    if (this.sync.session) this.sync.save(this.state);
   },
 
   sync: new AccountSync('trade', 'state', value => {

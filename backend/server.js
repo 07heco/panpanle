@@ -4220,7 +4220,9 @@ require('./modules/market-overview').mountMarketOverview(app, () => {
   // 部分历史骨架用采集时刻填 f124，不能把该值直接当作交易所报价时间。
   return { name: 'skeleton', rows: entry.rows.values(), dataTs: null, ts: entry.ts,
     listed: entry.total || null };
-}, () => marketLight.get());
+}, () => marketLight.get(), {
+  snapshotFile: path.join(CACHE_DIR, '.market-overview-close.json'),
+});
 
 const server = http.createServer(app);
 server.on('close', () => {

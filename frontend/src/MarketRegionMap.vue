@@ -59,7 +59,6 @@ function openFromKeyboard(shape: (typeof provinces.value)[number]) {
         <span><span class="no-quote-swatch" aria-hidden="true"></span> 暂无行情</span>
       </template>
       <button v-if="province?.region" type="button" @click="emit('open', province.region)">查看成分股</button>
-      <a href="https://datav.aliyun.com/portal/school/atlas/area_selector" target="_blank" rel="noopener noreferrer">地图边界来源：阿里云 DataV</a>
     </figcaption>
   </figure>
 </template>

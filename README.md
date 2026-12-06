@@ -80,7 +80,7 @@ Windows 已安装 Edge 时测试可直接运行。其他环境先执行 `npx.cmd
 - `powershell -File scripts/install-equity-task.ps1 -GenerateOnly`：只生成 Windows 任务配置，不注册任务。
 - 事件日志、账户数据、净值备份和任务生成文件属于运行数据，不提交到 Git；修复前先使用 `--dry-run`。
 - 离线数据边界：当前 Git 的发布摘要截止 2026-11-27，1203 更新目录额外包含 2026-11-30 的摘要和 2026 年榜单记录；当前 Hadoop 输入清单仍截止 2026-11-12。11-30 数据未直接复制进本分支，待确认数据来源、批次清单和发布范围后再作为独立数据提交。
-- 登录后，自选股和模拟盘存档按账户同步。同一账号从多端更新时，过期版本会被拒绝，页面会载入最新存档并提示重试。原浏览器的访客存档仍可在退出后读取。
+- 所有业务页面需先登录。登录后，自选股和模拟盘存档按账户同步。同一账号从多端更新时，过期版本会被拒绝，页面会载入最新存档并提示重试。
 - 经典账户页的「模拟盘存档历史」可恢复最近 50 个已覆盖版本。恢复沿用当前账号，生成新版本，并保留操作前已保存的存档。
 - 模拟盘审计写入账户数据目录下的 `state/trade/_audit.jsonl`，记录操作时间、账户摘要、操作类型及已知版本号。审计写入失败时服务端输出日志，存档接口仍以实际保存结果为准。
 - 旧版服务端存档按原用户名读取。旧文件名可能对应多个账户时，保留旧文件，分别初始化账户的独立存档。
@@ -128,6 +128,14 @@ npm.cmd start
 | `PANPANLE_MYSQL_HISTORY_URL` | 可选的 MySQL 历史日线连接，格式为 `mysql://用户名:密码@主机:端口/库名` |
 
 历史查询沿用项目原有本机历史服务，通过 `PANPANLE_HISTORY_URL` 配置。证券名单和历史覆盖检查使用本地 JSON、索引及二进制文件。
+
+## 可选实时社区分析
+
+`streaming/` 提供一条独立的 Kafka + Flink 社区互动趋势链路。它读取现有 `data/user-events.jsonl`，只发送脱敏后的发帖、评论和点赞事件，按 5 分钟窗口生成范围统计，并写入 `data/community-realtime-stats.json`。现有离线 `community-stats.json` 和社区写入接口继续使用原流程。
+
+这条链路默认关闭，Kafka 连接不会进入用户请求路径。干净克隆后的 Docker 前置条件、Kafka/Flink 启动、Topic 创建、SQL 提交、主服务与旁路进程配置、端到端验证、停止方式及常见故障处理，见 [Kafka + Flink 部署说明](streaming/README.md)。应用页面仍由主服务的 `3000` 端口提供，`8081` 默认是 Flink 管理界面；两者用途不同。Kafka 或 Flink 停止时，原有社区功能仍可用。
+
+运行 `npm.cmd --prefix streaming test` 和 `node --test tests/community-realtime-analytics.test.js tests/community-realtime-api.test.js` 可验证桥接、轮转游标、结果文件和实时接口的降级行为。当前 Compose 配置是单 Kafka Broker、一个 Flink JobManager 和一个 TaskManager 的演示环境，不提供高可用集群能力。默认使用 Kafka `9092` 和 Flink UI `8081`，端口冲突时可按部署说明用 `KAFKA_EXTERNAL_PORT` 或 `FLINK_UI_PORT` 覆盖。
 
 查看 BaoStock 历史分时需要能运行 `python`，并在该环境中安装 `baostock`。生成离线批次所需的 JDK 和 Hadoop 见 Hadoop 运行说明。
 
