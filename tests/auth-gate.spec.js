@@ -6,7 +6,9 @@ const hash = createHash('sha256').update(password).digest('hex');
 
 test('业务入口在未登录时统一进入登录注册页', async ({ page, appUrl }) => {
   await useFixedMarket(page);
-  for (const path of ['/', '/terminal/', '/history/', '/data-center/', '/market/', '/community/', '/returns/', '/account/', '/?view=user&panel=trade']) {
+  await page.goto(appUrl + '/');
+  await expect(page.locator('.hero')).toBeVisible();
+  for (const path of ['/terminal/', '/history/', '/data-center/', '/market/', '/community/', '/returns/', '/account/', '/?view=user&panel=trade']) {
     await page.goto(appUrl + path);
     await expect(page).toHaveURL(/\/account\/\?panel=login&returnTo=/);
     await expect(page.locator('#panel-login')).toBeVisible();

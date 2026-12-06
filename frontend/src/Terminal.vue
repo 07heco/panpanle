@@ -27,7 +27,7 @@ function loadScript(src: string) {
 
 onMounted(async () => {
   try {
-    const response = await fetch('/');
+    const response = await fetch('/terminal-shell.html');
     if (!response.ok) throw new Error('行情终端返回 HTTP ' + response.status);
     const source = new DOMParser().parseFromString(await response.text(), 'text/html');
     const stylesheets = [...source.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href]')];
@@ -75,7 +75,7 @@ onMounted(async () => {
 
 <template>
   <p v-if="loading" class="terminal-status" role="status">正在加载行情终端…</p>
-  <p v-if="error" class="terminal-status" role="alert">{{ error }} <a href="/">打开经典终端</a></p>
+  <p v-if="error" class="terminal-status" role="alert">{{ error }} <a href="/terminal-shell.html">打开经典终端</a></p>
   <!-- The template is supplied by this application's existing static entry. -->
   <div id="terminal-shell" v-show="authenticated || loginEntry" :inert="loading || Boolean(error)" v-html="shell"></div>
   <Market v-if="authenticated && market && !loading && !error" />

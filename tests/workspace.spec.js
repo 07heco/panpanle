@@ -51,7 +51,7 @@ test('account registers, restores an existing snapshot and shares the classic se
   await expect.poll(() => page.evaluate(() => typeof Trade === 'undefined' ? null : Trade.state.cash)).toBe(10025);
   await page.locator('#ah-hold').click();
   await expect(page.getByRole('cell', { name: '示例股' })).toBeVisible();
-  await page.goto(appUrl + '/?view=user');
+  await page.goto(appUrl + '/terminal/?view=user');
   await expect(page.locator('#user-session')).toContainText('vue_account');
   await expect.poll(() => page.evaluate(() => typeof Trade === 'undefined' ? null : Trade.state.cash)).toBe(10025);
 });

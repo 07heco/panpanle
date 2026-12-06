@@ -28,6 +28,7 @@ test('an existing stock deep link opens the chart and a double click opens its h
   await useFixedMarket(page);
   await authenticatePage(page, request, appUrl);
   await page.goto(appUrl + '/?secid=1.600519&name=%E6%B5%8B%E8%AF%95%E8%82%A1');
+  await page.waitForFunction(() => typeof ChartMod !== 'undefined');
   await expect.poll(() => page.evaluate(() => ChartMod.lastKline?.length)).toBe(candles.length);
   expect(await page.evaluate(() => ({ view: App.view, symbol: App.secid }))).toEqual({
     view: 'analysis',
@@ -66,15 +67,16 @@ test('the existing login API and page restore a saved paper-trading account', as
   const state = { cash: 54321, positions: {}, trades: [], equity: [] };
   expect(await post('/api/trade/state', { token: registered.token, state })).toEqual({ code: 0 });
   await useFixedMarket(page);
-  await page.goto(appUrl + '/account/?panel=login&returnTo=' + encodeURIComponent('/?view=user'));
+  await page.goto(appUrl + '/account/?panel=login&returnTo=' + encodeURIComponent('/terminal/?view=user'));
   await expect(page.locator('#login-user')).toBeVisible();
   await page.locator('#login-user').fill(user);
   await page.locator('#login-pwd').fill(password);
   await page.locator('#login-submit').click();
-  await expect(page).toHaveURL(appUrl + '/?view=user');
+  await expect(page).toHaveURL(appUrl + '/terminal/?view=user');
   await expect(page.locator('#user-session')).toContainText(user);
   await expect.poll(() => page.evaluate(() => Trade.state.cash)).toBe(54321);
   await page.reload();
+  await page.waitForFunction(() => typeof UserMod !== 'undefined' && typeof Trade !== 'undefined');
   await expect.poll(() => page.evaluate(() => [UserMod.current(), Trade.state.cash])).toEqual([user, 54321]);
 });
 test('the equity chart draws dynamic capital guides and bottom date labels', async ({ page, request, appUrl }) => {
@@ -112,8 +114,7 @@ test('the equity chart draws dynamic capital guides and bottom date labels', asy
     };
   }, account.token);
   await useFixedMarket(page);
-  await page.goto(appUrl);
-  await page.locator('[data-view="user"]').click();
+  await page.goto(appUrl + '/terminal/?view=user&panel=trade');
   await page.waitForFunction(() => typeof Trade !== 'undefined' && typeof Trade.drawEquity === 'function');
   const draw = await page.evaluate(equity => {
     document.getElementById('equity-canvas')?.remove();
@@ -148,7 +149,7 @@ test('the equity chart draws dynamic capital guides and bottom date labels', asy
 
 test('login help explains the configured server data and unsupported password recovery', async ({ page, appUrl }) => {
   await useFixedMarket(page);
-  await page.goto(appUrl + '/?view=user&panel=trade');
+  await page.goto(appUrl + '/terminal/?view=user&panel=trade');
   const note = page.locator('.txl-note');
   await expect(note).toContainText('当前服务端配置的数据目录');
   await expect(note).toContainText('同一服务端');
@@ -161,7 +162,7 @@ test('login help explains the configured server data and unsupported password re
 
 test('login icons and password feedback stay accessible and consistent', async ({ page, appUrl }) => {
   await useFixedMarket(page);
-  await page.goto(appUrl + '/?view=user&panel=trade');
+  await page.goto(appUrl + '/terminal/?view=user&panel=trade');
 
   const logo = page.locator('.txl-logo');
   await expect(logo).toHaveAttribute('src', '/assets/panpanle.ico');
@@ -201,7 +202,7 @@ test('the existing data center loads the published summary and opens a stock', a
   const day = summary.dates.find(row => row[0] === date);
   await page.route('**/data/offline/daily_stats.json?*', route =>
     route.fulfill({ json: { ...summary, dates: [day] } }));
-  await page.goto(appUrl);
+  await page.goto(appUrl + '/terminal/');
   await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '数据中心' }).click();
   const row = page.locator('#dc-top tbody tr[data-code]').first();
   await expect(row).toBeVisible();
@@ -245,7 +246,7 @@ test('classic history runs its ranking on first click and preserves custom SQL',
     customQueries.push(sql);
     return route.fulfill({ json: { cols: ['value'], rows: [[42]], ms: 1 } });
   });
-  await page.goto(appUrl + '/?view=hist');
+  await page.goto(appUrl + '/terminal/?view=hist');
   await expect(page.locator('#hh-status-body')).toContainText('MySQL 日线');
   expect(presetQueries).toHaveLength(0);
 

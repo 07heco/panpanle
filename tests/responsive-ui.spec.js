@@ -56,7 +56,7 @@ for (const [device, width, height, touch] of [['desktop', 1280, 800, false], ['p
       await expect.poll(() => page.evaluate(() => !Trade.sync.session.saving && !Trade.sync.session.pending)).toBe(true);
       await page.clock.fastForward(3000);
       await expect(dialog).toBeHidden();
-      await page.goto(appUrl + '/?view=user&panel=orders');
+      await page.goto(appUrl + '/terminal/?view=user&panel=orders');
       const order = page.locator('#orders-table tr').filter({ hasText: '600000' });
       await expect(order).toContainText('排队中');
       await order.getByRole('button', { name: '撤单', exact: true }).click();
@@ -75,12 +75,13 @@ test('both entry points fit selected phone widths and the daily rankings retain 
       await authenticatePage(page, request, appUrl);
       await useFixedMarket(page);
       for (const [route, visible] of [
-        ['/', '#quote-board'],
+        ['/', '.hero'],
+        ['/terminal/', '#quote-board'],
         ['/terminal/?secid=1.600000', '#chart-stage'],
         ['/market/', '.market-page'],
         ['/history/?date=2026-11-27', '#hist-view'],
         ['/account/', '#panel-account'],
-        ['/?view=user&panel=trade', '#panel-trade'],
+        ['/terminal/?view=user&panel=trade', '#panel-trade'],
         ['/data-center/?date=20251112', '#offline-view'],
       ]) {
         await page.goto(appUrl + route);
@@ -107,7 +108,7 @@ test('desktop navigation removes the quote grid on other pages and the data cent
     list: [{ f12: '600000', f13: 1, f14: '样本股', f2: 10 }],
   } }));
   const nav = page.getByRole('navigation', { name: '主导航' });
-  await page.goto(appUrl + '/');
+  await page.goto(appUrl + '/terminal/');
   await expect(page.getByRole('complementary', { name: '证券摘要' })).toBeVisible();
   await nav.getByRole('link', { name: '我的账户' }).click();
   await expect(page.locator('#panel-account')).toBeVisible();
@@ -135,7 +136,7 @@ test('navigation icons and links remain usable across both layout boundaries', a
   const nav = page.getByRole('navigation', { name: '主导航' });
   const home = page.locator('#topbar').getByRole('link', { name: '盘盘乐', exact: true });
   const logo = home.locator('img');
-  for (const route of ['/', '/terminal/']) {
+  for (const route of ['/terminal/']) {
     await page.goto(appUrl + route);
     await expect(nav.getByRole('link', { name: '行情报价' })).toHaveAttribute('aria-current', 'page');
     for (const width of [320, 760, 761, 820, 900, 901, 1440]) {

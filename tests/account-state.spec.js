@@ -110,8 +110,8 @@ test('trade reset and recovery wait for the server and refresh from the saved re
   await post('trade/state', { token, state: { cash: 175000 } });
   await useFixedMarket(page);
   await page.addInitScript(token => localStorage.setItem('tdx_token', token), token);
-  await page.goto(appUrl + '/?view=user&panel=account');
-  await page.waitForFunction(() => Trade.sync.session?.ready);
+  await page.goto(appUrl + '/terminal/?view=user&panel=account');
+  await page.waitForFunction(() => typeof Trade !== 'undefined' && Trade.sync.session?.ready);
   const reset = page.getByRole('button', { name: '初始资产重置' });
   const confirm = page.getByRole('button', { name: '确认重置' });
   await reset.click();
@@ -123,7 +123,7 @@ test('trade reset and recovery wait for the server and refresh from the saved re
   await expect(confirm).toBeHidden();
   expect(await page.evaluate(() => typeof Trade === 'undefined' ? null : Trade.state.cash)).toBe(1000000);
   await page.reload();
-  await page.waitForFunction(() => Trade.sync.session?.ready);
+  await page.waitForFunction(() => typeof Trade !== 'undefined' && Trade.sync.session?.ready);
   await page.getByRole('button', { name: '模拟盘存档历史' }).click();
   await page.getByRole('button', { name: '恢复所选存档' }).click();
   await expect.poll(() => page.evaluate(() => typeof Trade === 'undefined' ? null : Trade.state.cash)).toBe(175000);
@@ -148,14 +148,19 @@ test('failed and delayed account reads cannot initialize or replace a different 
   await post('trade/state', { token: second, state: { cash: 580000 } });
   await useFixedMarket(page);
   await page.addInitScript(token => localStorage.setItem('tdx_token', token), second);
-  await page.goto(appUrl + '/?view=user&panel=account');
+  await page.goto(appUrl + '/terminal/?view=user&panel=account');
   const otherTab = await context.newPage();
   await otherTab.goto(appUrl + '/account/');
-  await page.route('**/api/trade/getstate', route => route.fulfill({ json: { code: 1, msg: '模拟读取失败' } }), { times: 1 });
+  const rejectFirstAccountReads = route => {
+    if (route.request().postDataJSON().token !== first) return route.fallback();
+    return route.fulfill({ json: { code: 1, msg: '模拟读取失败' } });
+  };
+  await page.route('**/api/trade/getstate', rejectFirstAccountReads);
   await otherTab.evaluate(token => localStorage.setItem('tdx_token', token), first);
   await expect(page.getByText('模拟读取失败', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => Trade.canEdit())).toBe(false);
   expect(await post('trade/getstate', { token: first, versioned: true })).toMatchObject({ revision: 1, state: { cash: 290000 } });
+  await page.unroute('**/api/trade/getstate', rejectFirstAccountReads);
 
   let reply;
   await page.route('**/api/trade/getstate', route => {
@@ -182,8 +187,9 @@ test('desktop trades and watchlist are visible in a separate mobile session', as
     localStorage.setItem('tdx_trade_v1', JSON.stringify({ cash: 123456 }));
     localStorage.setItem('tdx_boards', JSON.stringify([{ id: 'default', name: '访客板块', stocks: [{ s: '1.600001' }] }]));
   }, desktop);
-  await page.goto(appUrl + '/?view=user&panel=trade');
-  await page.waitForFunction(() => Trade.sync.session?.ready && App.boardsSync.session?.ready);
+  await page.goto(appUrl + '/terminal/?view=user&panel=trade');
+  await page.waitForFunction(() => typeof Trade !== 'undefined' && typeof App !== 'undefined'
+    && Trade.sync.session?.ready && App.boardsSync.session?.ready);
   const placed = await page.evaluate(() => {
     const initial = Trade.totalAssets();
     const order = Trade.buy('1.600000', '样本股票', 10, 100, { preClose: 10 });

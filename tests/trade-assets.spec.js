@@ -11,8 +11,8 @@ test('classic order confirmation accepts one order per dialog and keeps account 
   await page.route('**/api/orderbook?*', route => route.fulfill({ json: { code: 0, data: { f43: 10, f39: 10, f19: 10, f60: 10 } } }));
   await page.clock.install({ time: new Date('2026-11-29T16:01:00Z') });
   await page.addInitScript(token => localStorage.setItem('tdx_token', token), token);
-  await page.goto(appUrl + '/?view=user&panel=trade');
-  await page.waitForFunction(() => Trade.sync.session?.ready);
+  await page.goto(appUrl + '/terminal/?view=user&panel=trade');
+  await page.waitForFunction(() => typeof Trade !== 'undefined' && Trade.sync.session?.ready);
   await page.locator('#btn-buy').click();
   await expect(page.locator('#modal-symbol')).toHaveText('请选择股票');
   await expect(page.locator('#modal-confirm')).toBeDisabled();
@@ -92,8 +92,8 @@ test('asset analysis uses Beijing week boundaries and compares matching benchmar
   ] } }));
   await page.clock.install({ time: new Date('2026-11-29T16:01:00Z') });
   await page.addInitScript(token => localStorage.setItem('tdx_token', token), token);
-  await page.goto(appUrl + '/?view=user');
-  await page.waitForFunction(() => Trade.sync.session?.ready);
+  await page.goto(appUrl + '/terminal/?view=user');
+  await page.waitForFunction(() => typeof Trade !== 'undefined' && Trade.sync.session?.ready);
   await page.getByRole('region', { name: '账户服务' }).getByRole('button', { name: '资产分析' }).click();
   const dialog = page.getByRole('dialog', { name: '资产分析' });
   await expect(dialog).toBeVisible();
